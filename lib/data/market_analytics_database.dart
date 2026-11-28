@@ -733,15 +733,17 @@ extension WmsMarketAnalytics on WmsDatabase {
 
   Future<List<Map<String, Object?>>> listUnfulfilledDemand({required int userId}) async {
     await _requireMarketPermission(userId, 'market.analytics.view');
+    final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
     final db = await database;
     return db.rawQuery("""
-      SELECT u.*,a.name AS area_name,c.name AS competitor_name
+      SELECT u.*,a.name AS area_name,
+        CASE WHEN c.is_confidential=1 AND ?=0 THEN NULL ELSE c.name END AS competitor_name
       FROM unfulfilled_demand u
       LEFT JOIN market_areas a ON a.id=u.area_id
       LEFT JOIN competitors c ON c.id=u.competitor_id
       ORDER BY u.request_date DESC,u.id DESC
       LIMIT 300
-    """);
+    """, [canViewConfidential ? 1 : 0]);
   }
 
   Future<List<Map<String, Object?>>> listMarketDemandObservations({
