@@ -40,6 +40,8 @@ class _ProductMarketAnalyticsScreenState
   List<Map<String, Object?>> opportunities = [];
   List<Map<String, Object?>> areas = [];
   List<Map<String, Object?>> products = [];
+  List<Map<String, Object?>> marketSuppliers = [];
+  List<Map<String, Object?>> supplierTerms = [];
   Map<String, Object?>? latestShare;
 
   int get userId => (widget.user['id'] as num).toInt();
@@ -97,6 +99,8 @@ class _ProductMarketAnalyticsScreenState
         db.listGrowthOpportunities(userId: userId),
         db.listMarketAreas(userId: userId),
         db.listProducts(),
+        permissions[2] ? db.listMarketSuppliers(userId:userId) : Future.value(<Map<String,Object?>>[]),
+        permissions[2] ? db.listSupplierProductTerms(userId:userId) : Future.value(<Map<String,Object?>>[]),
       ]);
       if (!mounted) return;
       setState(() {
@@ -115,6 +119,8 @@ class _ProductMarketAnalyticsScreenState
         opportunities = results[8] as List<Map<String, Object?>>;
         areas = results[9] as List<Map<String, Object?>>;
         products = results[10] as List<Map<String, Object?>>;
+        marketSuppliers = results[11] as List<Map<String, Object?>>;
+        supplierTerms = results[12] as List<Map<String, Object?>>;
         loading = false;
       });
     } catch (e) {
@@ -633,6 +639,76 @@ class _ProductMarketAnalyticsScreenState
       }
     }
     totalQty.dispose();marketValue.dispose();currency.dispose();confidence.dispose();
+  }
+
+  Future<void> addSupplierTerms() async {
+    if(!canManageDemand||marketSuppliers.isEmpty||products.isEmpty)return;
+    int supplierId=(marketSuppliers.first['id'] as num).toInt();
+    int productId=(products.first['id'] as num).toInt();
+    final leadTime=TextEditingController();
+    final minimumQty=TextEditingController();
+    final unitCost=TextEditingController();
+    final currency=TextEditingController(text:'DJF');
+    final validUntil=TextEditingController();
+    final notes=TextEditingController();
+    final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,setDialog)=>AlertDialog(
+        title:Text(tr('شروط التوريد وعرض المورد','Supplier quote and supply terms','Offre et conditions fournisseur')),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          DropdownButtonFormField<int>(
+            value:supplierId,
+            decoration:InputDecoration(labelText:tr('المورد','Supplier','Fournisseur')),
+            items:marketSuppliers.map((s)=>DropdownMenuItem(value:(s['id'] as num).toInt(),child:Text(s['name'].toString()))).toList(),
+            onChanged:(v)=>setDialog(()=>supplierId=v??supplierId)),
+          const SizedBox(height:10),
+          DropdownButtonFormField<int>(
+            value:productId,
+            decoration:InputDecoration(labelText:tr('الصنف','Product','Produit')),
+            items:products.map((p)=>DropdownMenuItem(value:(p['id'] as num).toInt(),child:Text(p['name'].toString()))).toList(),
+            onChanged:(v)=>setDialog(()=>productId=v??productId)),
+          const SizedBox(height:10),
+          TextField(controller:leadTime,keyboardType:TextInputType.number,
+            decoration:InputDecoration(labelText:tr('مدة التوريد بالأيام','Lead time in days','Délai de livraison en jours'))),
+          const SizedBox(height:10),
+          TextField(controller:minimumQty,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            decoration:InputDecoration(labelText:tr('الحد الأدنى للطلب بوحدة الأساس','Minimum order quantity in base units','Quantité minimale en unité de base'))),
+          const SizedBox(height:10),
+          TextField(controller:unitCost,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            decoration:InputDecoration(labelText:tr('سعر عرض المورد للوحدة','Supplier quoted unit cost','Coût unitaire proposé'))),
+          const SizedBox(height:10),
+          TextField(controller:currency,decoration:InputDecoration(labelText:tr('رمز العملة','Currency code','Code devise'))),
+          const SizedBox(height:10),
+          TextField(controller:validUntil,decoration:InputDecoration(labelText:tr('صلاحية العرض YYYY-MM-DD','Quote valid until YYYY-MM-DD','Offre valable jusqu’au AAAA-MM-JJ'))),
+          const SizedBox(height:10),
+          TextField(controller:notes,maxLines:2,decoration:InputDecoration(labelText:tr('ملاحظات وشروط إضافية','Notes and other terms','Notes et conditions supplémentaires'))),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ الشروط','Save terms','Enregistrer les conditions'))),
+        ],
+      )));
+    if(saved==true){
+      final days=leadTime.text.trim().isEmpty?null:int.tryParse(leadTime.text);
+      final min=minimumQty.text.trim().isEmpty?null:double.tryParse(minimumQty.text.replaceAll(',','.'));
+      final cost=unitCost.text.trim().isEmpty?null:double.tryParse(unitCost.text.replaceAll(',','.'));
+      final valid=validUntil.text.trim().isEmpty?null:validUntil.text.trim();
+      if((leadTime.text.trim().isNotEmpty&&(days==null||days<0))||
+        (minimumQty.text.trim().isNotEmpty&&(min==null||min<=0))||
+        (unitCost.text.trim().isNotEmpty&&(cost==null||cost<0))||
+        (currency.text.trim().isNotEmpty&&currency.text.trim().length!=3)){
+        _message(tr('راجع مدة التوريد والحد الأدنى والتكلفة ورمز العملة.','Check lead time, MOQ, cost and currency code.','Vérifiez le délai, la quantité minimale, le coût et la devise.'));
+      }else{
+        try{
+          await db.saveSupplierProductTerms(userId:userId,supplierId:supplierId,productId:productId,
+            leadTimeDays:days,minimumOrderQuantityBase:min,
+            quotedUnitCostMinor:cost==null?null:(cost*100).round(),
+            currencyCode:currency.text.trim().isEmpty?null:currency.text.trim().toUpperCase(),
+            quoteValidUntil:valid,notes:notes.text);
+          await refresh();
+        }catch(e){_message(e.toString());}
+      }
+    }
+    leadTime.dispose();minimumQty.dispose();unitCost.dispose();currency.dispose();validUntil.dispose();notes.dispose();
   }
 
   Future<void> addOpportunity() async {
