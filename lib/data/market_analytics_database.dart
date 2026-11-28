@@ -572,7 +572,7 @@ extension WmsMarketAnalytics on WmsDatabase {
     final db = await database;
     final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
     final product = await db.rawQuery("""
-      SELECT cp.id FROM competitor_products cp
+      SELECT cp.id,cp.competitor_id FROM competitor_products cp
       JOIN competitors c ON c.id=cp.competitor_id
       WHERE cp.id=? AND (cp.is_confidential=0 OR ?=1)
         AND (c.is_confidential=0 OR ?=1)
