@@ -36,6 +36,7 @@ class _ProductMarketAnalyticsScreenState
   List<Map<String, Object?>> opportunities = [];
   List<Map<String, Object?>> areas = [];
   List<Map<String, Object?>> products = [];
+  Map<String, Object?>? latestShare;
 
   int get userId => (widget.user['id'] as num).toInt();
   bool get rtl => widget.language == 'ar';
@@ -353,6 +354,154 @@ class _ProductMarketAnalyticsScreenState
       }
     }
     quantityController.dispose();confidenceController.dispose();
+  }
+
+  Future<void> addUnfulfilledDemand() async {
+    if(!canManageDemand || products.isEmpty) return;
+    int productId=(products.first['id'] as num).toInt();
+    int? areaId=areas.isEmpty?null:(areas.first['id'] as num).toInt();
+    String reason='out_of_stock';
+    final qty=TextEditingController();
+    final notes=TextEditingController();
+    final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,setDialog)=>AlertDialog(
+        title:Text(tr('تسجيل طلب لم تتم تلبيته','Record unfulfilled demand','Enregistrer une demande non satisfaite')),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          DropdownButtonFormField<int>(
+            value:productId,
+            decoration:InputDecoration(labelText:tr('الصنف المطلوب','Requested product','Produit demandé')),
+            items:products.map((p)=>DropdownMenuItem(value:(p['id'] as num).toInt(),child:Text(p['name'].toString()))).toList(),
+            onChanged:(v)=>setDialog(()=>productId=v??productId)),
+          const SizedBox(height:10),
+          DropdownButtonFormField<int?>(
+            value:areaId,
+            decoration:InputDecoration(labelText:tr('المنطقة (اختياري)','Area (optional)','Zone (facultatif)')),
+            items:[
+              DropdownMenuItem<int?>(value:null,child:Text(tr('غير محددة','Unspecified','Non précisée'))),
+              ...areas.map((a)=>DropdownMenuItem<int?>(value:(a['id'] as num).toInt(),child:Text(a['name'].toString()))),
+            ],
+            onChanged:(v)=>setDialog(()=>areaId=v)),
+          const SizedBox(height:10),
+          DropdownButtonFormField<String>(
+            value:reason,
+            decoration:InputDecoration(labelText:tr('سبب عدم التلبية','Reason not fulfilled','Motif de non-satisfaction')),
+            items:[
+              DropdownMenuItem(value:'out_of_stock',child:Text(tr('نفاد المخزون','Out of stock','Rupture de stock'))),
+              DropdownMenuItem(value:'price',child:Text(tr('السعر','Price','Prix'))),
+              DropdownMenuItem(value:'not_carried',child:Text(tr('الصنف غير متوفر لدينا','Not carried','Produit non référencé'))),
+              DropdownMenuItem(value:'delivery_limit',child:Text(tr('تعذر التوصيل','Delivery limitation','Limite de livraison'))),
+              DropdownMenuItem(value:'quality',child:Text(tr('الجودة','Quality','Qualité'))),
+              DropdownMenuItem(value:'other',child:Text(tr('أخرى','Other','Autre'))),
+            ],
+            onChanged:(v)=>setDialog(()=>reason=v??'out_of_stock')),
+          const SizedBox(height:10),
+          TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            decoration:InputDecoration(labelText:tr('الكمية المطلوبة بوحدة الأساس','Requested quantity in base units','Quantité demandée en unité de base'))),
+          const SizedBox(height:10),
+          TextField(controller:notes,maxLines:2,decoration:InputDecoration(labelText:tr('ملاحظات (اختياري)','Notes (optional)','Notes (facultatif)'))),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ الطلب','Save request','Enregistrer la demande'))),
+        ],
+      )));
+    if(saved==true){
+      final quantityValue=double.tryParse(qty.text.replaceAll(',','.'));
+      final product=products.firstWhere((p)=>(p['id'] as num).toInt()==productId);
+      if(quantityValue==null||quantityValue<=0){
+        _message(tr('أدخل كمية أكبر من صفر.','Enter a quantity greater than zero.','Saisissez une quantité supérieure à zéro.'));
+      }else{
+        try{
+          await db.recordUnfulfilledDemand(
+            userId:userId,productId:productId,productName:product['name'].toString(),
+            areaId:areaId,requestedQuantityBase:quantityValue,
+            baseUnitName:product['base_unit_name'].toString(),reasonCode:reason,
+            requestDate:dateText(DateTime.now()),notes:notes.text);
+          await refresh();
+        }catch(e){_message(e.toString());}
+      }
+    }
+    qty.dispose();notes.dispose();
+  }
+
+  Future<void> addMarketSizeEstimate() async {
+    if(!canManageDemand||areas.isEmpty||products.isEmpty)return;
+    int productId=(products.first['id'] as num).toInt();
+    int areaId=(areas.first['id'] as num).toInt();
+    final totalQty=TextEditingController();
+    final marketValue=TextEditingController();
+    final currency=TextEditingController(text:'DJF');
+    final confidence=TextEditingController(text:'60');
+    String method='field_survey';
+    final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,setDialog)=>AlertDialog(
+        title:Text(tr('تقدير حجم السوق وحصتنا','Estimate market size and our share','Estimer le marché et notre part')),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          DropdownButtonFormField<int>(
+            value:productId,
+            decoration:InputDecoration(labelText:tr('الصنف','Product','Produit')),
+            items:products.map((p)=>DropdownMenuItem(value:(p['id'] as num).toInt(),child:Text(p['name'].toString()))).toList(),
+            onChanged:(v)=>setDialog(()=>productId=v??productId)),
+          const SizedBox(height:10),
+          DropdownButtonFormField<int>(
+            value:areaId,
+            decoration:InputDecoration(labelText:tr('المنطقة','Area','Zone')),
+            items:areas.map((a)=>DropdownMenuItem(value:(a['id'] as num).toInt(),child:Text(a['name'].toString()))).toList(),
+            onChanged:(v)=>setDialog(()=>areaId=v??areaId)),
+          const SizedBox(height:10),
+          TextField(controller:totalQty,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            decoration:InputDecoration(labelText:tr('إجمالي طلب السوق بوحدة الأساس للفترة','Total market quantity in base units for period','Volume total du marché en unité de base'))),
+          const SizedBox(height:10),
+          TextField(controller:marketValue,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            decoration:InputDecoration(labelText:tr('قيمة السوق الإجمالية (اختياري)','Total market value (optional)','Valeur totale du marché (facultatif)'))),
+          const SizedBox(height:10),
+          TextField(controller:currency,decoration:InputDecoration(labelText:tr('رمز العملة','Currency code','Code devise'))),
+          const SizedBox(height:10),
+          DropdownButtonFormField<String>(
+            value:method,
+            decoration:InputDecoration(labelText:tr('طريقة التقدير','Estimation method','Méthode d’estimation')),
+            items:[
+              DropdownMenuItem(value:'field_survey',child:Text(tr('مسح ميداني','Field survey','Enquête terrain'))),
+              DropdownMenuItem(value:'customer_feedback',child:Text(tr('بيانات العملاء','Customer feedback','Retours clients'))),
+              DropdownMenuItem(value:'public_report',child:Text(tr('تقرير منشور','Public report','Rapport public'))),
+              DropdownMenuItem(value:'internal_estimate',child:Text(tr('تقدير داخلي','Internal estimate','Estimation interne'))),
+            ],
+            onChanged:(v)=>setDialog(()=>method=v??'field_survey')),
+          const SizedBox(height:10),
+          TextField(controller:confidence,keyboardType:TextInputType.number,
+            decoration:InputDecoration(labelText:tr('درجة الثقة 0–100','Confidence 0–100','Confiance 0–100'))),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حساب الحصة','Calculate share','Calculer la part'))),
+        ],
+      )));
+    if(saved==true){
+      final q=double.tryParse(totalQty.text.replaceAll(',','.'));
+      final value=marketValue.text.trim().isEmpty?null:double.tryParse(marketValue.text.replaceAll(',','.'));
+      final confidenceValue=int.tryParse(confidence.text);
+      final product=products.firstWhere((p)=>(p['id'] as num).toInt()==productId);
+      if(q==null||q<=0||(marketValue.text.trim().isNotEmpty&&(value==null||value<0))||
+          confidenceValue==null||confidenceValue<0||confidenceValue>100){
+        _message(tr('راجع كمية السوق والقيمة ودرجة الثقة.','Check market quantity, value and confidence.','Vérifiez le volume, la valeur et le niveau de confiance.'));
+      }else{
+        try{
+          await db.saveMarketSizeEstimate(
+            userId:userId,productId:productId,areaId:areaId,
+            periodStart:dateText(start),periodEnd:dateText(end),
+            totalMarketQuantityBase:q,baseUnitName:product['base_unit_name'].toString(),
+            totalMarketSalesValueMinor:value==null?null:value*100,
+            currencyCode:currency.text.trim().isEmpty?null:currency.text.trim().toUpperCase(),
+            estimationMethod:method,confidenceScore:confidenceValue);
+          final result=await db.productMarketShare(
+            userId:userId,productId:productId,areaId:areaId,
+            periodStart:dateText(start),periodEnd:dateText(end));
+          if(mounted)setState(()=>latestShare=result);
+          await refresh();
+        }catch(e){_message(e.toString());}
+      }
+    }
+    totalQty.dispose();marketValue.dispose();currency.dispose();confidence.dispose();
   }
 
   Future<void> addOpportunity() async {
