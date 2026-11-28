@@ -32,6 +32,7 @@ class _ProductMarketAnalyticsScreenState
   List<Map<String, Object?>> performance = [];
   List<Map<String, Object?>> competitors = [];
   List<Map<String, Object?>> demand = [];
+  List<Map<String, Object?>> unfulfilled = [];
   List<Map<String, Object?>> opportunities = [];
   List<Map<String, Object?>> areas = [];
   List<Map<String, Object?>> products = [];
@@ -97,6 +98,7 @@ class _ProductMarketAnalyticsScreenState
         performance = results[0] as List<Map<String, Object?>>;
         competitors = results[1] as List<Map<String, Object?>>;
         demand = results[2] as List<Map<String, Object?>>;
+        unfulfilled = results[3] as List<Map<String, Object?>>;
         opportunities = results[4] as List<Map<String, Object?>>;
         areas = results[5] as List<Map<String, Object?>>;
         products = results[6] as List<Map<String, Object?>>;
@@ -486,7 +488,13 @@ class _ProductMarketAnalyticsScreenState
     ))),
     const Divider(),
     Text(tr('الطلبات التي لم نتمكن من تلبيتها','Unfulfilled customer demand','Demandes non satisfaites'),style:Theme.of(context).textTheme.titleLarge),
-    ...demand.isEmpty?[]:[],
+    if(unfulfilled.isEmpty) Text(tr('لا توجد طلبات غير ملباة مسجلة.','No unfulfilled demand recorded.','Aucune demande non satisfaite enregistrée.')),
+    ...unfulfilled.map((u)=>Card(child:ListTile(
+      leading:const Icon(Icons.hourglass_bottom),
+      title:Text(u['product_name_snapshot'].toString()),
+      subtitle:Text('${u['area_name']??''}  •  ${u['reason_code']}  •  ${u['request_date']}'),
+      trailing:Text(quantity(u['requested_quantity_base'])),
+    ))),
   ]);
 
   Widget _opportunitiesTab()=>ListView(padding:const EdgeInsets.all(12),children:[
@@ -505,15 +513,17 @@ class _ProductMarketAnalyticsScreenState
   @override
   Widget build(BuildContext context) => Directionality(
     textDirection:rtl?TextDirection.rtl:TextDirection.ltr,
-    child:Scaffold(
+    child:DefaultTabController(
+      length:4,
+      child:Scaffold(
       appBar:AppBar(
         title:Text(tr('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché')),
         actions:[IconButton(onPressed:refresh,tooltip:tr('تحديث','Refresh','Actualiser'),icon:const Icon(Icons.refresh))],
         bottom:const TabBar(isScrollable:true,tabs:[
-          Tab(icon:Icon(Icons.analytics_outlined),text:'Performance'),
-          Tab(icon:Icon(Icons.storefront_outlined),text:'Competitors'),
-          Tab(icon:Icon(Icons.public_outlined),text:'Demand'),
-          Tab(icon:Icon(Icons.lightbulb_outline),text:'Opportunities'),
+          Tab(icon:Icon(Icons.analytics_outlined),text:tr('الأداء','Performance','Performance')),
+          Tab(icon:Icon(Icons.storefront_outlined),text:tr('المنافسون','Competitors','Concurrents')),
+          Tab(icon:Icon(Icons.public_outlined),text:tr('الطلب','Demand','Demande')),
+          Tab(icon:Icon(Icons.lightbulb_outline),text:tr('الفرص','Opportunities','Opportunités')),
         ]),
       ),
       body:loading?const Center(child:CircularProgressIndicator())
