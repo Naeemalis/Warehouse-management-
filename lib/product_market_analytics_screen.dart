@@ -215,7 +215,7 @@ class _ProductMarketAnalyticsScreenState
             decoration:InputDecoration(labelText:tr('المنافس','Competitor','Concurrent')),
             items:competitors.map((c)=>DropdownMenuItem(
               value:(c['id'] as num).toInt(),child:Text(c['name'].toString()))).toList(),
-            onChanged:(v)=>setDialog(()=>{competitorId=v??competitorId;branchId=null;}),
+            onChanged:(v)=>setDialog(() { competitorId=v??competitorId; branchId=null; }),
           ),
           const SizedBox(height:10),
           DropdownButtonFormField<int?>(
@@ -336,7 +336,7 @@ class _ProductMarketAnalyticsScreenState
             decoration:InputDecoration(labelText:tr('منتج المنافس','Competitor product','Produit concurrent')),
             items:competitorProducts.map((p)=>DropdownMenuItem(value:(p['id'] as num).toInt(),
               child:Text('${p['competitor_name']} — ${p['external_product_name']}'))).toList(),
-            onChanged:(v)=>setDialog(()=>{productId=v??productId;branchId=null;})),
+            onChanged:(v)=>setDialog(() { productId=v??productId; branchId=null; })),
           const SizedBox(height:10),
           DropdownButtonFormField<int?>(
             value:branchId,
