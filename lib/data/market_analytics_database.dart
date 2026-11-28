@@ -731,6 +731,57 @@ extension WmsMarketAnalytics on WmsDatabase {
     """, [canViewConfidential ? 1 : 0, canViewConfidential ? 1 : 0]);
   }
 
+  Future<List<Map<String, Object?>>> listCompetitorBranches({required int userId}) async {
+    await _requireMarketPermission(userId, 'market.analytics.view');
+    final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
+    final db = await database;
+    return db.rawQuery("""
+      SELECT b.*,c.name AS competitor_name,a.name AS area_name
+      FROM competitor_branches b
+      JOIN competitors c ON c.id=b.competitor_id
+      LEFT JOIN market_areas a ON a.id=b.area_id
+      WHERE b.is_active=1 AND c.is_active=1
+        AND (c.is_confidential=0 OR ?=1)
+      ORDER BY c.name COLLATE NOCASE,b.branch_name COLLATE NOCASE
+      LIMIT 500
+    """, [canViewConfidential ? 1 : 0]);
+  }
+
+  Future<List<Map<String, Object?>>> listCompetitorProductsForUser({required int userId}) async {
+    await _requireMarketPermission(userId, 'market.analytics.view');
+    final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
+    final db = await database;
+    return db.rawQuery("""
+      SELECT cp.*,c.name AS competitor_name
+      FROM competitor_products cp
+      JOIN competitors c ON c.id=cp.competitor_id
+      WHERE cp.is_active=1 AND c.is_active=1
+        AND (cp.is_confidential=0 OR ?=1)
+        AND (c.is_confidential=0 OR ?=1)
+      ORDER BY c.name COLLATE NOCASE,cp.external_product_name COLLATE NOCASE
+      LIMIT 500
+    """, [canViewConfidential ? 1 : 0, canViewConfidential ? 1 : 0]);
+  }
+
+  Future<List<Map<String, Object?>>> listCompetitorAvailabilityObservations({required int userId}) async {
+    await _requireMarketPermission(userId, 'market.analytics.view');
+    final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
+    final db = await database;
+    return db.rawQuery("""
+      SELECT av.*,cp.external_product_name,c.name AS competitor_name,
+        b.branch_name
+      FROM competitor_availability_observations av
+      JOIN competitor_products cp ON cp.id=av.competitor_product_id
+      JOIN competitors c ON c.id=cp.competitor_id
+      LEFT JOIN competitor_branches b ON b.id=av.branch_id
+      WHERE cp.is_active=1 AND c.is_active=1
+        AND (cp.is_confidential=0 OR ?=1)
+        AND (c.is_confidential=0 OR ?=1)
+      ORDER BY av.observed_at DESC,av.id DESC
+      LIMIT 300
+    """, [canViewConfidential ? 1 : 0, canViewConfidential ? 1 : 0]);
+  }
+
   Future<List<Map<String, Object?>>> listUnfulfilledDemand({required int userId}) async {
     await _requireMarketPermission(userId, 'market.analytics.view');
     final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
