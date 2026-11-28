@@ -34,6 +34,22 @@ Freight, customs, insurance, handling and other charges each select an allocatio
 
 These scenarios are planning estimates only: they do not create a receipt, stock movement, payable, or supplier balance. Actual purchase cost remains sourced from approved WMS receipts. Creation requires market.decisions.manage; reading requires market.analytics.view. No purchase is triggered automatically.
 
+## Landed-cost implementation map
+
+| File / method | Responsibility | Main fields |
+|---|---|---|
+| `lib/data/market_analytics_schema.dart` — `createLandedCostSchema` | Creates the planning tables and indexes | Scenario header, product lines, shipment charges |
+| `lib/data/wms_database.dart` | Database version 13; creates the tables on fresh install and migrates databases below version 13 | `version`, `oldVersion < 13` |
+| `lib/data/market_analytics_database.dart` — `saveLandedCostScenario` | Validates permissions, products, supplier and all input values; writes a complete scenario atomically | `scenario_name`, `supplier_id`, `currency_code`, `quantity_base`, `supplier_unit_cost_minor`, `weight_grams_per_base`, `volume_cm3_per_base`, `charge_type`, `amount_minor`, `allocation_method` |
+| Same repository — `landedCostScenarioBreakdown` | Calculates each line's goods value, allocated shipment costs, landed total and landed cost per base unit | `goods_cost_minor`, `allocated_extra_cost_minor`, `landed_total_cost_minor`, `landed_unit_cost_minor` |
+| `lib/product_market_analytics_screen.dart` — Opportunities tab | Captures multi-product shipment estimates and charges; opens the allocation breakdown | Scenario name, currency, supplier, product, base quantity, supplier unit cost, optional weight/volume, charge type/value/allocation basis |
+ 
+**Permission boundary:** creating a scenario requires `market.decisions.manage`; reading the scenario list and breakdown requires `market.analytics.view`. Admin/Super Admin roles receive neither permission implicitly.
+
+**Calculation controls:** value allocation uses line goods value; weight and volume allocation require the corresponding measurement on every line; quantity allocation uses normalized base quantity; equal allocation uses one equal share per product line. Monetary inputs are converted to minor units at entry. Each charge is allocated independently, and the final line receives the rounding remainder so the distributed amount exactly equals the charge amount.
+
+**Known limitation:** one currency is declared per scenario. No exchange-rate conversion is performed. Product selling-price comparison, projected gross margin, demand coverage and a formal approve/defer/reject import workflow remain follow-up work; they must not be displayed as reliable until the institution currency and the comparable sales-price source are explicitly confirmed.
+
 ## Supplier sourcing terms and quotes
 
 The procurement planning workspace reuses the existing suppliers and products master data. It does not create a duplicate supplier or product ledger.
