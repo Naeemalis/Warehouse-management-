@@ -470,7 +470,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           const Divider(height:10),
           Row(children:[
             Text(tr3('الكمية','Quantity','Quantité')+': ',style:Theme.of(ctx).textTheme.titleSmall),
-            Text(qty.isEmpty?'0':qty,style:Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.bold)),
+            Text(qty.isEmpty?'0':qty,style:Theme.of(ctx).textTheme.titleLarge?.copyWith(fontSize:18,fontWeight:FontWeight.bold)),
           ]),
           SizedBox(height:142,child:Row(children:[
             Expanded(flex:3,child:GridView.count(
@@ -484,7 +484,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     else if(k=='¼'){qty='0.25';}
                     else if(k=='.'){if(!qty.contains('.'))qty+='.';}
                     else{qty+=k;}
-                  }),child:Text(k,style:const TextStyle(fontWeight:FontWeight.w600)))).toList(),
+                  }),child:Text(k,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600)))).toList(),
             )),
             const VerticalDivider(width:10),
             Expanded(flex:2,child:units.isEmpty
@@ -616,7 +616,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             ? Center(child:Text(productSearch.text.trim().isEmpty?t('empty'):tr3('لا توجد أصناف مطابقة للبحث','No matching products','Aucun produit correspondant')))
             : GridView.builder(
                 gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount:4,mainAxisExtent:58,crossAxisSpacing:3,mainAxisSpacing:3),
+                  crossAxisCount:5,mainAxisExtent:50,crossAxisSpacing:3,mainAxisSpacing:3),
                 itemCount:visibleProductRows.length,
                 itemBuilder:(context,index){
                   final p=visibleProductRows[index];
@@ -637,12 +637,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                       child:Padding(padding:const EdgeInsets.all(3),child:Column(
                         mainAxisAlignment:MainAxisAlignment.center,
                         children:[
-                          const Icon(Icons.inventory_2_outlined,size:12),
-                          const SizedBox(height:2),
+                          const Icon(Icons.inventory_2_outlined,size:9),
+                          const SizedBox(height:1),
                           Text('${p['name']}',maxLines:2,textAlign:TextAlign.center,
-                            overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:8,fontWeight:FontWeight.w600,height:1.0)),
+                            overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:7,fontWeight:FontWeight.w600,height:1.0)),
                           Text('${p['base_unit_name']}',maxLines:1,overflow:TextOverflow.ellipsis,
-                            style:Theme.of(ctx).textTheme.labelSmall?.copyWith(fontSize:7)),
+                            style:Theme.of(ctx).textTheme.labelSmall?.copyWith(fontSize:6)),
                         ]))),
                   );
                 })),
