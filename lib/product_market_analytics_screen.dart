@@ -327,7 +327,7 @@ class _ProductMarketAnalyticsScreenState
             decoration:InputDecoration(labelText:tr('منتج المنافس','Competitor product','Produit concurrent')),
             items:competitorProducts.map((p)=>DropdownMenuItem(value:(p['id'] as num).toInt(),
               child:Text('${p['competitor_name']} — ${p['external_product_name']}'))).toList(),
-            onChanged:(v)=>setDialog(()=>productId=v??productId)),
+            onChanged:(v)=>setDialog(()=>{productId=v??productId;branchId=null;})),
           const SizedBox(height:10),
           DropdownButtonFormField<int?>(
             value:branchId,
