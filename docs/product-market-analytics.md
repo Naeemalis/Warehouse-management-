@@ -26,6 +26,14 @@ Repository methods:
 Data-integrity rule: a branch attached to a price or availability observation must belong to the same competitor as the selected competitor product. The repository enforces this rule even if a caller bypasses the UI. Branch and product lists are filtered by the explicit confidential-competitor permission; hidden competitor records must not leak through observation history.
 
 Interpretation: an availability observation is a time-stamped field report, not a live inventory feed. The latest observation should be interpreted with its observation date and confidence score. No competitor stock quantity is inferred from the status.
+## Landed-cost import scenarios
+
+Planning scenarios contain multiple product lines and shipment charges. Each product line records quantity in the WMS base unit, supplier unit cost in minor currency units, and optional weight/volume per base unit. Every line and charge in one scenario uses the same declared three-letter currency; exchange rates are not inferred.
+
+Freight, customs, insurance, handling and other charges each select an allocation basis: value (goods value), weight, volume, quantity, or equal per product line. Weight/volume allocation is rejected when the required measurements are missing. Rounding remainder is assigned to the final line so allocations reconcile exactly to the entered charge. The repository calculates landed total and landed unit cost.
+
+These scenarios are planning estimates only: they do not create a receipt, stock movement, payable, or supplier balance. Actual purchase cost remains sourced from approved WMS receipts. Creation requires market.decisions.manage; reading requires market.analytics.view. No purchase is triggered automatically.
+
 ## Supplier sourcing terms and quotes
 
 The procurement planning workspace reuses the existing suppliers and products master data. It does not create a duplicate supplier or product ledger.
@@ -174,4 +182,4 @@ Implemented on the feature branch: a multilingual market intelligence screen is 
 
 The competitor workspace also now supports branch registration, branch-linked price observations, and dated availability observations (available, low stock, out of stock, unknown) with confidence and notes. Branch selection is constrained to the selected competitor, and the repository independently rejects cross-competitor branch references.
 
-Still outstanding: landed-cost planning (freight, customs, insurance and other import costs), a complete decision/approval workflow, geographic coverage visualization, immutable supplier quote history, automated SQLite migration/repository/widget tests, and Android CI/device verification. Availability is a dated field observation, not a live competitor stock feed. No APK or production readiness is claimed at this stage.
+Implemented on the feature branch: database version 13 adds landed-cost scenario, item and charge tables. Repository methods save multi-product scenarios, allocate charges by value, weight, volume, quantity or equal share, and calculate landed cost per base unit. This is planning-only and does not post stock or balances.\n\nStill outstanding: a complete decision/approval workflow, geographic coverage visualization, immutable supplier quote history, automated SQLite migration/repository/widget tests, and Android CI/device verification. Availability is a dated field observation, not a live competitor stock feed. No APK or production readiness is claimed at this stage.
