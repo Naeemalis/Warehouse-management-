@@ -231,7 +231,7 @@ class _ProductMarketAnalyticsScreenState
             value:branchId,
             decoration:InputDecoration(labelText:tr('الفرع (اختياري)','Branch (optional)','Succursale (facultatif)')),
             items:[DropdownMenuItem<int?>(value:null,child:Text(tr('غير محدد','Unspecified','Non précisée'))),
-              ...competitorBranches.where((b)=>(b['competitor_id'] as num).toInt()==competitorId).map((b)=>DropdownMenuItem<int?>(value:(b['id'] as num).toInt(),child:Text(b['branch_name']??b['address']??'Branch')))],
+              ...competitorBranches.where((b)=>(b['competitor_id'] as num).toInt()==competitorId).map((b)=>DropdownMenuItem<int?>(value:(b['id'] as num).toInt(),child:Text((b['branch_name']??b['address']??'Branch').toString())))],
             onChanged:(v)=>setDialog(()=>branchId=v),
           ),
           const SizedBox(height:10),
