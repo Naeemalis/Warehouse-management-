@@ -367,13 +367,19 @@ extension WmsMarketAnalytics on WmsDatabase {
     final db = await database;
     final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
     final product = await db.rawQuery("""
-      SELECT cp.id FROM competitor_products cp
+      SELECT cp.id,cp.competitor_id FROM competitor_products cp
       JOIN competitors c ON c.id=cp.competitor_id
       WHERE cp.id=? AND (cp.is_confidential=0 OR ?=1)
         AND (c.is_confidential=0 OR ?=1)
         AND cp.is_active=1 AND c.is_active=1
     """,[competitorProductId,canViewConfidential ? 1 : 0,canViewConfidential ? 1 : 0]);
     if (product.isEmpty) throw StateError('Competitor product is not available in the public market workspace');
+    if (branchId != null) {
+      final branch = await db.query('competitor_branches',columns:['id'],
+        where:'id=? AND competitor_id=? AND is_active=1',
+        whereArgs:[branchId,product.first['competitor_id']],limit:1);
+      if (branch.isEmpty) throw ArgumentError('The selected branch does not belong to this competitor product');
+    }
     return db.insert('competitor_price_observations', {
       'competitor_product_id':competitorProductId,'branch_id':branchId,
       'data_source_id':dataSourceId,'observed_price_minor':priceMinor,
@@ -573,6 +579,12 @@ extension WmsMarketAnalytics on WmsDatabase {
         AND cp.is_active=1 AND c.is_active=1
     """,[competitorProductId,canViewConfidential ? 1 : 0,canViewConfidential ? 1 : 0]);
     if (product.isEmpty) throw StateError('Competitor product is not available in the public market workspace');
+    if (branchId != null) {
+      final branch = await db.query('competitor_branches',columns:['id'],
+        where:'id=? AND competitor_id=? AND is_active=1',
+        whereArgs:[branchId,product.first['competitor_id']],limit:1);
+      if (branch.isEmpty) throw ArgumentError('The selected branch does not belong to this competitor product');
+    }
     return db.insert('competitor_availability_observations', {
       'competitor_product_id':competitorProductId,'branch_id':branchId,
       'data_source_id':dataSourceId,'availability_status':availabilityStatus,
