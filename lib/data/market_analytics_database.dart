@@ -972,6 +972,12 @@ extension WmsMarketAnalytics on WmsDatabase {
       final method=charge['allocation_method'] as String;
       final amount=charge['amount_minor'] as int;
       final weights=<int,double>{};
+      if(method=='weight' && items.any((item)=>item['weight_grams_per_base']==null)) {
+        throw StateError('Weight allocation requires weight per base unit for every product line');
+      }
+      if(method=='volume' && items.any((item)=>item['volume_cm3_per_base']==null)) {
+        throw StateError('Volume allocation requires volume per base unit for every product line');
+      }
       for(final item in items) {
         final id=item['id'] as int, qty=(item['quantity_base'] as num).toDouble();
         final basis=switch(method) {
@@ -988,7 +994,7 @@ extension WmsMarketAnalytics on WmsDatabase {
       var remaining=amount;
       for(var i=0;i<items.length;i++) {
         final id=items[i]['id'] as int;
-        final share=i==items.length-1?remaining:(amount*weights[id]!/totalBasis).round();
+        final share=i==items.length-1?remaining:(amount*weights[id]!/totalBasis).floor();
         allocated[id]=allocated[id]!+share;
         remaining-=share;
       }
