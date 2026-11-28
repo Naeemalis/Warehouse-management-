@@ -32,6 +32,9 @@ class _ProductMarketAnalyticsScreenState
   List<Map<String, Object?>> performance = [];
   List<Map<String, Object?>> competitors = [];
   List<Map<String, Object?>> competitorPrices = [];
+  List<Map<String, Object?>> competitorBranches = [];
+  List<Map<String, Object?>> competitorProducts = [];
+  List<Map<String, Object?>> competitorAvailability = [];
   List<Map<String, Object?>> demand = [];
   List<Map<String, Object?>> unfulfilled = [];
   List<Map<String, Object?>> opportunities = [];
@@ -86,6 +89,9 @@ class _ProductMarketAnalyticsScreenState
           userId: userId, periodStart: dateText(start), periodEnd: dateText(end)),
         db.listCompetitors(userId: userId),
         db.listCompetitorPriceObservations(userId: userId),
+        db.listCompetitorBranches(userId: userId),
+        db.listCompetitorProductsForUser(userId: userId),
+        db.listCompetitorAvailabilityObservations(userId: userId),
         db.listMarketDemandObservations(userId: userId),
         db.listUnfulfilledDemand(userId: userId),
         db.listGrowthOpportunities(userId: userId),
@@ -101,11 +107,14 @@ class _ProductMarketAnalyticsScreenState
         performance = results[0] as List<Map<String, Object?>>;
         competitors = results[1] as List<Map<String, Object?>>;
         competitorPrices = results[2] as List<Map<String, Object?>>;
-        demand = results[3] as List<Map<String, Object?>>;
-        unfulfilled = results[4] as List<Map<String, Object?>>;
-        opportunities = results[5] as List<Map<String, Object?>>;
-        areas = results[6] as List<Map<String, Object?>>;
-        products = results[7] as List<Map<String, Object?>>;
+        competitorBranches = results[3] as List<Map<String, Object?>>;
+        competitorProducts = results[4] as List<Map<String, Object?>>;
+        competitorAvailability = results[5] as List<Map<String, Object?>>;
+        demand = results[6] as List<Map<String, Object?>>;
+        unfulfilled = results[7] as List<Map<String, Object?>>;
+        opportunities = results[8] as List<Map<String, Object?>>;
+        areas = results[9] as List<Map<String, Object?>>;
+        products = results[10] as List<Map<String, Object?>>;
         loading = false;
       });
     } catch (e) {
@@ -254,6 +263,116 @@ class _ProductMarketAnalyticsScreenState
       }
     }
     externalName.dispose(); price.dispose(); quantity.dispose(); currency.dispose();
+  }
+
+  Future<void> addCompetitorBranch() async {
+    if(!canManageCompetitors||competitors.isEmpty)return;
+    int competitorId=(competitors.first['id'] as num).toInt();
+    int? areaId;
+    final branchName=TextEditingController();
+    final address=TextEditingController();
+    final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,setDialog)=>AlertDialog(
+        title:Text(tr('إضافة فرع منافس','Add competitor branch','Ajouter une succursale concurrente')),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          DropdownButtonFormField<int>(
+            value:competitorId,
+            decoration:InputDecoration(labelText:tr('المنافس','Competitor','Concurrent')),
+            items:competitors.map((c)=>DropdownMenuItem(value:(c['id'] as num).toInt(),child:Text(c['name'].toString()))).toList(),
+            onChanged:(v)=>setDialog(()=>competitorId=v??competitorId)),
+          const SizedBox(height:10),
+          TextField(controller:branchName,decoration:InputDecoration(labelText:tr('اسم الفرع','Branch name','Nom de la succursale'))),
+          const SizedBox(height:10),
+          TextField(controller:address,decoration:InputDecoration(labelText:tr('العنوان','Address','Adresse'))),
+          const SizedBox(height:10),
+          DropdownButtonFormField<int?>(
+            value:areaId,
+            decoration:InputDecoration(labelText:tr('منطقة السوق (اختياري)','Market area (optional)','Zone de marché (facultatif)')),
+            items:[DropdownMenuItem<int?>(value:null,child:Text(tr('غير محددة','Unspecified','Non précisée'))),
+              ...areas.map((a)=>DropdownMenuItem<int?>(value:(a['id'] as num).toInt(),child:Text(a['name'].toString())))],
+            onChanged:(v)=>setDialog(()=>areaId=v)),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ الفرع','Save branch','Enregistrer'))),
+        ],
+      )));
+    if(saved==true){
+      if(branchName.text.trim().isEmpty&&address.text.trim().isEmpty){
+        _message(tr('أدخل اسم الفرع أو عنوانه.','Enter a branch name or address.','Saisissez un nom ou une adresse.'));
+      }else{
+        try{
+          await db.saveCompetitorBranch(userId:userId,competitorId:competitorId,
+            areaId:areaId,branchName:branchName.text,address:address.text);
+          await refresh();
+        }catch(e){_message(e.toString());}
+      }
+    }
+    branchName.dispose();address.dispose();
+  }
+
+  Future<void> addCompetitorAvailability() async {
+    if(!canManageCompetitors||competitorProducts.isEmpty)return;
+    int productId=(competitorProducts.first['id'] as num).toInt();
+    int? branchId;
+    String status='available';
+    final confidence=TextEditingController(text:'80');
+    final notes=TextEditingController();
+    final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,setDialog)=>AlertDialog(
+        title:Text(tr('تسجيل توفر صنف لدى منافس','Record competitor product availability','Enregistrer la disponibilité concurrente')),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          DropdownButtonFormField<int>(
+            value:productId,
+            decoration:InputDecoration(labelText:tr('منتج المنافس','Competitor product','Produit concurrent')),
+            items:competitorProducts.map((p)=>DropdownMenuItem(value:(p['id'] as num).toInt(),
+              child:Text('${p['competitor_name']} — ${p['external_product_name']}'))).toList(),
+            onChanged:(v)=>setDialog(()=>productId=v??productId)),
+          const SizedBox(height:10),
+          DropdownButtonFormField<int?>(
+            value:branchId,
+            decoration:InputDecoration(labelText:tr('الفرع (اختياري)','Branch (optional)','Succursale (facultatif)')),
+            items:[DropdownMenuItem<int?>(value:null,child:Text(tr('كل الفروع / غير محدد','All branches / unspecified','Toutes / non précisée'))),
+              ...competitorBranches.map((b)=>DropdownMenuItem<int?>(value:(b['id'] as num).toInt(),
+                child:Text('${b['competitor_name']} — ${b['branch_name']??b['address']??'Branch'}')))],
+            onChanged:(v)=>setDialog(()=>branchId=v)),
+          const SizedBox(height:10),
+          DropdownButtonFormField<String>(
+            value:status,
+            decoration:InputDecoration(labelText:tr('حالة التوفر','Availability status','État de disponibilité')),
+            items:[
+              DropdownMenuItem(value:'available',child:Text(tr('متوفر','Available','Disponible'))),
+              DropdownMenuItem(value:'low_stock',child:Text(tr('كمية قليلة','Low stock','Stock faible'))),
+              DropdownMenuItem(value:'out_of_stock',child:Text(tr('نافد','Out of stock','Rupture de stock'))),
+              DropdownMenuItem(value:'unknown',child:Text(tr('غير معروف','Unknown','Inconnu'))),
+            ],
+            onChanged:(v)=>setDialog(()=>status=v??'unknown')),
+          const SizedBox(height:10),
+          TextField(controller:confidence,keyboardType:TextInputType.number,
+            decoration:InputDecoration(labelText:tr('الثقة 0–100','Confidence 0–100','Confiance 0–100'))),
+          const SizedBox(height:10),
+          TextField(controller:notes,maxLines:2,
+            decoration:InputDecoration(labelText:tr('المصدر أو الملاحظات','Source or notes','Source ou notes'))),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('تسجيل الحالة','Record status','Enregistrer'))),
+        ],
+      )));
+    if(saved==true){
+      final score=int.tryParse(confidence.text);
+      if(score==null||score<0||score>100){
+        _message(tr('درجة الثقة يجب أن تكون بين 0 و100.','Confidence must be between 0 and 100.','La confiance doit être comprise entre 0 et 100.'));
+      }else{
+        try{
+          await db.recordCompetitorAvailability(userId:userId,competitorProductId:productId,
+            branchId:branchId,availabilityStatus:status,
+            observedAt:DateTime.now().toIso8601String(),confidenceScore:score,notes:notes.text);
+          await refresh();
+        }catch(e){_message(e.toString());}
+      }
+    }
+    confidence.dispose();notes.dispose();
   }
 
   Future<void> addArea() async {
