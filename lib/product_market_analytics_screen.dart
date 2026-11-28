@@ -519,7 +519,7 @@ class _ProductMarketAnalyticsScreenState
       appBar:AppBar(
         title:Text(tr('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché')),
         actions:[IconButton(onPressed:refresh,tooltip:tr('تحديث','Refresh','Actualiser'),icon:const Icon(Icons.refresh))],
-        bottom:const TabBar(isScrollable:true,tabs:[
+        bottom:TabBar(isScrollable:true,tabs:[
           Tab(icon:Icon(Icons.analytics_outlined),text:tr('الأداء','Performance','Performance')),
           Tab(icon:Icon(Icons.storefront_outlined),text:tr('المنافسون','Competitors','Concurrents')),
           Tab(icon:Icon(Icons.public_outlined),text:tr('الطلب','Demand','Demande')),
@@ -531,6 +531,7 @@ class _ProductMarketAnalyticsScreenState
         :TabBarView(children:[
           _performanceTab(),_competitorsTab(),_demandTab(),_opportunitiesTab(),
         ]),
+      ),
     ),
   );
 }
