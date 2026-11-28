@@ -731,6 +731,8 @@ class _ProductMarketAnalyticsScreenState
     if(canManageCompetitors) Wrap(spacing:8,runSpacing:8,children:[
       FilledButton.icon(onPressed:addCompetitor,icon:const Icon(Icons.person_add_alt_1),label:Text(tr('إضافة منافس','Add competitor','Ajouter un concurrent'))),
       OutlinedButton.icon(onPressed:competitors.isEmpty||products.isEmpty?null:addCompetitorPrice,icon:const Icon(Icons.price_change),label:Text(tr('تسجيل سعر ومنتج','Record product and price','Enregistrer produit et prix'))),
+      OutlinedButton.icon(onPressed:competitors.isEmpty?null:addCompetitorBranch,icon:const Icon(Icons.add_business),label:Text(tr('إضافة فرع منافس','Add competitor branch','Ajouter une succursale'))),
+      OutlinedButton.icon(onPressed:competitorProducts.isEmpty?null:addCompetitorAvailability,icon:const Icon(Icons.inventory_2_outlined),label:Text(tr('تسجيل توفر صنف','Record product availability','Enregistrer disponibilité'))),
     ]),
     const SizedBox(height:8),
     Text(tr('المنافسون المسجلون','Recorded competitors','Concurrents enregistrés'),style:Theme.of(context).textTheme.titleLarge),
@@ -742,6 +744,27 @@ class _ProductMarketAnalyticsScreenState
       trailing:(c['is_confidential']==1)?const Icon(Icons.lock_outline):null,
     ))),
     if(!canManageCompetitors) Text(tr('تحتاج صلاحية مستقلة لإدارة بيانات المنافسين.','A separate permission is required to manage competitor data.','Une autorisation distincte est requise pour gérer les concurrents.')),
+    const Divider(),
+    Text(tr('فروع المنافسين','Competitor branches','Succursales concurrentes'),style:Theme.of(context).textTheme.titleLarge),
+    if(competitorBranches.isEmpty) Text(tr('لا توجد فروع مسجلة.','No branches recorded.','Aucune succursale enregistrée.')),
+    ...competitorBranches.map((b)=>Card(child:ListTile(
+      leading:const Icon(Icons.location_on_outlined),
+      title:Text('${b['competitor_name']} — ${b['branch_name']??tr('فرع دون اسم','Unnamed branch','Succursale sans nom')}'),
+      subtitle:Text('${b['area_name']??''}  •  ${b['address']??''}'),
+    ))),
+    const Divider(),
+    Text(tr('حالة توفر منتجات المنافسين','Competitor product availability','Disponibilité des produits concurrents'),style:Theme.of(context).textTheme.titleLarge),
+    if(competitorAvailability.isEmpty) Text(tr('لم تسجل حالات توفر بعد.','No availability observations recorded yet.','Aucune observation de disponibilité enregistrée.')),
+    ...competitorAvailability.map((a)=>Card(child:ListTile(
+      leading:Icon(a['availability_status']=='available'?Icons.check_circle_outline:
+        a['availability_status']=='low_stock'?Icons.warning_amber:
+        a['availability_status']=='out_of_stock'?Icons.remove_shopping_cart:Icons.help_outline),
+      title:Text('${a['competitor_name']} — ${a['external_product_name']}'),
+      subtitle:Text('${a['branch_name']??tr('فرع غير محدد','Branch unspecified','Succursale non précisée')}  •  ${a['observed_at']}  •  ${tr('الثقة','Confidence','Confiance')}: ${a['confidence_score']??'—'}%'),
+      trailing:Text(a['availability_status']=='available'?tr('متوفر','Available','Disponible'):
+        a['availability_status']=='low_stock'?tr('قليل','Low','Faible'):
+        a['availability_status']=='out_of_stock'?tr('نافد','Out','Épuisé'):tr('مجهول','Unknown','Inconnu')),
+    ))),
     const Divider(),
     Text(tr('آخر الأسعار المرصودة','Latest observed prices','Derniers prix observés'),style:Theme.of(context).textTheme.titleLarge),
     if(competitorPrices.isEmpty) Text(tr('لا توجد أسعار منافسين مسجلة بعد.','No competitor prices recorded yet.','Aucun prix concurrent enregistré.')),
