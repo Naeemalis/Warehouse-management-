@@ -1174,4 +1174,108 @@ extension WmsMarketAnalytics on WmsDatabase {
     """,status == null ? [] : [status]);
   }
 
+  Future<int> saveLandedCostScenario({
+    required int userId, required String scenarioName, int? supplierId,
+    required String currencyCode, required List<Map<String,Object?>> items,
+    required List<Map<String,Object?>> charges, String? notes,
+  }) async {
+    final name=scenarioName.trim(), currency=currencyCode.trim().toUpperCase();
+    if(name.isEmpty || !RegExp(r'^[A-Z]{3}$').hasMatch(currency)) throw ArgumentError('Scenario name and a three-letter currency code are required');
+    if(items.isEmpty) throw ArgumentError('At least one product line is required');
+    const chargeTypes={'freight','customs','insurance','handling','other'};
+    const methods={'value','weight','volume','quantity','equal'};
+    for(final item in items) {
+      final pid=item['product_id'], qty=item['quantity_base'], cost=item['supplier_unit_cost_minor'];
+      if(pid is! int || qty is! num || !qty.isFinite || qty<=0 || cost is! int || cost<0) throw ArgumentError('Each item requires a product, positive base quantity and non-negative unit cost');
+      final weight=item['weight_grams_per_base'], volume=item['volume_cm3_per_base'];
+      if(weight!=null && (weight is! num || !weight.isFinite || weight<=0)) throw ArgumentError('Weight per base unit must be positive');
+      if(volume!=null && (volume is! num || !volume.isFinite || volume<=0)) throw ArgumentError('Volume per base unit must be positive');
+    }
+    for(final charge in charges) {
+      if(charge['charge_type'] is! String || !chargeTypes.contains(charge['charge_type']) ||
+        charge['amount_minor'] is! int || (charge['amount_minor'] as int)<0 ||
+        charge['allocation_method'] is! String || !methods.contains(charge['allocation_method'])) throw ArgumentError('Each charge requires a valid type, amount and allocation method');
+    }
+    await _requireMarketPermission(userId,'market.decisions.manage');
+    final db=await database;
+    return db.transaction((txn) async {
+      if(supplierId!=null) {
+        final supplier=await txn.query('suppliers',columns:['id'],where:'id=? AND is_active=1',whereArgs:[supplierId],limit:1);
+        if(supplier.isEmpty) throw StateError('Supplier not found or inactive');
+      }
+      final now=DateTime.now().toIso8601String();
+      final id=await txn.insert('landed_cost_scenarios',{'scenario_name':name,'supplier_id':supplierId,'currency_code':currency,'notes':notes?.trim(),'created_by':userId,'created_at':now,'updated_at':now});
+      for(final item in items) {
+        final product=await txn.query('products',columns:['id'],where:'id=? AND is_active=1',whereArgs:[item['product_id']],limit:1);
+        if(product.isEmpty) throw StateError('A selected product does not exist or is inactive');
+        await txn.insert('landed_cost_items',{'scenario_id':id,'product_id':item['product_id'],'quantity_base':(item['quantity_base'] as num).toDouble(),'supplier_unit_cost_minor':item['supplier_unit_cost_minor'],'weight_grams_per_base':item['weight_grams_per_base'],'volume_cm3_per_base':item['volume_cm3_per_base'],'created_at':now});
+      }
+      for(final charge in charges) {
+        await txn.insert('landed_cost_charges',{'scenario_id':id,'charge_type':charge['charge_type'],'description':(charge['description'] as String?)?.trim(),'amount_minor':charge['amount_minor'],'allocation_method':charge['allocation_method'],'created_at':now});
+      }
+      return id;
+    });
+  }
+
+  Future<List<Map<String,Object?>>> listLandedCostScenarios({required int userId}) async {
+    await _requireMarketPermission(userId,'market.analytics.view');
+    final db=await database;
+    return db.rawQuery("""
+      SELECT s.*,sup.name AS supplier_name,
+        (SELECT COUNT(*) FROM landed_cost_items i WHERE i.scenario_id=s.id) AS item_count,
+        (SELECT COALESCE(SUM(i.quantity_base*i.supplier_unit_cost_minor),0) FROM landed_cost_items i WHERE i.scenario_id=s.id) AS goods_value_minor,
+        (SELECT COALESCE(SUM(c.amount_minor),0) FROM landed_cost_charges c WHERE c.scenario_id=s.id) AS extra_cost_minor
+      FROM landed_cost_scenarios s LEFT JOIN suppliers sup ON sup.id=s.supplier_id
+      ORDER BY s.updated_at DESC,s.id DESC LIMIT 200
+    """);
+  }
+
+  Future<Map<String,Object?>> landedCostScenarioBreakdown({required int userId,required int scenarioId}) async {
+    await _requireMarketPermission(userId,'market.analytics.view');
+    final db=await database;
+    final headers=await db.query('landed_cost_scenarios',where:'id=?',whereArgs:[scenarioId],limit:1);
+    if(headers.isEmpty) throw StateError('Landed-cost scenario not found');
+    final items=await db.rawQuery("""
+      SELECT i.*,p.name AS product_name,p.base_unit_name
+      FROM landed_cost_items i JOIN products p ON p.id=i.product_id
+      WHERE i.scenario_id=? ORDER BY i.id
+    """,[scenarioId]);
+    final charges=await db.query('landed_cost_charges',where:'scenario_id=?',whereArgs:[scenarioId],orderBy:'id');
+    final allocated=<int,int>{for(final item in items) item['id'] as int:0};
+    final goods=<int,int>{for(final item in items) item['id'] as int:((item['quantity_base'] as num)*(item['supplier_unit_cost_minor'] as num)).round()};
+    for(final charge in charges) {
+      final method=charge['allocation_method'] as String, amount=(charge['amount_minor'] as num).round();
+      if(items.isEmpty) {if(amount!=0) throw StateError('Cannot allocate a charge without product lines'); continue;}
+      if(method=='weight' && items.any((item)=>item['weight_grams_per_base']==null)) throw StateError('Weight allocation requires weight per base unit for every product line');
+      if(method=='volume' && items.any((item)=>item['volume_cm3_per_base']==null)) throw StateError('Volume allocation requires volume per base unit for every product line');
+      final weights=<int,double>{};
+      for(final item in items) {
+        final id=item['id'] as int, qty=(item['quantity_base'] as num).toDouble();
+        weights[id]=switch(method) {
+          'value'=>goods[id]!.toDouble(),
+          'weight'=>qty*(item['weight_grams_per_base'] as num).toDouble(),
+          'volume'=>qty*(item['volume_cm3_per_base'] as num).toDouble(),
+          'quantity'=>qty,'equal'=>1.0,
+          _=>throw StateError('Unsupported allocation method: $method'),
+        };
+      }
+      final total=weights.values.fold<double>(0,(a,b)=>a+b);
+      if(total<=0) throw StateError('Cannot allocate a charge: allocation basis is zero');
+      var remaining=amount;
+      for(var i=0;i<items.length;i++) {
+        final id=items[i]['id'] as int, share=i==items.length-1?remaining:(amount*weights[id]!/total).floor();
+        allocated[id]=allocated[id]!+share; remaining-=share;
+      }
+    }
+    final lines=<Map<String,Object?>>[];
+    for(final item in items) {
+      final id=item['id'] as int, qty=(item['quantity_base'] as num).toDouble();
+      final goodsCost=goods[id]!, extra=allocated[id]!, total=goodsCost+extra;
+      lines.add({...item,'goods_cost_minor':goodsCost,'allocated_extra_cost_minor':extra,'landed_total_cost_minor':total,'landed_unit_cost_minor':total/qty});
+    }
+    final goodsTotal=goods.values.fold<int>(0,(a,b)=>a+b);
+    final extras=charges.fold<int>(0,(a,row)=>a+(row['amount_minor'] as num).round());
+    return {'scenario':headers.first,'charges':charges,'items':lines,'goods_total_minor':goodsTotal,'extra_cost_total_minor':extras,'landed_total_minor':goodsTotal+extras};
+  }
+
 }
