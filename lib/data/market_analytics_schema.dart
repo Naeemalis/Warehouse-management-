@@ -224,3 +224,44 @@ Future<void> createMarketAnalyticsSchema(DatabaseExecutor db) async {
     );
   }
 }
+
+
+/// Creates planning-only landed-cost tables. No operational ledger is posted.
+Future<void> createLandedCostSchema(DatabaseExecutor db) async {
+  const statements = <String>[
+    '''CREATE TABLE IF NOT EXISTS landed_cost_scenarios (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scenario_name TEXT NOT NULL,
+      supplier_id INTEGER REFERENCES suppliers(id) ON DELETE RESTRICT,
+      currency_code TEXT NOT NULL CHECK(length(currency_code)=3),
+      notes TEXT,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS landed_cost_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scenario_id INTEGER NOT NULL REFERENCES landed_cost_scenarios(id) ON DELETE CASCADE,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+      quantity_base REAL NOT NULL CHECK(quantity_base > 0),
+      supplier_unit_cost_minor INTEGER NOT NULL CHECK(supplier_unit_cost_minor >= 0),
+      weight_grams_per_base REAL CHECK(weight_grams_per_base > 0),
+      volume_cm3_per_base REAL CHECK(volume_cm3_per_base > 0),
+      created_at TEXT NOT NULL
+    )''',
+    '''CREATE TABLE IF NOT EXISTS landed_cost_charges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scenario_id INTEGER NOT NULL REFERENCES landed_cost_scenarios(id) ON DELETE CASCADE,
+      charge_type TEXT NOT NULL CHECK(charge_type IN ('freight','customs','insurance','handling','other')),
+      description TEXT,
+      amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0),
+      allocation_method TEXT NOT NULL CHECK(allocation_method IN ('value','weight','volume','quantity','equal')),
+      created_at TEXT NOT NULL
+    )''',
+    'CREATE INDEX IF NOT EXISTS idx_landed_cost_items_scenario ON landed_cost_items(scenario_id, product_id)',
+    'CREATE INDEX IF NOT EXISTS idx_landed_cost_charges_scenario ON landed_cost_charges(scenario_id, charge_type)',
+  ];
+  for (final statement in statements) {
+    await db.execute(statement);
+  }
+}
