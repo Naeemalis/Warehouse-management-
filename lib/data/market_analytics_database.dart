@@ -708,19 +708,7 @@ extension WmsMarketAnalytics on WmsDatabase {
   }
 
 
-  /// Saves a planning-only import scenario; it never posts stock or payables.
-  Future<int> saveLandedCostScenario({
-    required int userId,
-    required String scenarioName,
-    int? supplierId,
-    required String currencyCode,
-    required List<Map<String, Object?>> items,
-    required List<Map<String, Object?>> charges,
-    String? notes,
-  }) async {
-    final name = scenarioName.trim();
-    final currency = currencyCode.trim().toUpperCase();
-    if (name.isEmpty || currency.length != 3 || !RegExp(r'^[A-Z]{3}
+  Future<List<Map<String, Object?>>> listMarketSuppliers({required int userId}) async {
     await _requireMarketPermission(userId, 'market.demand.manage');
     final db = await database;
     return db.query('suppliers',where:'is_active=1',orderBy:'name COLLATE NOCASE');
