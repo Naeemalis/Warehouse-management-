@@ -13,7 +13,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 12,
+      version: 13,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -105,6 +105,9 @@ class WmsDatabase {
         }
         if (oldVersion < 12) {
           await _createUserSessionSchema(db);
+        }
+        if (oldVersion < 13) {
+          await createLandedCostSchema(db);
         }
         if (oldVersion == 8) {
           await db.execute("ALTER TABLE users ADD COLUMN password_salt TEXT NOT NULL DEFAULT ''");
@@ -258,6 +261,7 @@ class WmsDatabase {
     await db.insert('app_settings', {'setting_key': 'language', 'setting_value': 'ar'});
     await _createExpiryTraceabilitySchema(db);
     await createMarketAnalyticsSchema(db);
+    await createLandedCostSchema(db);
     await _createUserSessionSchema(db);
   }
 
