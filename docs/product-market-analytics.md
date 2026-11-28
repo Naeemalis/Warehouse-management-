@@ -6,6 +6,26 @@ Add a decision-support module to NaeemSoft WMS that combines the institution's v
 
 This is an offline-first SQLite feature. It does not introduce a backend, cloud database, or a second inventory ledger.
 
+## Competitor field observations
+
+The competitor workspace now includes field capture for:
+- **Competitor branches**: competitor, branch name, address, and optional market-area link (competitor_branches).
+- **Competitor product identity**: external product name and its mapped internal WMS product (competitor_products). Recording the first price creates the competitor-product record and stores the observed unit/quantity basis.
+- **Branch-level prices**: price in minor currency units, ISO three-letter currency code, comparable quantity in internal base units, observation timestamp, and optional branch (competitor_price_observations).
+- **Availability observations**: available / low stock / out of stock / unknown, observation timestamp, confidence score (0–100), notes/source, competitor product, and optional branch (competitor_availability_observations).
+
+Repository methods:
+- saveCompetitorBranch
+- listCompetitorBranches
+- saveCompetitorProduct
+- recordCompetitorPrice
+- listCompetitorProductsForUser
+- recordCompetitorAvailability
+- listCompetitorAvailabilityObservations
+
+Data-integrity rule: a branch attached to a price or availability observation must belong to the same competitor as the selected competitor product. The repository enforces this rule even if a caller bypasses the UI. Branch and product lists are filtered by the explicit confidential-competitor permission; hidden competitor records must not leak through observation history.
+
+Interpretation: an availability observation is a time-stamped field report, not a live inventory feed. The latest observation should be interpreted with its observation date and confidence score. No competitor stock quantity is inferred from the status.
 ## Existing WMS data to reuse
 
 The current application database already contains:
