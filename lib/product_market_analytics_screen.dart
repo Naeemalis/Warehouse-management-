@@ -31,6 +31,7 @@ class _ProductMarketAnalyticsScreenState
   DateTime end = DateTime.now();
   List<Map<String, Object?>> performance = [];
   List<Map<String, Object?>> competitors = [];
+  List<Map<String, Object?>> competitorPrices = [];
   List<Map<String, Object?>> demand = [];
   List<Map<String, Object?>> unfulfilled = [];
   List<Map<String, Object?>> opportunities = [];
@@ -84,6 +85,7 @@ class _ProductMarketAnalyticsScreenState
         db.productMarketPerformance(
           userId: userId, periodStart: dateText(start), periodEnd: dateText(end)),
         db.listCompetitors(userId: userId),
+        db.listCompetitorPriceObservations(userId: userId),
         db.listMarketDemandObservations(userId: userId),
         db.listUnfulfilledDemand(userId: userId),
         db.listGrowthOpportunities(userId: userId),
@@ -98,11 +100,12 @@ class _ProductMarketAnalyticsScreenState
         canViewConfidential = permissions[4];
         performance = results[0] as List<Map<String, Object?>>;
         competitors = results[1] as List<Map<String, Object?>>;
-        demand = results[2] as List<Map<String, Object?>>;
-        unfulfilled = results[3] as List<Map<String, Object?>>;
-        opportunities = results[4] as List<Map<String, Object?>>;
-        areas = results[5] as List<Map<String, Object?>>;
-        products = results[6] as List<Map<String, Object?>>;
+        competitorPrices = results[2] as List<Map<String, Object?>>;
+        demand = results[3] as List<Map<String, Object?>>;
+        unfulfilled = results[4] as List<Map<String, Object?>>;
+        opportunities = results[5] as List<Map<String, Object?>>;
+        areas = results[6] as List<Map<String, Object?>>;
+        products = results[7] as List<Map<String, Object?>>;
         loading = false;
       });
     } catch (e) {
@@ -620,6 +623,15 @@ class _ProductMarketAnalyticsScreenState
       trailing:(c['is_confidential']==1)?const Icon(Icons.lock_outline):null,
     ))),
     if(!canManageCompetitors) Text(tr('تحتاج صلاحية مستقلة لإدارة بيانات المنافسين.','A separate permission is required to manage competitor data.','Une autorisation distincte est requise pour gérer les concurrents.')),
+    const Divider(),
+    Text(tr('آخر الأسعار المرصودة','Latest observed prices','Derniers prix observés'),style:Theme.of(context).textTheme.titleLarge),
+    if(competitorPrices.isEmpty) Text(tr('لا توجد أسعار منافسين مسجلة بعد.','No competitor prices recorded yet.','Aucun prix concurrent enregistré.')),
+    ...competitorPrices.map((p)=>Card(child:ListTile(
+      leading:const Icon(Icons.price_check_outlined),
+      title:Text('${p['internal_product_name']??p['external_product_name']}'),
+      subtitle:Text('${p['competitor_name']}  •  ${p['external_product_name']}  •  ${p['observed_at']}'),
+      trailing:Text('${money(p['observed_price_minor'])} ${p['currency_code']}'),
+    ))),
   ]);
 
   Widget _demandTab()=>ListView(padding:const EdgeInsets.all(12),children:[
