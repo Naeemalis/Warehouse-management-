@@ -73,7 +73,6 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     "إدارة الأقسام": {'en': "Manage departments", 'fr': "Gérer les services"},
     "إدارة الأدوار والصلاحيات": {'en': "Manage roles and permissions", 'fr': "Gérer les rôles et autorisations"},
     "إعدادات المؤسسة": {'en': "Organization settings", 'fr': "Paramètres de l’organisation"},
-    "الاطلاع على معلومات المنافسين السرية": {'en': "View confidential competitor information", 'fr': "Consulter les informations confidentielles sur les concurrents"},
     "التوريد": {'en': "Receiving", 'fr': "Réception"},
     "الصرف": {'en': "Issuing", 'fr': "Sortie"},
     "الاعتمادات": {'en': "Approvals", 'fr': "Approbations"},
