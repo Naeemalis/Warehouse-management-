@@ -26,6 +26,19 @@ Repository methods:
 Data-integrity rule: a branch attached to a price or availability observation must belong to the same competitor as the selected competitor product. The repository enforces this rule even if a caller bypasses the UI. Branch and product lists are filtered by the explicit confidential-competitor permission; hidden competitor records must not leak through observation history.
 
 Interpretation: an availability observation is a time-stamped field report, not a live inventory feed. The latest observation should be interpreted with its observation date and confidence score. No competitor stock quantity is inferred from the status.
+## Supplier sourcing terms and quotes
+
+The procurement planning workspace reuses the existing suppliers and products master data. It does not create a duplicate supplier or product ledger.
+
+Each supplier/product pair stores the latest sourcing terms in supplier_product_terms:
+- Lead time in calendar days.
+- Minimum order quantity normalized to the WMS product base unit.
+- Quoted unit cost stored in minor currency units, with a three-letter currency code.
+- Quote validity date and free-text conditions/notes.
+
+The UI is available only to users with market.demand.manage. The unique supplier/product key means this table represents the latest saved terms for that pair, not a full immutable quote-history ledger. Approved receipts remain the authoritative source for actual purchase costs; supplier quotes are planning inputs only.
+
+Repository methods: listMarketSuppliers and listSupplierProductTerms provide permission-gated reads; saveSupplierProductTerms validates and saves the latest terms.
 ## Existing WMS data to reuse
 
 The current application database already contains:
@@ -161,4 +174,4 @@ Implemented on the feature branch: a multilingual market intelligence screen is 
 
 The competitor workspace also now supports branch registration, branch-linked price observations, and dated availability observations (available, low stock, out of stock, unknown) with confidence and notes. Branch selection is constrained to the selected competitor, and the repository independently rejects cross-competitor branch references.
 
-Still outstanding: supplier quote/lead-time capture and landed-cost planning screens, a complete decision/approval workflow, geographic coverage visualization, automated SQLite migration/repository/widget tests, and Android CI/device verification. Availability is a dated field observation, not a live competitor stock feed. No APK or production readiness is claimed at this stage.
+Still outstanding: landed-cost planning (freight, customs, insurance and other import costs), a complete decision/approval workflow, geographic coverage visualization, immutable supplier quote history, automated SQLite migration/repository/widget tests, and Android CI/device verification. Availability is a dated field observation, not a live competitor stock feed. No APK or production readiness is claimed at this stage.
