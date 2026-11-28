@@ -905,7 +905,28 @@ class _ProductMarketAnalyticsScreenState
   Widget _opportunitiesTab()=>ListView(padding:const EdgeInsets.all(12),children:[
     if(canManageDecisions) Align(alignment:AlignmentDirectional.centerStart,
       child:FilledButton.icon(onPressed:addOpportunity,icon:const Icon(Icons.lightbulb_outline),label:Text(tr('إضافة فرصة نمو','Add opportunity','Ajouter une opportunité')))),
+    if(canManageDemand) Align(alignment:AlignmentDirectional.centerStart,
+      child:Padding(padding:const EdgeInsets.only(top:8),child:OutlinedButton.icon(
+        onPressed:marketSuppliers.isEmpty||products.isEmpty?null:addSupplierTerms,
+        icon:const Icon(Icons.local_shipping_outlined),
+        label:Text(tr('إضافة عرض مورد ومدة توريد','Add supplier quote & lead time','Ajouter une offre fournisseur et un délai'))))),
     const SizedBox(height:8),
+    Text(tr('شروط التوريد وعروض الموردين','Supplier quotes and sourcing terms','Offres et conditions fournisseurs'),style:Theme.of(context).textTheme.titleLarge),
+    if(!canManageDemand) Text(tr('تحتاج إلى صلاحية إدارة بيانات الطلب والتوريد.','Market demand management permission is required.','L’autorisation de gestion de la demande est requise.')),
+    if(canManageDemand&&supplierTerms.isEmpty) Text(tr('لا توجد عروض موردين مسجلة بعد.','No supplier quotes recorded yet.','Aucune offre fournisseur enregistrée.')),
+    ...supplierTerms.map((t)=>Card(child:ListTile(
+      leading:const Icon(Icons.inventory_2_outlined),
+      title:Text('${t['product_name']} — ${t['supplier_name']}'),
+      subtitle:Text([
+        if(t['lead_time_days']!=null) '${tr('مدة التوريد','Lead time','Délai')}: ${t['lead_time_days']} ${tr('يوم','days','jours')}',
+        if(t['minimum_order_quantity_base']!=null) '${tr('الحد الأدنى','MOQ','Minimum')}: ${quantity(t['minimum_order_quantity_base'])} ${t['base_unit_name']??''}',
+        if(t['quote_valid_until']!=null) '${tr('صالح حتى','Valid until','Valable jusqu’au')}: ${t['quote_valid_until']}',
+        if(t['notes']!=null&&t['notes'].toString().isNotEmpty) t['notes'].toString(),
+      ].join('  •  ')),
+      trailing:t['quoted_unit_cost_minor']==null?null:Text('${money(t['quoted_unit_cost_minor'])} ${t['currency_code']??''}'),
+    ))),
+    const Divider(),
+    Text(tr('فرص النمو المسجلة','Recorded growth opportunities','Opportunités de croissance enregistrées'),style:Theme.of(context).textTheme.titleLarge),
     if(opportunities.isEmpty) Text(tr('لا توجد فرص مسجلة.','No opportunities recorded.','Aucune opportunité enregistrée.')),
     ...opportunities.map((o)=>Card(child:ListTile(
       leading:Icon(Icons.trending_up,color:o['priority']=='critical'||o['priority']=='high'?Colors.orange:Theme.of(context).colorScheme.primary),
