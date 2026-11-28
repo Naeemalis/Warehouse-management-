@@ -626,7 +626,24 @@ class _ProductMarketAnalyticsScreenState
     if(canManageDemand) Wrap(spacing:8,runSpacing:8,children:[
       FilledButton.icon(onPressed:addArea,icon:const Icon(Icons.add_location_alt),label:Text(tr('إضافة منطقة','Add area','Ajouter une zone'))),
       OutlinedButton.icon(onPressed:areas.isEmpty||products.isEmpty?null:addDemandObservation,icon:const Icon(Icons.add_chart),label:Text(tr('تسجيل طلب السوق','Record market demand','Enregistrer la demande'))),
+      OutlinedButton.icon(onPressed:products.isEmpty?null:addUnfulfilledDemand,icon:const Icon(Icons.shopping_bag_outlined),label:Text(tr('طلب غير ملبى','Unfulfilled demand','Demande non satisfaite'))),
+      OutlinedButton.icon(onPressed:areas.isEmpty||products.isEmpty?null:addMarketSizeEstimate,icon:const Icon(Icons.pie_chart_outline),label:Text(tr('تقدير حجم السوق والحصة','Estimate market size/share','Estimer marché et part'))),
     ]),
+    if(latestShare!=null) Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(tr('حصة المؤسسة في السوق','Institution market share','Part de marché de l’institution'),style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:8),
+      Text(latestShare!['volume_share_percent']==null
+        ? tr('لا تتوفر بيانات كافية لحساب الحصة.','Insufficient data to calculate share.','Données insuffisantes pour calculer la part.')
+        : '${(latestShare!['volume_share_percent'] as num).toStringAsFixed(2)}%',
+        style:Theme.of(context).textTheme.headlineMedium),
+      if(latestShare!['value_share_percent']!=null)
+        Text(tr('حصة القيمة: ','Value share: ','Part en valeur : ')+
+          '${(latestShare!['value_share_percent'] as num).toStringAsFixed(2)}%'),
+      Text(tr('هذه حصة تقديرية مرتبطة بالفترة والمنطقة المحددتين، وليست حصة وطنية مؤكدة.',
+        'This is an estimate for the selected area and period, not a verified national share.',
+        'Cette estimation concerne la zone et la période choisies, pas une part nationale vérifiée.'),
+        style:Theme.of(context).textTheme.bodySmall),
+    ]))),
     const SizedBox(height:8),
     Text(tr('تقديرات الطلب حسب المنطقة','Demand observations by area','Observations de demande par zone'),style:Theme.of(context).textTheme.titleLarge),
     ...demand.map((d)=>Card(child:ListTile(
