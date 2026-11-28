@@ -712,6 +712,25 @@ extension WmsMarketAnalytics on WmsDatabase {
     """, [canViewConfidential ? 1 : 0, canViewConfidential ? 1 : 0]);
   }
 
+  Future<List<Map<String, Object?>>> listCompetitorPriceObservations({required int userId}) async {
+    await _requireMarketPermission(userId, 'market.analytics.view');
+    final canViewConfidential = await userHasPermission(userId, 'competitor_confidential_view');
+    final db = await database;
+    return db.rawQuery("""
+      SELECT po.*,cp.external_product_name,cp.is_confidential,
+        c.name AS competitor_name,p.name AS internal_product_name
+      FROM competitor_price_observations po
+      JOIN competitor_products cp ON cp.id=po.competitor_product_id
+      JOIN competitors c ON c.id=cp.competitor_id
+      LEFT JOIN products p ON p.id=cp.internal_product_id
+      WHERE cp.is_active=1 AND c.is_active=1
+        AND (cp.is_confidential=0 OR ?=1)
+        AND (c.is_confidential=0 OR ?=1)
+      ORDER BY po.observed_at DESC,po.id DESC
+      LIMIT 300
+    """, [canViewConfidential ? 1 : 0, canViewConfidential ? 1 : 0]);
+  }
+
   Future<List<Map<String, Object?>>> listUnfulfilledDemand({required int userId}) async {
     await _requireMarketPermission(userId, 'market.analytics.view');
     final db = await database;
