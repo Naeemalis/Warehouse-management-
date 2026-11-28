@@ -204,6 +204,7 @@ class _ProductMarketAnalyticsScreenState
     final currency = TextEditingController(text:'DJF');
     int competitorId = (competitors.first['id'] as num).toInt();
     int productId = (products.first['id'] as num).toInt();
+    int? branchId;
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
@@ -214,7 +215,15 @@ class _ProductMarketAnalyticsScreenState
             decoration:InputDecoration(labelText:tr('المنافس','Competitor','Concurrent')),
             items:competitors.map((c)=>DropdownMenuItem(
               value:(c['id'] as num).toInt(),child:Text(c['name'].toString()))).toList(),
-            onChanged:(v)=>setDialog(()=>competitorId=v??competitorId),
+            onChanged:(v)=>setDialog(()=>{competitorId=v??competitorId;branchId=null;}),
+          ),
+          const SizedBox(height:10),
+          DropdownButtonFormField<int?>(
+            value:branchId,
+            decoration:InputDecoration(labelText:tr('الفرع (اختياري)','Branch (optional)','Succursale (facultatif)')),
+            items:[DropdownMenuItem<int?>(value:null,child:Text(tr('غير محدد','Unspecified','Non précisée'))),
+              ...competitorBranches.where((b)=>(b['competitor_id'] as num).toInt()==competitorId).map((b)=>DropdownMenuItem<int?>(value:(b['id'] as num).toInt(),child:Text(b['branch_name']??b['address']??'Branch')))],
+            onChanged:(v)=>setDialog(()=>branchId=v),
           ),
           const SizedBox(height:10),
           DropdownButtonFormField<int>(
@@ -254,7 +263,7 @@ class _ProductMarketAnalyticsScreenState
             observedUnitName:selected['base_unit_name']?.toString(),
             quantityInInternalBase:parsedQuantity);
           await db.recordCompetitorPrice(
-            userId:userId,competitorProductId:competitorProductId,
+            userId:userId,competitorProductId:competitorProductId,branchId:branchId,
             priceMinor:(parsedPrice*100).round(),currencyCode:currency.text.trim().toUpperCase(),
             observedQuantityInInternalBase:parsedQuantity,
             observedAt:DateTime.now().toIso8601String());
