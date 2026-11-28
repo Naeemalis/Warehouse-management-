@@ -42,6 +42,7 @@ class _ProductMarketAnalyticsScreenState
   List<Map<String, Object?>> products = [];
   List<Map<String, Object?>> marketSuppliers = [];
   List<Map<String, Object?>> supplierTerms = [];
+  List<Map<String, Object?>> landedCostScenarios = [];
   Map<String, Object?>? latestShare;
 
   int get userId => (widget.user['id'] as num).toInt();
@@ -101,6 +102,7 @@ class _ProductMarketAnalyticsScreenState
         db.listProducts(),
         permissions[2] ? db.listMarketSuppliers(userId:userId) : Future.value(<Map<String,Object?>>[]),
         permissions[2] ? db.listSupplierProductTerms(userId:userId) : Future.value(<Map<String,Object?>>[]),
+        db.listLandedCostScenarios(userId:userId),
       ]);
       if (!mounted) return;
       setState(() {
@@ -121,6 +123,7 @@ class _ProductMarketAnalyticsScreenState
         products = results[10] as List<Map<String, Object?>>;
         marketSuppliers = results[11] as List<Map<String, Object?>>;
         supplierTerms = results[12] as List<Map<String, Object?>>;
+        landedCostScenarios = results[13] as List<Map<String, Object?>>;
         loading = false;
       });
     } catch (e) {
@@ -641,6 +644,132 @@ class _ProductMarketAnalyticsScreenState
     totalQty.dispose();marketValue.dispose();currency.dispose();confidence.dispose();
   }
 
+
+  Future<void> addLandedCostScenario() async {
+    if(!canManageDecisions||products.isEmpty)return;
+    final scenarioName=TextEditingController(), currency=TextEditingController(text:'DJF'), notes=TextEditingController();
+    int? supplierId;
+    Map<String,Object?> newItem()=>{'product_id':(products.first['id'] as num).toInt(),
+      'quantity':TextEditingController(),'unit_cost':TextEditingController(),
+      'weight':TextEditingController(),'volume':TextEditingController()};
+    Map<String,Object?> newCharge()=>{'type':'freight','method':'value',
+      'amount':TextEditingController(),'description':TextEditingController()};
+    final itemRows=<Map<String,Object?>>[newItem()];
+    final chargeRows=<Map<String,Object?>>[newCharge()];
+    final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,setDialog)=>AlertDialog(
+        title:Text(tr('إنشاء تقدير التكلفة الواصلة','Create landed-cost estimate','Créer une estimation du coût rendu')),
+        content:SingleChildScrollView(child:SizedBox(width:520,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          TextField(controller:scenarioName,decoration:InputDecoration(labelText:tr('اسم السيناريو','Scenario name','Nom du scénario'))),
+          TextField(controller:currency,decoration:InputDecoration(labelText:tr('العملة (مثال DJF)','Currency (e.g. DJF)','Devise (ex. DJF)'))),
+          DropdownButtonFormField<int?>(
+            value:supplierId,
+            decoration:InputDecoration(labelText:tr('المورد (اختياري)','Supplier (optional)','Fournisseur (facultatif)')),
+            items:[DropdownMenuItem<int?>(value:null,child:Text(tr('غير محدد','Not specified','Non spécifié'))),
+              ...marketSuppliers.map((s)=>DropdownMenuItem<int?>(value:(s['id'] as num).toInt(),child:Text(s['name'].toString())))],
+            onChanged:(v)=>setDialog(()=>supplierId=v)),
+          const Divider(),
+          Align(alignment:AlignmentDirectional.centerStart,child:Text(tr('أصناف الشحنة','Shipment product lines','Articles de l’expédition'),style:Theme.of(context).textTheme.titleMedium)),
+          ...itemRows.asMap().entries.map((entry){
+            final index=entry.key,row=entry.value;
+            return Card(child:Padding(padding:const EdgeInsets.all(8),child:Column(children:[
+              Row(children:[Expanded(child:Text(tr('الصنف','Product','Produit')+' '+(index+1).toString())),
+                if(itemRows.length>1)IconButton(onPressed:()=>setDialog(()=>itemRows.removeAt(index)),icon:const Icon(Icons.delete_outline))]),
+              DropdownButtonFormField<int>(
+                value:row['product_id'] as int,
+                decoration:InputDecoration(labelText:tr('الصنف','Product','Produit')),
+                items:products.map((p)=>DropdownMenuItem(value:(p['id'] as num).toInt(),child:Text(p['name'].toString()))).toList(),
+                onChanged:(v)=>setDialog(()=>row['product_id']=v??row['product_id'])),
+              TextField(controller:row['quantity'] as TextEditingController,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                decoration:InputDecoration(labelText:tr('الكمية بوحدة الأساس','Quantity in base units','Quantité en unité de base'))),
+              TextField(controller:row['unit_cost'] as TextEditingController,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                decoration:InputDecoration(labelText:tr('سعر المورد للوحدة','Supplier unit cost','Coût fournisseur unitaire'))),
+              TextField(controller:row['weight'] as TextEditingController,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                decoration:InputDecoration(labelText:tr('الوزن لكل وحدة أساس بالجرام (اختياري)','Weight per base unit in grams (optional)','Poids par unité de base en grammes (facultatif)'))),
+              TextField(controller:row['volume'] as TextEditingController,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                decoration:InputDecoration(labelText:tr('الحجم لكل وحدة أساس سم³ (اختياري)','Volume per base unit cm³ (optional)','Volume par unité de base cm³ (facultatif)'))),
+            ])));
+          }),
+          Align(alignment:AlignmentDirectional.centerStart,child:TextButton.icon(
+            onPressed:()=>setDialog(()=>itemRows.add(newItem())),icon:const Icon(Icons.add),
+            label:Text(tr('إضافة صنف آخر','Add another product','Ajouter un autre produit')))),
+          const Divider(),
+          Align(alignment:AlignmentDirectional.centerStart,child:Text(tr('مصاريف الشحنة','Shipment charges','Frais d’expédition'),style:Theme.of(context).textTheme.titleMedium)),
+          ...chargeRows.asMap().entries.map((entry){
+            final index=entry.key,row=entry.value;
+            return Card(child:Padding(padding:const EdgeInsets.all(8),child:Column(children:[
+              Row(children:[Expanded(child:Text(tr('مصروف','Charge','Frais')+' '+(index+1).toString())),
+                if(chargeRows.length>1)IconButton(onPressed:()=>setDialog(()=>chargeRows.removeAt(index)),icon:const Icon(Icons.delete_outline))]),
+              DropdownButtonFormField<String>(
+                value:row['type'] as String,decoration:InputDecoration(labelText:tr('نوع المصروف','Charge type','Type de frais')),
+                items:[
+                  DropdownMenuItem(value:'freight',child:Text(tr('الشحن','Freight','Transport'))),
+                  DropdownMenuItem(value:'customs',child:Text(tr('الجمارك','Customs','Douane'))),
+                  DropdownMenuItem(value:'insurance',child:Text(tr('التأمين','Insurance','Assurance'))),
+                  DropdownMenuItem(value:'handling',child:Text(tr('المناولة','Handling','Manutention'))),
+                  DropdownMenuItem(value:'other',child:Text(tr('أخرى','Other','Autres')))],
+                onChanged:(v)=>setDialog(()=>row['type']=v??'other')),
+              TextField(controller:row['amount'] as TextEditingController,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                decoration:InputDecoration(labelText:tr('قيمة المصروف','Charge amount','Montant des frais'))),
+              DropdownButtonFormField<String>(
+                value:row['method'] as String,decoration:InputDecoration(labelText:tr('طريقة توزيع المصروف','Allocation basis','Base de répartition')),
+                items:[
+                  DropdownMenuItem(value:'value',child:Text(tr('حسب قيمة البضاعة','By goods value','Selon la valeur'))),
+                  DropdownMenuItem(value:'weight',child:Text(tr('حسب الوزن','By weight','Selon le poids'))),
+                  DropdownMenuItem(value:'volume',child:Text(tr('حسب الحجم','By volume','Selon le volume'))),
+                  DropdownMenuItem(value:'quantity',child:Text(tr('حسب الكمية','By quantity','Selon la quantité'))),
+                  DropdownMenuItem(value:'equal',child:Text(tr('بالتساوي','Equal shares','À parts égales')))],
+                onChanged:(v)=>setDialog(()=>row['method']=v??'value')),
+              TextField(controller:row['description'] as TextEditingController,
+                decoration:InputDecoration(labelText:tr('وصف (اختياري)','Description (optional)','Description (facultative)'))),
+            ])));
+          }),
+          Align(alignment:AlignmentDirectional.centerStart,child:TextButton.icon(
+            onPressed:()=>setDialog(()=>chargeRows.add(newCharge())),icon:const Icon(Icons.add),
+            label:Text(tr('إضافة مصروف آخر','Add another charge','Ajouter un autre frais')))),
+          TextField(controller:notes,maxLines:2,decoration:InputDecoration(labelText:tr('ملاحظات','Notes','Notes'))),
+          Text(tr('كل الأسعار والمصاريف يجب أن تكون بنفس العملة. هذا تقدير تخطيطي ولا ينشئ توريداً فعلياً.',
+            'All prices and charges must use the same currency. This is a planning estimate, not an actual receipt.',
+            'Tous les prix et frais doivent utiliser la même devise. Ceci est une estimation, pas une réception réelle.'),
+            style:Theme.of(context).textTheme.bodySmall),
+        ]))),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حساب وحفظ','Calculate & save','Calculer et enregistrer'))),
+        ],
+      )));
+    if(saved==true){
+      double? parse(TextEditingController c)=>c.text.trim().isEmpty?null:double.tryParse(c.text.trim().replaceAll(',','.'));
+      try{
+        final lines=<Map<String,Object?>>[];
+        for(final row in itemRows){
+          final qty=parse(row['quantity'] as TextEditingController),cost=parse(row['unit_cost'] as TextEditingController);
+          final weight=parse(row['weight'] as TextEditingController),volume=parse(row['volume'] as TextEditingController);
+          if(qty==null||qty<=0||cost==null||cost<0||
+            ((row['weight'] as TextEditingController).text.trim().isNotEmpty&&(weight==null||weight<=0))||
+            ((row['volume'] as TextEditingController).text.trim().isNotEmpty&&(volume==null||volume<=0))){
+            throw ArgumentError(tr('تحقق من الكمية وسعر المورد والوزن والحجم.','Check quantity, supplier cost, weight and volume.','Vérifiez quantité, coût fournisseur, poids et volume.'));
+          }
+          lines.add({'product_id':row['product_id'],'quantity_base':qty,
+            'supplier_unit_cost_minor':(cost*100).round(),'weight_grams_per_base':weight,'volume_cm3_per_base':volume});
+        }
+        final chargeData=<Map<String,Object?>>[];
+        for(final row in chargeRows){
+          final amount=parse(row['amount'] as TextEditingController);
+          if(amount==null||amount<0)throw ArgumentError(tr('أدخل قيمة صحيحة لكل مصروف.','Enter a valid amount for every charge.','Saisissez un montant valide pour chaque frais.'));
+          chargeData.add({'charge_type':row['type'],'allocation_method':row['method'],
+            'amount_minor':(amount*100).round(),'description':(row['description'] as TextEditingController).text});
+        }
+        await db.saveLandedCostScenario(userId:userId,scenarioName:scenarioName.text,
+          supplierId:supplierId,currencyCode:currency.text,items:lines,charges:chargeData,notes:notes.text);
+        await refresh();
+      }catch(e){_message(e.toString());}
+    }
+    scenarioName.dispose();currency.dispose();notes.dispose();
+    for(final row in itemRows){for(final key in ['quantity','unit_cost','weight','volume']){(row[key] as TextEditingController).dispose();}}
+    for(final row in chargeRows){for(final key in ['amount','description']){(row[key] as TextEditingController).dispose();}}
+  }
+
   Future<void> addSupplierTerms() async {
     if(!canManageDemand||marketSuppliers.isEmpty||products.isEmpty)return;
     int supplierId=(marketSuppliers.first['id'] as num).toInt();
@@ -902,9 +1031,42 @@ class _ProductMarketAnalyticsScreenState
     ))),
   ]);
 
+
+  Future<void> _showLandedCostBreakdown(int scenarioId) async {
+    try{
+      final result=await db.landedCostScenarioBreakdown(userId:userId,scenarioId:scenarioId);
+      if(!mounted)return;
+      final items=result['items'] as List<Map<String,Object?>>, charges=result['charges'] as List<Map<String,Object?>>;
+      final scenario=result['scenario'] as Map<String,Object?>;
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(scenario['scenario_name'].toString()),
+        content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(tr('العملة','Currency','Devise')+': '+scenario['currency_code'].toString()),
+          const Divider(),
+          ...items.map((i)=>ListTile(contentPadding:EdgeInsets.zero,
+            title:Text(i['product_name'].toString()),
+            subtitle:Text(quantity(i['quantity_base'])+' '+i['base_unit_name'].toString()+' • '+tr('بضاعة','Goods','Marchandise')+': '+money(i['goods_cost_minor'])+' • '+tr('مصاريف موزعة','Allocated charges','Frais répartis')+': '+money(i['allocated_extra_cost_minor'])),
+            trailing:Text(money(i['landed_unit_cost_minor'])))),
+          const Divider(),
+          Text(tr('المصاريف','Charges','Frais'),style:Theme.of(context).textTheme.titleMedium),
+          ...charges.map((c)=>ListTile(dense:true,contentPadding:EdgeInsets.zero,
+            title:Text(c['charge_type'].toString()+' • '+c['allocation_method'].toString()),trailing:Text(money(c['amount_minor'])))),
+          const Divider(),
+          Text(tr('إجمالي التكلفة الواصلة','Total landed cost','Coût rendu total')+': '+money(result['landed_total_minor'])+' '+scenario['currency_code'].toString(),
+            style:Theme.of(context).textTheme.titleMedium),
+        ]))),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer')))],
+      ));
+    }catch(e){_message(e.toString());}
+  }
+
   Widget _opportunitiesTab()=>ListView(padding:const EdgeInsets.all(12),children:[
     if(canManageDecisions) Align(alignment:AlignmentDirectional.centerStart,
       child:FilledButton.icon(onPressed:addOpportunity,icon:const Icon(Icons.lightbulb_outline),label:Text(tr('إضافة فرصة نمو','Add opportunity','Ajouter une opportunité')))),
+    if(canManageDecisions) Align(alignment:AlignmentDirectional.centerStart,
+      child:Padding(padding:const EdgeInsets.only(top:8),child:OutlinedButton.icon(
+        onPressed:products.isEmpty?null:addLandedCostScenario,icon:const Icon(Icons.calculate_outlined),
+        label:Text(tr('حساب التكلفة الواصلة للاستيراد','Calculate landed import cost','Calculer le coût rendu à l’importation'))))),
     if(canManageDemand) Align(alignment:AlignmentDirectional.centerStart,
       child:Padding(padding:const EdgeInsets.only(top:8),child:OutlinedButton.icon(
         onPressed:marketSuppliers.isEmpty||products.isEmpty?null:addSupplierTerms,
@@ -924,6 +1086,16 @@ class _ProductMarketAnalyticsScreenState
         if(t['notes']!=null&&t['notes'].toString().isNotEmpty) t['notes'].toString(),
       ].join('  •  ')),
       trailing:t['quoted_unit_cost_minor']==null?null:Text('${money(t['quoted_unit_cost_minor'])} ${t['currency_code']??''}'),
+    ))),
+    const Divider(),
+    Text(tr('سيناريوهات التكلفة الواصلة','Landed-cost scenarios','Scénarios de coût rendu'),style:Theme.of(context).textTheme.titleLarge),
+    if(landedCostScenarios.isEmpty) Text(tr('لا توجد سيناريوهات استيراد مسجلة.','No import scenarios recorded.','Aucun scénario d’importation enregistré.')),
+    ...landedCostScenarios.map((s)=>Card(child:ListTile(
+      leading:const Icon(Icons.calculate_outlined),
+      title:Text(s['scenario_name'].toString()),
+      subtitle:Text((s['supplier_name']??tr('مورد غير محدد','Supplier not specified','Fournisseur non précisé')).toString()+' • '+s['item_count'].toString()+' '+tr('أصناف','items','articles')+' • '+s['currency_code'].toString()),
+      trailing:Text(money((s['goods_value_minor'] as num)+(s['extra_cost_minor'] as num))),
+      onTap:()=>_showLandedCostBreakdown((s['id'] as num).toInt()),
     ))),
     const Divider(),
     Text(tr('فرص النمو المسجلة','Recorded growth opportunities','Opportunités de croissance enregistrées'),style:Theme.of(context).textTheme.titleLarge),
