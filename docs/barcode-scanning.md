@@ -5,6 +5,7 @@ NaeemSoft WMS stores product barcodes in the local SQLite database.
 - Every product receives a unique internal EAN-13 barcode when no supplier/manufacturer barcode is supplied.
 - Internal codes use the restricted in-store `20` prefix and are for this installation's internal identification; they are not a GS1 company prefix and must not be represented as a manufacturer GTIN.
 - Existing supplier/manufacturer barcodes can be entered when creating a product.
+- Product import/export files include the primary barcode, so a catalog transfer preserves the product's main scan code.
 - Additional barcodes can be assigned to the whole product or a specific unit from the product card's **Manage barcodes** action.
 - Barcode values are unique across the local catalog.
 - The camera scanner uses the bundled ML Kit implementation from `mobile_scanner`, so scanning does not require an internet connection after installation.
