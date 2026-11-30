@@ -41,6 +41,14 @@ extension WmsMasterDataImport on WmsDatabase {
           if(code.isNotEmpty)matches=await txn.query('products',where:'code=? AND is_active=1',whereArgs:[code]);
           if(matches.isEmpty)matches=await txn.query('products',where:'name=? COLLATE NOCASE AND is_active=1',whereArgs:[name]);
           if(matches.length>1){skipped++;errors.add('Row '+(index+2).toString()+': ambiguous product name/code; no changes made');continue;}
+          if(barcode.isNotEmpty){
+            final barcodeMatches=await txn.query('product_barcodes',
+              where:'barcode=? COLLATE NOCASE',whereArgs:[barcode]);
+            final targetProductId=matches.length==1?matches.first['id'] as int:null;
+            if(barcodeMatches.any((b)=>b['product_id']!=targetProductId)){
+              skipped++;errors.add('Row '+(index+2).toString()+': barcode already belongs to another product');continue;
+            }
+          }
           final now=DateTime.now().toIso8601String();final tracking=(row['tracking_mode']??'count').trim();
           if(!['count','weight','volume'].contains(tracking)){skipped++;errors.add('Row '+(index+2).toString()+': invalid tracking_mode');continue;}
           if(matches.length==1){
@@ -66,11 +74,14 @@ extension WmsMasterDataImport on WmsDatabase {
               }else{errors.add('Row '+(index+2).toString()+': metadata updated; existing units and conversion factors were preserved because definitions differ');}
             }else if(base.isNotEmpty&&base!=existing['base_unit_name']){errors.add('Row '+(index+2).toString()+': existing base unit was preserved to protect stock conversion history');}
             if(barcode.isNotEmpty){
-              final primary=await txn.query('product_barcodes',where:'product_id=? AND is_primary=1',whereArgs:[id],limit:1);
-              if(primary.isEmpty){
-                await txn.insert('product_barcodes',{'product_id':id,'barcode':barcode,'is_primary':1,'created_at':now});
-              }else{
-                await txn.update('product_barcodes',{'barcode':barcode},where:'id=?',whereArgs:[primary.first['id']]);
+              final registered=await txn.query('product_barcodes',where:'barcode=? COLLATE NOCASE',whereArgs:[barcode],limit:1);
+              if(registered.isEmpty){
+                final primary=await txn.query('product_barcodes',where:'product_id=? AND is_primary=1',whereArgs:[id],limit:1);
+                if(primary.isEmpty){
+                  await txn.insert('product_barcodes',{'product_id':id,'barcode':barcode,'is_primary':1,'created_at':now});
+                }else{
+                  await txn.update('product_barcodes',{'barcode':barcode},where:'id=?',whereArgs:[primary.first['id']]);
+                }
               }
             }
             await txn.insert('audit_log',{'entity_type':'product','entity_id':id,'action':'import_updated','actor_id':null,'details':'Product master data updated from import file','created_at':now});updated++;
