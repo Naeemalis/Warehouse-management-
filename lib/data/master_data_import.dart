@@ -95,12 +95,15 @@ extension WmsMasterDataImport on WmsDatabase {
               final unit=units[i];
               await txn.insert('product_units',{'product_id':id,'unit_name':unit['unit_name'],'factor_to_base':unit['factor_to_base'],'sort_order':i,'sale_price_minor':unit['sale_price_minor'],'is_purchase_unit':(unit['is_purchase_unit'] as bool? ?? false)?1:0,'created_at':now});
             }
+            final primaryBarcode=barcode.isNotEmpty?barcode:generateInternalProductBarcode(id);
             await txn.insert('product_barcodes',{
-              'product_id':id,
-              'barcode':barcode.isNotEmpty?barcode:generateInternalProductBarcode(id),
-              'is_primary':1,
-              'created_at':now,
+              'product_id':id,'barcode':primaryBarcode,'is_primary':1,'created_at':now,
             });
+            if(code.isNotEmpty&&code!=primaryBarcode){
+              await txn.insert('product_barcodes',{
+                'product_id':id,'barcode':code,'is_primary':0,'created_at':now,
+              });
+            }
             await txn.insert('audit_log',{'entity_type':'product','entity_id':id,'action':'import_created','actor_id':null,'details':'Product created from import file','created_at':now});inserted++;
           }
         }catch(e){skipped++;errors.add('Row '+(index+2).toString()+': '+e.toString());}
