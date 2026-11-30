@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:naeemsoft_wms/data/wms_database.dart';
@@ -127,8 +126,12 @@ void main() {
       ],
     );
     expect(await wms.getAvailableStock(productIds.first), stockBeforeDraft);
-    expect((await wms.database).query('documents',
-        where: 'id=? AND status=?', whereArgs: [draftId, 'draft']), completes(isNotEmpty));
+    final draftRows = await (await wms.database).query(
+      'documents',
+      where: 'id=? AND status=?',
+      whereArgs: [draftId, 'draft'],
+    );
+    expect(draftRows, hasLength(1));
 
     // First 1,000 approved sales: ten sales per product.
     final initialSaleIds = <int>[];
