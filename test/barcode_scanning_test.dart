@@ -36,7 +36,46 @@ void main() {
     final barcode = await wms.primaryProductBarcode(id);
     expect(barcode, isNotNull);
     expect(barcode, hasLength(13));
-    expect(barcode, matches(RegExp(r'^\\d{13}$')));
+    expect(barcode, matches(RegExp(r'^\d{13}));
+    final body = barcode!.substring(0,12);
+    var sum = 0;
+    for (var i=0;i<body.length;i++) {
+      sum += int.parse(body[i]) * (i.isEven ? 1 : 3);
+    }
+    expect(int.parse(barcode[12]), (10-(sum%10))%10);
+    final found = await wms.findProductByBarcode(barcode);
+    expect(found?['id'], id);
+  });
+
+  test('preserves supplied barcode and resolves a unit-specific barcode', () async {
+    final id = await wms.saveProduct(
+      name:'Water', baseUnit:'piece', trackingMode:'count', units:units,
+      barcode:'6291234567890');
+    final unitRows = await wms.listUnits(id);
+    final cartonId = unitRows.firstWhere((u)=>u['unit_name']=='carton')['id'] as int;
+    await wms.addProductBarcode(productId:id, barcode:'6291234567891', unitId:cartonId);
+    final primary = await wms.findProductByBarcode('6291234567890');
+    final carton = await wms.findProductByBarcode('6291234567891');
+    expect(primary?['id'], id);
+    expect(primary?['barcode_unit_id'], isNull);
+    expect(carton?['id'], id);
+    expect(carton?['barcode_unit_id'], cartonId);
+    expect(await wms.findProductByBarcode('0000000000000'), isNull);
+  });
+
+  test('rejects duplicate barcode values', () async {
+    await wms.saveProduct(
+      name:'First', baseUnit:'piece', trackingMode:'count', units:units,
+      barcode:'DUPLICATE');
+    await expectLater(
+      wms.saveProduct(
+        name:'Second', baseUnit:'piece', trackingMode:'count', units:units,
+        barcode:'DUPLICATE'),
+      throwsA(anything),
+    );
+  });
+}
+)));
     final body = barcode!.substring(0,12);
     var sum = 0;
     for (var i=0;i<body.length;i++) {
