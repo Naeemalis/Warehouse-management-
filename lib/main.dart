@@ -1220,7 +1220,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         final records=await db.listParties(kind);
         for(final r in records){rows.add({'name':(r['name']??'').toString(),'phone':(r['phone']??'').toString(),'address':(r['address']??'').toString(),'notes':(r['notes']??'').toString()});}
       }else{
-        headers.addAll(['code','name','category','base_unit_name','tracking_mode','base_sale_price','supply_sale_price','unit_definitions']);
+        headers.addAll(['code','barcode','name','category','base_unit_name','tracking_mode','base_sale_price','supply_sale_price','unit_definitions']);
         final records=await db.listProducts();
         for(final p in records){
           final units=await db.listUnits(p['id'] as int);
@@ -1234,7 +1234,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             final next=i+1<nested.length?(nested[i+1]['factor_to_base'] as num).toDouble():1.0;
             definitions.add(nested[i]['unit_name'].toString()+'='+(current/next).toString());
           }
-          rows.add({'code':(p['code']??'').toString(),'name':(p['name']??'').toString(),'category':(p['category']??'').toString(),'base_unit_name':baseName,'tracking_mode':(p['tracking_mode']??'count').toString(),'base_sale_price':base.isEmpty?'0':(((base.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'supply_sale_price':purchase.isEmpty?'0':(((purchase.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'unit_definitions':definitions.join(',')});
+          final barcode=await db.primaryProductBarcode(p['id'] as int)??'';
+          rows.add({'code':(p['code']??'').toString(),'barcode':barcode,'name':(p['name']??'').toString(),'category':(p['category']??'').toString(),'base_unit_name':baseName,'tracking_mode':(p['tracking_mode']??'count').toString(),'base_sale_price':base.isEmpty?'0':(((base.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'supply_sale_price':purchase.isEmpty?'0':(((purchase.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'unit_definitions':definitions.join(',')});
         }
       }
       final bytes=MasterDataTransfer.encodeRows(headers,rows,csv:csv);
