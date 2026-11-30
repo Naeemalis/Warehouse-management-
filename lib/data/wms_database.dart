@@ -7,12 +7,27 @@ class WmsDatabase {
   WmsDatabase._();
   static final WmsDatabase instance = WmsDatabase._();
   Database? _database;
+  String? _databasePathOverride;
+
+  /// Configures an isolated database file for automated tests. Call before
+  /// the first database access; production continues using the app database.
+  void setDatabasePathForTesting(String path) {
+    if (_database != null) {
+      throw StateError('Close the database before changing its test path');
+    }
+    _databasePathOverride = path;
+  }
+
+  Future<void> close() async {
+    await _database?.close();
+    _database = null;
+  }
 
   Future<Database> get database async {
     if (_database != null) return _database!;
-    final root = await getDatabasesPath();
+    final path = _databasePathOverride ?? p.join(await getDatabasesPath(), 'naeemsoft_wms.db');
     _database = await openDatabase(
-      p.join(root, 'naeemsoft_wms.db'),
+      path,
       version: 13,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -1144,6 +1159,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
       SELECT id, 'PAY-'||id AS document_no, payment_date AS entry_date,
         'recorded' AS status, '' AS party_name_snapshot,
         amount_minor AS debit_minor, 0 AS credit_minor,
+        amount_minor AS payment_minor,
         'payment' AS entry_type, payment_method, reference_no, notes
       FROM supplier_payments WHERE supplier_id=?
     """, [supplierId]);
@@ -1160,8 +1176,8 @@ extension WmsFinanceAndHistory on WmsDatabase {
       'supplier':partyRows.first,
       'entries':ledger,
       'total_debit_minor':docs.fold<int>(0,(s,e)=>s+(e['debit_minor'] as num).round()),
-      'total_returned_minor':docs.fold<int>(0,(s,e)=>s+(e['credit_minor'] as num).round()),
-      'total_paid_minor':payments.fold<int>(0,(s,e)=>s+(e['credit_minor'] as num).round()),
+      'total_returned_minor':docs.where((e)=>e['entry_type']=='return_out').fold<int>(0,(s,e)=>s+(e['debit_minor'] as num).round()),
+      'total_paid_minor':payments.fold<int>(0,(s,e)=>s+(e['payment_minor'] as num).round()),
       'balance_minor':balance,
     };
   }
