@@ -568,7 +568,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           Expanded(child:TextField(
             controller:productSearch,
             textInputAction:TextInputAction.search,
-            onSubmitted:(value)=>handleBarcode(value,setLocal),
+            onSubmitted:(value){if(value.trim().length>=6)handleBarcode(value,setLocal);},
             decoration:InputDecoration(
               isDense:true,
               prefixIcon:const Icon(Icons.search,size:18),
@@ -765,7 +765,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         Expanded(child:TextField(
           controller:productSearch,
           textInputAction:TextInputAction.search,
-          onSubmitted:(value)=>handleReceiptBarcode(value,setLocal),
+          onSubmitted:(value){if(value.trim().length>=6)handleReceiptBarcode(value,setLocal);},
           decoration:InputDecoration(
             prefixIcon:const Icon(Icons.search),
             labelText:tr3('بحث عن صنف بالاسم أو الرمز','Search by product name or code','Rechercher par nom ou code'),
