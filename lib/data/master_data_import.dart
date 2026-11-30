@@ -34,7 +34,7 @@ extension WmsMasterDataImport on WmsDatabase {
     final db=await database;var inserted=0,updated=0,skipped=0;final errors=<String>[];
     await db.transaction((txn) async {
       for(var index=0;index<rows.length;index++){
-        final row=rows[index];final name=(row['name']??'').trim();final base=(row['base_unit_name']??'').trim();final code=(row['code']??'').trim();
+        final row=rows[index];final name=(row['name']??'').trim();final base=(row['base_unit_name']??'').trim();final code=(row['code']??'').trim();final barcode=(row['barcode']??'').trim();
         if(name.isEmpty){skipped++;errors.add('Row '+(index+2).toString()+': name is required');continue;}
         try{
           List<Map<String,Object?>> matches=[];
@@ -65,6 +65,14 @@ extension WmsMasterDataImport on WmsDatabase {
                 await txn.update('products',{'issue_price_minor':basePrice},where:'id=?',whereArgs:[id]);
               }else{errors.add('Row '+(index+2).toString()+': metadata updated; existing units and conversion factors were preserved because definitions differ');}
             }else if(base.isNotEmpty&&base!=existing['base_unit_name']){errors.add('Row '+(index+2).toString()+': existing base unit was preserved to protect stock conversion history');}
+            if(barcode.isNotEmpty){
+              final primary=await txn.query('product_barcodes',where:'product_id=? AND is_primary=1',whereArgs:[id],limit:1);
+              if(primary.isEmpty){
+                await txn.insert('product_barcodes',{'product_id':id,'barcode':barcode,'is_primary':1,'created_at':now});
+              }else{
+                await txn.update('product_barcodes',{'barcode':barcode},where:'id=?',whereArgs:[primary.first['id']]);
+              }
+            }
             await txn.insert('audit_log',{'entity_type':'product','entity_id':id,'action':'import_updated','actor_id':null,'details':'Product master data updated from import file','created_at':now});updated++;
           }else{
             if(base.isEmpty)throw ArgumentError('base_unit_name is required for a new product');
@@ -76,6 +84,12 @@ extension WmsMasterDataImport on WmsDatabase {
               final unit=units[i];
               await txn.insert('product_units',{'product_id':id,'unit_name':unit['unit_name'],'factor_to_base':unit['factor_to_base'],'sort_order':i,'sale_price_minor':unit['sale_price_minor'],'is_purchase_unit':(unit['is_purchase_unit'] as bool? ?? false)?1:0,'created_at':now});
             }
+            await txn.insert('product_barcodes',{
+              'product_id':id,
+              'barcode':barcode.isNotEmpty?barcode:generateInternalProductBarcode(id),
+              'is_primary':1,
+              'created_at':now,
+            });
             await txn.insert('audit_log',{'entity_type':'product','entity_id':id,'action':'import_created','actor_id':null,'details':'Product created from import file','created_at':now});inserted++;
           }
         }catch(e){skipped++;errors.add('Row '+(index+2).toString()+': '+e.toString());}
