@@ -144,13 +144,22 @@ class WmsDatabase {
           for (final product in existingProducts) {
             final id = product['id'] as int;
             final existingCode = (product['code'] ?? '').toString().trim();
-            final barcode = existingCode.isNotEmpty ? existingCode : generateInternalProductBarcode(id);
+            final internalBarcode = generateInternalProductBarcode(id);
+            final createdAt = DateTime.now().toIso8601String();
             await db.insert('product_barcodes', {
               'product_id': id,
-              'barcode': barcode,
+              'barcode': internalBarcode,
               'is_primary': 1,
-              'created_at': DateTime.now().toIso8601String(),
+              'created_at': createdAt,
             }, conflictAlgorithm: ConflictAlgorithm.ignore);
+            if (existingCode.isNotEmpty && existingCode != internalBarcode) {
+              await db.insert('product_barcodes', {
+                'product_id': id,
+                'barcode': existingCode,
+                'is_primary': 0,
+                'created_at': createdAt,
+              }, conflictAlgorithm: ConflictAlgorithm.ignore);
+            }
           }
         }
         if (oldVersion == 8) {
@@ -927,6 +936,15 @@ extension WmsCatalogOperations on WmsDatabase {
         'is_primary': 1,
         'created_at': now,
       });
+      final legacyCode = code?.trim() ?? '';
+      if (legacyCode.isNotEmpty && legacyCode != primaryBarcode) {
+        await txn.insert('product_barcodes', {
+          'product_id': id,
+          'barcode': legacyCode,
+          'is_primary': 0,
+          'created_at': now,
+        });
+      }
       return id;
     });
   }
