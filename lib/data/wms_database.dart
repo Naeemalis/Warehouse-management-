@@ -3,6 +3,20 @@ import 'market_analytics_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+/// Creates a deterministic EAN-13 internal code in the 20-prefix in-store range.
+String generateInternalProductBarcode(int productId) {
+  if (productId < 0 || productId > 9999999999) {
+    throw RangeError.range(productId, 0, 9999999999, 'productId');
+  }
+  final body = '20${productId.toString().padLeft(10, '0')}';
+  var sum = 0;
+  for (var i = 0; i < body.length; i++) {
+    sum += int.parse(body[i]) * (i.isEven ? 1 : 3);
+  }
+  final checkDigit = (10 - (sum % 10)) % 10;
+  return '$body$checkDigit';
+}
+
 class WmsDatabase {
   WmsDatabase._();
   static final WmsDatabase instance = WmsDatabase._();
@@ -28,7 +42,7 @@ class WmsDatabase {
     final path = _databasePathOverride ?? p.join(await getDatabasesPath(), 'naeemsoft_wms.db');
     _database = await openDatabase(
       path,
-      version: 13,
+      version: 14,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -124,6 +138,21 @@ class WmsDatabase {
         if (oldVersion < 13) {
           await createLandedCostSchema(db);
         }
+        if (oldVersion < 14) {
+          await _createProductBarcodeSchema(db);
+          final existingProducts = await db.query('products', columns: ['id', 'code']);
+          for (final product in existingProducts) {
+            final id = product['id'] as int;
+            final existingCode = (product['code'] ?? '').toString().trim();
+            final barcode = existingCode.isNotEmpty ? existingCode : generateInternalProductBarcode(id);
+            await db.insert('product_barcodes', {
+              'product_id': id,
+              'barcode': barcode,
+              'is_primary': 1,
+              'created_at': DateTime.now().toIso8601String(),
+            }, conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
+        }
         if (oldVersion == 8) {
           await db.execute("ALTER TABLE users ADD COLUMN password_salt TEXT NOT NULL DEFAULT ''");
         }
@@ -189,6 +218,7 @@ class WmsDatabase {
       created_at TEXT NOT NULL,
       UNIQUE(product_id, unit_name)
     )''');
+    await _createProductBarcodeSchema(db);
     await db.execute('''CREATE TABLE suppliers (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT,
       address TEXT, notes TEXT, is_active INTEGER NOT NULL DEFAULT 1,
@@ -278,6 +308,18 @@ class WmsDatabase {
     await createMarketAnalyticsSchema(db);
     await createLandedCostSchema(db);
     await _createUserSessionSchema(db);
+  }
+
+  Future<void> _createProductBarcodeSchema(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS product_barcodes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      unit_id INTEGER REFERENCES product_units(id) ON DELETE CASCADE,
+      barcode TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      is_primary INTEGER NOT NULL DEFAULT 0 CHECK(is_primary IN (0,1)),
+      created_at TEXT NOT NULL
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_product_barcodes_product ON product_barcodes(product_id, unit_id)');
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
@@ -746,6 +788,64 @@ class WmsDatabase {
 
 
 extension WmsCatalogOperations on WmsDatabase {
+  Future<Map<String, Object?>?> findProductByBarcode(String barcode) async {
+    final value = barcode.trim();
+    if (value.isEmpty) return null;
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT p.*, pb.id AS barcode_id, pb.barcode, pb.unit_id AS barcode_unit_id,
+        pb.is_primary, pu.unit_name AS barcode_unit_name
+      FROM product_barcodes pb
+      JOIN products p ON p.id=pb.product_id
+      LEFT JOIN product_units pu ON pu.id=pb.unit_id
+      WHERE pb.barcode=? COLLATE NOCASE AND p.is_active=1
+      LIMIT 1
+    ''', [value]);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<List<Map<String, Object?>>> listProductBarcodes(int productId) async {
+    final db = await database;
+    return db.rawQuery('''
+      SELECT pb.*, pu.unit_name
+      FROM product_barcodes pb
+      LEFT JOIN product_units pu ON pu.id=pb.unit_id
+      WHERE pb.product_id=?
+      ORDER BY pb.is_primary DESC, pb.id
+    ''', [productId]);
+  }
+
+  Future<void> addProductBarcode({
+    required int productId,
+    required String barcode,
+    int? unitId,
+  }) async {
+    final value = barcode.trim();
+    if (value.isEmpty) throw ArgumentError('Barcode is required');
+    final db = await database;
+    if (unitId != null) {
+      final unit = await db.query('product_units',
+        where: 'id=? AND product_id=? AND is_active=1',
+        whereArgs: [unitId, productId], limit: 1);
+      if (unit.isEmpty) throw ArgumentError('Unit does not belong to this product');
+    }
+    await db.insert('product_barcodes', {
+      'product_id': productId,
+      'unit_id': unitId,
+      'barcode': value,
+      'is_primary': 0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<String?> primaryProductBarcode(int productId) async {
+    final db = await database;
+    final rows = await db.query('product_barcodes',
+      columns: ['barcode'], where: 'product_id=? AND is_primary=1',
+      whereArgs: [productId], limit: 1);
+    return rows.isEmpty ? null : rows.first['barcode'] as String?;
+  }
+
   Future<List<Map<String, Object?>>> listProducts() async {
     final db = await database;
     return db.rawQuery('''
@@ -788,6 +888,7 @@ extension WmsCatalogOperations on WmsDatabase {
     required List<Map<String, Object?>> units,
     String? code,
     String? category,
+    String? barcode,
   }) async {
     if (name.trim().isEmpty || baseUnit.trim().isEmpty) {
       throw ArgumentError('Product name and base unit are required');
@@ -817,6 +918,15 @@ extension WmsCatalogOperations on WmsDatabase {
           'created_at': now,
         });
       }
+      final primaryBarcode = barcode?.trim().isNotEmpty == true
+          ? barcode!.trim()
+          : generateInternalProductBarcode(id);
+      await txn.insert('product_barcodes', {
+        'product_id': id,
+        'barcode': primaryBarcode,
+        'is_primary': 1,
+        'created_at': now,
+      });
       return id;
     });
   }
