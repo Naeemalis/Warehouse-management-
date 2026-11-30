@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -286,6 +287,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                           onSelected:(v) async {
                             if(v=='edit'){await editProduct(p);}
                             if(v=='history'){await showProductHistory(p);}
+                            if(v=='barcodes'){await manageProductBarcodes(p);}
                             if(v=='archive'){
                               final ok=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(
                                 title:Text(tr3('حذف الصنف من القائمة؟','Remove product?','Retirer le produit ?')),
@@ -296,6 +298,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                           },
                           itemBuilder:(_)=>[
                             PopupMenuItem(value:'history',child:Text(tr3('كشف حركة وصلاحية الصنف','Stock & expiry history','Historique du stock et des dates'))),
+                            PopupMenuItem(value:'barcodes',child:Text(tr3('إدارة الباركود','Manage barcodes','Gérer les codes-barres'))),
                             PopupMenuItem(value:'edit',child:Text(tr3('تعديل الصنف','Edit product','Modifier le produit'))),
                             PopupMenuItem(value:'archive',child:Text(tr3('حذف / أرشفة','Archive product','Archiver le produit'))),
                           ],
@@ -312,12 +315,50 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical:14)),
     onPressed: onTap, icon: Icon(icon), label: Text(label, maxLines:1, overflow:TextOverflow.ellipsis));
 
-  Future<void> addProduct() async {
+  Future<String?> scanBarcode() async {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: SizedBox(
+          width: 520,
+          height: MediaQuery.of(ctx).size.height * .68,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(children: [
+                Expanded(child: Text(tr3('امسح باركود المنتج','Scan product barcode','Scanner le code-barres du produit'),
+                  style: Theme.of(ctx).textTheme.titleMedium)),
+                IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+              ]),
+            ),
+            Expanded(child: MobileScanner(
+              onDetect: (capture) {
+                for (final item in capture.barcodes) {
+                  final value = item.rawValue?.trim();
+                  if (value != null && value.isNotEmpty) {
+                    Navigator.of(ctx).pop(value);
+                    break;
+                  }
+                }
+              },
+            )),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Text(tr3('وجّه الكاميرا نحو الباركود','Point the camera at the barcode','Dirigez la caméra vers le code-barres')),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> addProduct({String? initialBarcode}) async {
     final name = TextEditingController();
     final base = TextEditingController(text: lang == 'ar' ? 'حبة' : 'piece');
     final units = TextEditingController();
     final baseSalePrice = TextEditingController();
     final supplySalePrice = TextEditingController();
+    final barcode = TextEditingController(text: initialBarcode ?? '');
     String mode = 'count';
     final result = await showDialog<bool>(context:context, builder:(ctx) => StatefulBuilder(
       builder:(ctx,setLocal) => AlertDialog(
@@ -326,6 +367,14 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           TextField(controller:name, decoration:InputDecoration(labelText:t('name'))),
           const SizedBox(height:10),
           TextField(controller:base, decoration:InputDecoration(labelText:t('base'))),
+          const SizedBox(height:10),
+          TextField(
+            controller:barcode,
+            decoration:InputDecoration(
+              labelText:tr3('الباركود','Barcode','Code-barres'),
+              helperText:tr3('اتركه فارغاً لإنشاء باركود داخلي تلقائياً','Leave blank to generate an internal barcode automatically','Laisser vide pour générer un code interne automatiquement'),
+            ),
+          ),
           const SizedBox(height:10),
           DropdownButtonFormField<String>(
             value:mode, decoration:InputDecoration(labelText:t('mode')),
@@ -359,9 +408,61 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       final unitRows=buildHierarchicalUnitDefinitions(
         baseUnitName:base.text.trim(), baseSalePrice:parsedBasePrice,
         supplySalePrice:parsedSupplyPrice, definitions:units.text);
-      await db.saveProduct(name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows);
-      await refresh(); message(t('created'));
+      final productId = await db.saveProduct(
+        name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows,
+        barcode:barcode.text,
+      );
+      final savedBarcode = await db.primaryProductBarcode(productId);
+      await refresh();
+      message('${t('created')} • ${savedBarcode ?? ''}');
     } catch (_) { message(t('badUnits')); }
+  }
+
+  Future<void> manageProductBarcodes(Map<String,Object?> product) async {
+    final productId = product['id'] as int;
+    final units = await db.listUnits(productId);
+    final barcodes = await db.listProductBarcodes(productId);
+    final controller = TextEditingController();
+    int? unitId;
+    await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx,setLocal)=>AlertDialog(
+        title:Text(tr3('إدارة باركود الصنف','Manage product barcodes','Gérer les codes-barres')),
+        content:SizedBox(width:420,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Align(alignment:AlignmentDirectional.centerStart,child:Text('${product['name']}')),
+          const SizedBox(height:8),
+          DropdownButtonFormField<int?>(
+            value:unitId,
+            decoration:InputDecoration(labelText:tr3('يرتبط بـ','Applies to','Associé à')),
+            items:[
+              DropdownMenuItem<int?>(value:null,child:Text(tr3('كل الوحدات / الصنف','All units / product','Toutes les unités / produit'))),
+              ...units.map((u)=>DropdownMenuItem<int?>(value:u['id'] as int,child:Text(u['unit_name'].toString()))),
+            ],
+            onChanged:(value)=>setLocal(()=>unitId=value),
+          ),
+          const SizedBox(height:8),
+          TextField(controller:controller,decoration:InputDecoration(
+            labelText:tr3('قيمة الباركود','Barcode value','Valeur du code-barres'))),
+          const SizedBox(height:10),
+          SizedBox(height:150,child:ListView(children:barcodes.map((b)=>ListTile(
+            dense:true,
+            leading:Icon((b['is_primary'] as int)==1?Icons.verified:Icons.qr_code),
+            title:Text(b['barcode'].toString()),
+            subtitle:Text((b['unit_name']??tr3('كل الوحدات','All units','Toutes les unités')).toString()),
+          )).toList())),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('cancel'))),
+          FilledButton(onPressed:() async {
+            try {
+              await db.addProductBarcode(productId:productId,barcode:controller.text,unitId:unitId);
+              if(ctx.mounted) Navigator.pop(ctx);
+              message(tr3('تمت إضافة الباركود','Barcode added','Code-barres ajouté'));
+            } catch(e) {
+              message(tr3('الباركود مستخدم أو غير صالح','Barcode is already used or invalid','Code-barres déjà utilisé ou invalide'));
+            }
+          },child:Text(tr3('إضافة باركود','Add barcode','Ajouter le code'))),
+        ],
+      )));
   }
 
   Future<void> openTransaction(bool receiving,{Map<String,Object?>? selectedProduct}) async {
@@ -375,7 +476,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> _openIssueCashier({Map<String,Object?>? selectedProduct,bool sales=false}) async {
     final customers=await db.listParties('customers');
-    final available=(await db.listProducts()).where((p)=>((p['stock_base'] as num?)?.toDouble()??0)>0).toList();
+    var available=(await db.listProducts()).where((p)=>((p['stock_base'] as num?)?.toDouble()??0)>0).toList();
     if(!mounted)return;
     if(customers.isEmpty){
       final c=TextEditingController();
@@ -407,6 +508,43 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       final loaded=await db.listUnits(p['id'] as int);
       setLocal(() { productId=p['id'] as int; units=loaded; unit=null; });
     }
+    Future<void> handleBarcode(String value,StateSetter setLocal) async {
+      var match = await db.findProductByBarcode(value);
+      if (match == null) {
+        await addProduct(initialBarcode:value);
+        final refreshed = await db.listProducts();
+        available = refreshed.where((p)=>((p['stock_base'] as num?)?.toDouble()??0)>0).toList();
+        visibleAvailable = List.of(available);
+        match = await db.findProductByBarcode(value);
+      }
+      if (match == null) return;
+      Map<String,Object?>? product;
+      for (final candidate in available) {
+        if (candidate['id'] == match['id']) { product = candidate; break; }
+      }
+      if (product == null) {
+        message(tr3('الصنف معروف لكنه لا يملك رصيداً متاحاً','Product found, but no stock is available','Produit trouvé, mais aucun stock disponible'));
+        return;
+      }
+      await selectProduct(product,setLocal);
+      final barcodeUnitId = match['barcode_unit_id'];
+      if (barcodeUnitId != null) {
+        for (final candidate in units) {
+          if (candidate['id'] == barcodeUnitId) {
+            setLocal(() => unit = candidate);
+            break;
+          }
+        }
+      }
+      setLocal(() {
+        productSearch.clear();
+        visibleAvailable = List.of(available);
+      });
+    }
+    Future<void> scanIntoCashier(StateSetter setLocal) async {
+      final value = await scanBarcode();
+      if (value != null) await handleBarcode(value,setLocal);
+    }
     Map<String,Object?>? initial;
     if(selectedProduct!=null){
       for(final candidate in available){
@@ -426,9 +564,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           const SizedBox(height:6),
           Align(alignment:AlignmentDirectional.centerStart,child:Text(tr3('معرض الأصناف المتاحة','Available products','Produits disponibles'))),
           const SizedBox(height:4),
-          TextField(
+          Row(children:[
+          Expanded(child:TextField(
             controller:productSearch,
             textInputAction:TextInputAction.search,
+            onSubmitted:(value)=>handleBarcode(value,setLocal),
             decoration:InputDecoration(
               isDense:true,
               prefixIcon:const Icon(Icons.search,size:18),
@@ -449,7 +589,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 }).toList();
               });
             },
+          )),
+          IconButton(
+            tooltip:tr3('مسح الباركود','Scan barcode','Scanner le code-barres'),
+            onPressed:()=>scanIntoCashier(setLocal),
+            icon:const Icon(Icons.qr_code_scanner),
           ),
+          ]),
           Expanded(flex:5,child:visibleAvailable.isEmpty
             ?Center(child:Text(tr3('لا توجد أصناف مطابقة للبحث','No matching products','Aucun produit correspondant')))
             :GridView.builder(
@@ -569,6 +715,35 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final basket=<Map<String,Object?>>[];
     final expirySplits=<Map<String,Object?>>[];
     final expiryQty=TextEditingController(text:'1');
+    Future<void> handleReceiptBarcode(String value,StateSetter setLocal) async {
+      var match = await db.findProductByBarcode(value);
+      if (match == null) {
+        await addProduct(initialBarcode:value);
+        productRows = await db.listProducts();
+        visibleProductRows = List.of(productRows);
+        match = await db.findProductByBarcode(value);
+      }
+      if (match == null) return;
+      final selectedId = match['id'] as int;
+      final selectedUnits = await db.listPurchaseUnits(selectedId);
+      setLocal(() {
+        productId = selectedId;
+        units = selectedUnits;
+        final barcodeUnitId = match!['barcode_unit_id'];
+        unitId = selectedUnits.any((u)=>u['id']==barcodeUnitId)
+            ? barcodeUnitId as int
+            : (selectedUnits.isEmpty ? null : selectedUnits.first['id'] as int);
+        quantity.clear();
+        price.clear();
+        expirySplits.clear();
+        productSearch.clear();
+        visibleProductRows = List.of(productRows);
+      });
+    }
+    Future<void> scanIntoReceipt(StateSetter setLocal) async {
+      final value = await scanBarcode();
+      if (value != null) await handleReceiptBarcode(value,setLocal);
+    }
 
     await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setLocal)=>AlertDialog(
       title:Text(receiving?t('receive'):t('issue')),
@@ -586,9 +761,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           child:Text(tr3('معرض الأصناف','Product gallery','Catalogue des produits'),
             style:Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold))),
         const SizedBox(height:8),
-        TextField(
+        Row(children:[
+        Expanded(child:TextField(
           controller:productSearch,
           textInputAction:TextInputAction.search,
+          onSubmitted:(value)=>handleReceiptBarcode(value,setLocal),
           decoration:InputDecoration(
             prefixIcon:const Icon(Icons.search),
             labelText:tr3('بحث عن صنف بالاسم أو الرمز','Search by product name or code','Rechercher par nom ou code'),
@@ -608,7 +785,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               }).toList();
             });
           },
+        )),
+        IconButton(
+          tooltip:tr3('مسح الباركود','Scan barcode','Scanner le code-barres'),
+          onPressed:()=>scanIntoReceipt(setLocal),
+          icon:const Icon(Icons.qr_code_scanner),
         ),
+        ]),
         const SizedBox(height:6),
         SizedBox(
           height:visibleProductRows.isEmpty?58:320,
