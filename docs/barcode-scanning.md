@@ -17,3 +17,5 @@ NaeemSoft WMS stores product barcodes in the local SQLite database.
 Database migration 14 creates `product_barcodes` and backfills existing products from their legacy `code` value, or generates an internal barcode when no code exists.
 
 Automated barcode regression tests validate EAN-13 generation, external barcode lookup, unit-specific mappings, unknown-code lookup, and duplicate-code rejection.
+
+The Android build sets `minSdk 23`, required by the selected camera-scanning plugin; the app continues to use bundled barcode recognition for offline scanning.
