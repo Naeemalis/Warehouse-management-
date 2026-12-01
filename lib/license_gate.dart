@@ -114,6 +114,9 @@ class _LicenseGateState extends State<LicenseGate> {
           final result = await _verifyLicense(
             token: token,
             organizationId: organizationId,
+            organizationName: settings['company_name'] ?? '',
+            country: settings['country'] ?? '',
+            currency: settings['currency'] ?? '',
             lastSeen: settings['license_last_seen_utc'],
           );
           if (result.valid) {
@@ -148,6 +151,9 @@ class _LicenseGateState extends State<LicenseGate> {
     final result = await _verifyLicense(
       token: token,
       organizationId: _organizationId!,
+      organizationName: settings['company_name'] ?? '',
+      country: settings['country'] ?? '',
+      currency: settings['currency'] ?? '',
       lastSeen: settings['license_last_seen_utc'],
     );
     if (!result.valid) {
@@ -226,8 +232,11 @@ class _LicenseGateState extends State<LicenseGate> {
         return _LicenseCheck(false, _tr('رمز التفعيل غير صالح أو تم تعديله.', 'Activation code is invalid or has been modified.', 'Le code d’activation est invalide ou a été modifié.'));
       }
       final payload = jsonDecode(utf8.decode(payloadBytes)) as Map<String, dynamic>;
-      if (payload['organizationId'] != organizationId) {
-        return _LicenseCheck(false, _tr('هذا الترخيص صادر لمؤسسة أخرى.', 'This license belongs to another organization.', 'Cette licence appartient à une autre organisation.'));
+      if (payload['organizationId'] != organizationId ||
+          payload['organizationName'] != organizationName ||
+          payload['country'] != country ||
+          payload['currency'] != currency) {
+        return _LicenseCheck(false, _tr('بيانات الترخيص لا تطابق المؤسسة أو الدولة أو العملة المحددة.', 'The license does not match this organization, country, or currency.', 'La licence ne correspond pas à cette organisation, ce pays ou cette devise.'));
       }
       final startsAt = DateTime.parse(payload['startsAtUtc'] as String).toUtc();
       final expiresAt = DateTime.parse(payload['expiresAtUtc'] as String).toUtc();
@@ -258,6 +267,9 @@ class _LicenseGateState extends State<LicenseGate> {
       final check = await _verifyLicense(
         token: _licenseController.text,
         organizationId: _organizationId!,
+        organizationName: settings['company_name'] ?? '',
+        country: settings['country'] ?? '',
+        currency: settings['currency'] ?? '',
         lastSeen: settings['license_last_seen_utc'],
       );
       if (!check.valid) {
@@ -376,7 +388,9 @@ class _LicenseGateState extends State<LicenseGate> {
                           child: _busy ? const CircularProgressIndicator() : Text(_tr('حفظ ومتابعة','Save and continue','Enregistrer et continuer')),
                         ),
                       ] else ...[
-                        Text(_tr('معرّف المؤسسة — أرسله إلى مطوّر النظام لإصدار الترخيص.','Organization ID — send this to the system developer to issue a license.','Identifiant de l’organisation — envoyez-le au développeur pour obtenir une licence.')),
+                        Text(_tr('أرسل هذه البيانات إلى مطوّر النظام لإصدار الترخيص.','Send these organization details to the system developer to issue the license.','Envoyez ces informations au développeur pour obtenir la licence.')),
+                        const SizedBox(height: 6),
+                        Text('${_organizationNameController.text} · ${_selectedCountry ?? ''} · ${_currency ?? ''}', style: Theme.of(context).textTheme.bodySmall),
                         const SizedBox(height: 8),
                         Row(children: [
                           Expanded(child: SelectableText(_organizationId ?? '')),
