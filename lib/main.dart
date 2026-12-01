@@ -471,10 +471,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             Text(tr3('اختيار مستمر','Continuous selection','Sélection continue'),style:Theme.of(ctx).textTheme.labelMedium),
             Switch.adaptive(
               value:continuousSelection,
-              onChanged:(value)=>setLocal(()=>{
-                continuousSelection=value;
-                if(value){productId=null;units=[];unit=null;qty='';}
-              }),
+              onChanged:(value){
+                setLocal((){
+                  continuousSelection=value;
+                  if(value){productId=null;units=[];unit=null;qty='';}
+                });
+              },
             ),
           ]),
           const SizedBox(height:4),
