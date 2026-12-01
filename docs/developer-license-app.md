@@ -22,3 +22,10 @@ This application signs tokens offline. An offline customer device cannot obtain 
 3. Copy the displayed public key into the WMS verifier source, replacing the exposed key.
 4. Build and test the organization WMS APK against a newly issued test token.
 5. Only after verification, issue production tokens from the developer phone.
+
+## Annual renewal flow
+- The developer-app PIN is the developer's private master access password (similar to a backup password). It is set and retained by the developer; the organization owner never receives it.
+- The organization APK does not contain the developer PIN or private signing key. Renewal is performed by issuing a fresh Ed25519-signed license token from the developer APK and entering that token in the organization APK.
+- The signed token grants 12 calendar months. The organization APK checks expiry automatically while running and again on launch. Once expired, it blocks normal use and displays the automatic status marker `000000000`; this marker is not a password and cannot unlock the application.
+- The developer visits the organization, unlocks the developer APK with the private master PIN, selects the organization, issues its next license, and enters/shares the resulting token. The new 12-month period begins according to the signed token's start date.
+- Offline expiry checks use the device clock with best-effort rollback detection; an ordinary Android device cannot provide a fully authoritative clock while permanently offline.
