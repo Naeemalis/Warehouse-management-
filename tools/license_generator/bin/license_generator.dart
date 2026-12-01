@@ -35,7 +35,7 @@ Keep that file offline and never commit or send it to customers.
 
   final organizationId = _argument(args, '--organization-id');
   final organizationName = _argument(args, '--organization-name');
-  final startDate = DateTime.parse('\${_argument(args, '--start-date')}T00:00:00Z').toUtc();
+  final startDate = DateTime.parse('${_argument(args, '--start-date')}T00:00:00Z').toUtc();
   final privateKeyPath = _argument(args, '--private-key-file');
   final seedText = (await File(privateKeyPath).readAsString()).trim();
   final seed = base64Decode(seedText);
@@ -67,7 +67,7 @@ Keep that file offline and never commit or send it to customers.
     utf8.encode(payloadEncoded),
     keyPair: keyPair,
   );
-  final token = '$payloadEncoded.\${_base64Url(signature.bytes)}';
+  final token = '$payloadEncoded.${_base64Url(signature.bytes)}';
 
   stdout.writeln('');
   stdout.writeln('LICENSE TOKEN — send this token to the organization:');
@@ -75,7 +75,7 @@ Keep that file offline and never commit or send it to customers.
   stdout.writeln('');
   stdout.writeln('Organization: $organizationName');
   stdout.writeln('Organization ID: $organizationId');
-  stdout.writeln('Starts (UTC): \${startDate.toIso8601String()}');
-  stdout.writeln('Expires (UTC): \${expiresAt.toIso8601String()}');
+  stdout.writeln('Starts (UTC): ${startDate.toIso8601String()}');
+  stdout.writeln('Expires (UTC): ${expiresAt.toIso8601String()}');
   stdout.writeln('Do not share the private key or this generator with customers.');
 }
