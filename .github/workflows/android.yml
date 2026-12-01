@@ -5,7 +5,7 @@ on:
   push:
     branches: [main, feature/wms-foundation, feature/dynamic-issue-cashier, feature/multilingual-reports-printing, feature/return-documents, feature/master-data-import-export, feature/sales-cashier, feature/supply-cashier-gallery, feature/product-market-analytics, feature/organization-license, feature/developer-license-apk]
   pull_request:
-    branches: [main, feature/wms-foundation, feature/return-documents, feature/master-data-import-export, feature/users-departments-permissions, feature/product-market-analytics, feature/developer-license-apk]
+    branches: [main, feature/wms-foundation, feature/return-documents, feature/master-data-import-export, feature/users-departments-permissions, feature/product-market-analytics, feature/organization-license, feature/developer-license-apk]
 
 jobs:
   validate-and-build:
