@@ -108,12 +108,12 @@ class _OperationalReportsScreenState extends State<OperationalReportsScreen> {
        tr('القيمة','Value','Valeur'),tr('عدد الفواتير','Documents','Documents')];
 
   List<List<String>> get csvData => _rows.map((r) => _report == 'inventory'
-    ? ['\${r['product_name']}','\${numText(r['balance_base'])}',
-       '\${numText(r['received_base'])}','\${numText(r['issued_base'])}',
-       '\${numText(r['sold_base'])}','\${r['unit_name']}']
-    : ['\${r['product_name']}','\${numText(r['quantity'])}','\${r['unit_name']}',
-       '\${numText(r['quantity_base'])}','\${moneyText(r['total_minor'])}',
-       '\${r['document_count']}']).toList();
+    ? ['${r['product_name']}','${numText(r['balance_base'])}',
+       '${numText(r['received_base'])}','${numText(r['issued_base'])}',
+       '${numText(r['sold_base'])}','${r['unit_name']}']
+    : ['${r['product_name']}','${numText(r['quantity'])}','${r['unit_name']}',
+       '${numText(r['quantity_base'])}','${moneyText(r['total_minor'])}',
+       '${r['document_count']}']).toList();
 
   Future<void> _export() async {
     final data = <List<String>>[
@@ -124,10 +124,10 @@ class _OperationalReportsScreenState extends State<OperationalReportsScreen> {
       ...csvData,
     ];
     final csv = '\uFEFF' + data.map((row) =>
-      row.map((v) => '"\${v.replaceAll('"','""')}"').join(',')).join('\r\n');
+      row.map((v) => '"${v.replaceAll('"','""')}"').join(',')).join('\r\n');
     await FilePicker.platform.saveFile(
       dialogTitle:tr('حفظ التقرير','Save report','Enregistrer le rapport'),
-      fileName:'naeemsoft_\${_report}_\${DateFormat('yyyyMMdd').format(_from)}.csv',
+      fileName:'naeemsoft_${_report}_${DateFormat('yyyyMMdd').format(_from)}.csv',
       bytes:Uint8List.fromList(utf8.encode(csv)),
     );
   }
@@ -169,28 +169,28 @@ class _OperationalReportsScreenState extends State<OperationalReportsScreen> {
           ]),
           const SizedBox(height:6),
           Align(alignment:AlignmentDirectional.centerStart,
-            child:Text('\${tr('الفترة','Period','Période')}: \${DateFormat('yyyy-MM-dd').format(_from)} — \${DateFormat('yyyy-MM-dd').format(_until.subtract(const Duration(days:1)))}',
+            child:Text('${tr('الفترة','Period','Période')}: ${DateFormat('yyyy-MM-dd').format(_from)} — ${DateFormat('yyyy-MM-dd').format(_until.subtract(const Duration(days:1)))}',
               style:Theme.of(context).textTheme.bodySmall)),
         ])),
         const Divider(height:1),
         Expanded(child:_loading ? const Center(child:CircularProgressIndicator())
           : _rows.isEmpty ? Center(child:Text(tr('لا توجد حركات معتمدة في هذه الفترة','No approved movements in this period','Aucun mouvement approuvé pendant cette période')))
           : ListView(padding:const EdgeInsets.all(12),children:[
-            Card(child:ListTile(title:Text(_title),trailing:Text('\${_rows.length}',style:Theme.of(context).textTheme.titleLarge))),
+            Card(child:ListTile(title:Text(_title),trailing:Text('${_rows.length}',style:Theme.of(context).textTheme.titleLarge))),
             ..._rows.map((r){
               if(_report=='inventory'){
                 return Card(child:ListTile(
                   leading:const Icon(Icons.inventory_2_outlined),
-                  title:Text('\${r['product_name']}'),
-                  subtitle:Text('\${tr('المستلم','Received','Reçu')}: \${numText(r['received_base'])} • \${tr('المنصرف','Issued','Sorties')}: \${numText(r['issued_base'])} • \${tr('المباع','Sold','Vendu')}: \${numText(r['sold_base'])}'),
+                  title:Text('${r['product_name']}'),
+                  subtitle:Text('${tr('المستلم','Received','Reçu')}: ${numText(r['received_base'])} • ${tr('المنصرف','Issued','Sorties')}: ${numText(r['issued_base'])} • ${tr('المباع','Sold','Vendu')}: ${numText(r['sold_base'])}'),
                   trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,
-                    children:[Text(numText(r['balance_base']),style:const TextStyle(fontWeight:FontWeight.bold)),Text('\${r['unit_name']}',style:Theme.of(context).textTheme.labelSmall)]),
+                    children:[Text(numText(r['balance_base']),style:const TextStyle(fontWeight:FontWeight.bold)),Text('${r['unit_name']}',style:Theme.of(context).textTheme.labelSmall)]),
                 ));
               }
               final icon=_report=='receipts'?Icons.move_to_inbox:(_report=='sales'?Icons.point_of_sale:Icons.outbox);
               return Card(child:ListTile(
-                leading:Icon(icon),title:Text('\${r['product_name']}'),
-                subtitle:Text('\${numText(r['quantity'])} \${r['unit_name']} • \${tr('بوحدة الأساس','Base units','Unité de base')}: \${numText(r['quantity_base'])} • \${tr('الفواتير','Documents','Documents')}: \${r['document_count']}'),
+                leading:Icon(icon),title:Text('${r['product_name']}'),
+                subtitle:Text('${numText(r['quantity'])} ${r['unit_name']} • ${tr('بوحدة الأساس','Base units','Unité de base')}: ${numText(r['quantity_base'])} • ${tr('الفواتير','Documents','Documents')}: ${r['document_count']}'),
                 trailing:Text(moneyText(r['total_minor'])),
               ));
             }),
