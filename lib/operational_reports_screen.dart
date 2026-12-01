@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -134,7 +135,7 @@ class _OperationalReportsScreenState extends State<OperationalReportsScreen> {
 
   @override
   Widget build(BuildContext context) => Directionality(
-    textDirection:_rtl ? TextDirection.rtl : TextDirection.ltr,
+    textDirection:_rtl ? ui.TextDirection.rtl : ui.TextDirection.ltr,
     child:Scaffold(
       appBar:AppBar(title:Text(tr('التقارير التشغيلية','Operational reports','Rapports opérationnels')),
         actions:[IconButton(onPressed:_rows.isEmpty ? null : _export,
