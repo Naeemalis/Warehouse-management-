@@ -202,6 +202,23 @@ class _DeveloperHomeState extends State<DeveloperHome> {
   String _b64url(List<int> bytes) =>
       base64Url.encode(bytes).replaceAll('=', '');
 
+  int _serialHistoryForSelected() {
+    final usedSerials = <int>{};
+    // The selected organization's own issued numbers are read from its local history.
+    final item = _organizations.where((org) => org['id'] == _selectedId).firstOrNull;
+    for (final license in (item?['licenses'] as List? ?? [])) {
+      final value = int.tryParse(
+        (license as Map)['activationCode'].toString().split(' ').last,
+      );
+      if (value != null) usedSerials.add(value);
+    }
+    var candidate = 0;
+    while (candidate <= 999 && usedSerials.contains(candidate)) {
+      candidate++;
+    }
+    return candidate > 999 ? 999 : candidate;
+  }
+
   Future<void> _issueLicense() async {
     final serialText = _serial.text.trim();
     final serial = int.tryParse(serialText);
@@ -232,7 +249,17 @@ class _DeveloperHomeState extends State<DeveloperHome> {
     });
     try {
       final now = DateTime.now().toUtc();
-      final expiry = _addCalendarYear(now);
+      final previousLicenses = List<dynamic>.from(organization['licenses'] as List? ?? []);
+      var startsAt = now;
+      for (final license in previousLicenses) {
+        final previousExpiry = DateTime.tryParse(
+          (license as Map)['expiresAtUtc']?.toString() ?? '',
+        );
+        if (previousExpiry != null && previousExpiry.isAfter(startsAt)) {
+          startsAt = previousExpiry;
+        }
+      }
+      final expiry = _addCalendarYear(startsAt);
       final seedText = await _storage.read(key: _seedKey);
       if (seedText == null) throw StateError('مفتاح التوقيع غير موجود على هذا الجهاز.');
       final pair = await _algorithm.newKeyPairFromSeed(base64Decode(seedText));
@@ -421,16 +448,16 @@ class _DeveloperHomeState extends State<DeveloperHome> {
               value: item['id'] as String,
               child: Text(item['name'] as String),
             )).toList(),
-            onChanged: (value) => setState(() {
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() {
               _selectedId = value;
               _token = null;
               final item = _organizations.firstWhere((org) => org['id'] == value);
-              final licenses = List<dynamic>.from(item['licenses'] as List? ?? []);
-              final numbers = licenses.map((license) =>
-                  int.tryParse((license as Map)['activationCode'].toString().split(' ').last) ?? -1);
-              final next = numbers.isEmpty ? 0 : numbers.reduce((a, b) => a > b ? a : b) + 1;
-              _serial.text = next > 999 ? '999' : next.toString().padLeft(3, '0');
-            }),
+              final history = _serialHistoryForSelected();
+              _serial.text = history.toString().padLeft(3, '0');
+              });
+            },
           ),
           const SizedBox(height: 8),
           TextField(
