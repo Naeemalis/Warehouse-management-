@@ -4,7 +4,7 @@
 - One signed annual license belongs to one organization, not to an individual phone.
 - Every device belonging to the same organization enters the same signed token.
 - The organization ID is generated during first-run setup and remains stable.
-- First-run setup order: language, organization name, country, then the country's default currency.
+- First-run setup order: language, country, the country's default currency, then organization name.
 - Only the system developer issues licenses using the separate owner-side generator.
 - The Android app contains only the Ed25519 public key; the private seed is kept outside the repository and outside customer devices.
 - Licenses are valid for 12 calendar months from the signed UTC start timestamp.
@@ -38,7 +38,7 @@ dart run bin/license_generator.dart \
 - Do not commit the private seed, generated customer tokens, or customer organization records.
 
 ## First-run country currency defaults
-Country selection sets a default currency code. The currency remains an organization setting and can be changed later through organization settings if required.
+Country selection sets the default currency code. The same country and currency must be selected on every device belonging to the organization.
 
 ## Private-key custody
 The matching private seed file is delivered separately to the system owner. Keep at least two encrypted offline backups under the owner's control. Anyone who obtains this seed can issue valid licenses for this app version. If it is lost, this app's embedded public key cannot be changed without publishing a new app build.
