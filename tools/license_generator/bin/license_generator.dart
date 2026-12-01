@@ -24,6 +24,8 @@ NaeemSoft WMS — Owner License Generator
 Required:
   --organization-id UUID
   --organization-name "Organization name"
+  --country "Country name"
+  --currency ISO-4217-CODE
   --start-date YYYY-MM-DD
   --private-key-file PATH
 
@@ -35,6 +37,8 @@ Keep that file offline and never commit or send it to customers.
 
   final organizationId = _argument(args, '--organization-id');
   final organizationName = _argument(args, '--organization-name');
+  final country = _argument(args, '--country');
+  final currency = _argument(args, '--currency');
   final startDate = DateTime.parse('${_argument(args, '--start-date')}T00:00:00Z').toUtc();
   final privateKeyPath = _argument(args, '--private-key-file');
   final seedText = (await File(privateKeyPath).readAsString()).trim();
@@ -57,6 +61,8 @@ Keep that file offline and never commit or send it to customers.
     'licenseId': DateTime.now().toUtc().microsecondsSinceEpoch.toString(),
     'organizationId': organizationId,
     'organizationName': organizationName,
+    'country': country,
+    'currency': currency,
     'issuedAtUtc': DateTime.now().toUtc().toIso8601String(),
     'startsAtUtc': startDate.toIso8601String(),
     'expiresAtUtc': expiresAt.toIso8601String(),
@@ -75,6 +81,7 @@ Keep that file offline and never commit or send it to customers.
   stdout.writeln('');
   stdout.writeln('Organization: $organizationName');
   stdout.writeln('Organization ID: $organizationId');
+  stdout.writeln('Country / currency: $country / $currency');
   stdout.writeln('Starts (UTC): ${startDate.toIso8601String()}');
   stdout.writeln('Expires (UTC): ${expiresAt.toIso8601String()}');
   stdout.writeln('Do not share the private key or this generator with customers.');
