@@ -14,6 +14,9 @@ if "productFlavors" in source:
 
 if gradle.name.endswith(".kts"):
     block = """
+    buildFeatures {
+        resValues = true
+    }
     flavorDimensions += "edition"
     productFlavors {
         create("organization") {
