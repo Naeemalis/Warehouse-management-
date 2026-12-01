@@ -442,9 +442,51 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     List<Map<String,Object?>> units=[];
     final basket=<Map<String,Object?>>[];
     final productSearch=TextEditingController();
+    final barcodeFocus=FocusNode();
     List<Map<String,Object?>> visibleAvailable=List.of(available);
     String qty='';
     bool continuousSelection=false;
+    bool continuousBarcode=false;
+    Future<void> handleBarcode(String raw,StateSetter setLocal) async {
+      final code=raw.trim().toLowerCase();
+      if(code.isEmpty)return;
+      Map<String,Object?>? found;
+      for(final candidate in available){
+        if((candidate['code']??'').toString().trim().toLowerCase()==code){found=candidate;break;}
+      }
+      productSearch.clear();
+      if(found==null){
+        setLocal(()=>visibleAvailable=List.of(available));
+        message(tr3('الباركود غير مسجل لهذا الصنف','Barcode not found for a product','Code-barres introuvable'));
+        if(continuousBarcode)barcodeFocus.requestFocus();
+        return;
+      }
+      final scannedProduct=found;
+      final scannedUnits=await db.listUnits(scannedProduct['id'] as int);
+      if(scannedUnits.isEmpty){
+        message(tr3('لا توجد وحدات معرفة لهذا الصنف','No units are configured for this product','Aucune unité définie pour ce produit'));
+        if(continuousBarcode)barcodeFocus.requestFocus();
+        return;
+      }
+      final selectedUnit=scannedUnits.first;
+      setLocal((){
+        visibleAvailable=List.of(available);
+        productId=scannedProduct['id'] as int;
+        units=scannedUnits;
+        unit=selectedUnit;
+        qty='';
+        basket.add({
+          'product_id':scannedProduct['id'],
+          'product_name':scannedProduct['name'],
+          'unit_name':selectedUnit['unit_name'],
+          'factor_to_base':selectedUnit['factor_to_base'],
+          'quantity':1.0,
+          'unit_price_minor':selectedUnit['sale_price_minor']??0,
+        });
+        if(continuousBarcode){productId=null;units=[];unit=null;}
+      });
+      if(continuousBarcode)barcodeFocus.requestFocus();
+    }
     Future<void> selectProduct(Map<String,Object?> p,StateSetter setLocal) async {
       final loaded=await db.listUnits(p['id'] as int);
       setLocal(() { productId=p['id'] as int; units=loaded; unit=null; });
@@ -478,15 +520,28 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 });
               },
             ),
+            const SizedBox(width:6),
+            Text(tr3('مسح باركود مستمر','Continuous barcode','Scan continu')),
+            Switch.adaptive(
+              value:continuousBarcode,
+              onChanged:(value){
+                setLocal(()=>continuousBarcode=value);
+                if(value)barcodeFocus.requestFocus();
+              },
+            ),
           ]),
           const SizedBox(height:4),
           TextField(
             controller:productSearch,
-            textInputAction:TextInputAction.search,
+            focusNode:barcodeFocus,
+            textInputAction:TextInputAction.done,
+            onSubmitted:(value)=>handleBarcode(value,setLocal),
             decoration:InputDecoration(
               isDense:true,
-              prefixIcon:const Icon(Icons.search,size:18),
-              labelText:tr3('بحث عن صنف بالاسم أو الرمز','Search products by name or code','Rechercher par nom ou code'),
+              prefixIcon:Icon(continuousBarcode?Icons.qr_code_scanner:Icons.search,size:18),
+              labelText:continuousBarcode
+                ?tr3('امسح باركود الصنف','Scan product barcode','Scanner le code-barres')
+                :tr3('بحث عن صنف بالاسم أو الرمز','Search products by name or code','Rechercher par nom ou code'),
               suffixIcon:productSearch.text.isEmpty?null:IconButton(
                 icon:const Icon(Icons.close,size:18),
                 tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
@@ -595,6 +650,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           },child:Text(t('submit')))),
         ]))))),
     ));
+    productSearch.dispose();
+    barcodeFocus.dispose();
   }
 
   Future<void> _openReceiptTransaction({required bool receiving,Map<String,Object?>? selectedProduct}) async {
