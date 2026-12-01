@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add distinct Android application IDs for organization and developer builds."""
+"""Add distinct Android application IDs and names for organization/developer builds."""
 from pathlib import Path
 import re
 
@@ -18,11 +18,13 @@ if gradle.name.endswith(".kts"):
     productFlavors {
         create("organization") {
             dimension = "edition"
+            resValue("string", "app_name", "NaeemSoft WMS")
         }
         create("developer") {
             dimension = "edition"
             applicationIdSuffix = ".developer"
             versionNameSuffix = "-developer"
+            resValue("string", "app_name", "NaeemSoft Developer")
         }
     }
 """
@@ -32,40 +34,43 @@ else:
     productFlavors {
         organization {
             dimension "edition"
+            resValue "string", "app_name", "NaeemSoft WMS"
         }
         developer {
             dimension "edition"
             applicationIdSuffix ".developer"
             versionNameSuffix "-developer"
+            resValue "string", "app_name", "NaeemSoft Developer"
         }
     }
 """
 
-# Insert immediately before the closing brace of the top-level android block.
-match = re.search(r"(?m)^android\\s*\\{", source)
+match = re.search(r"(?m)^android\s*\{", source)
 if not match:
     raise SystemExit("Could not locate top-level android block")
+
 depth = 0
 quote = None
 escape = False
-comment = False
 line_comment = False
+block_comment = False
 insert_at = None
-for i in range(source.find("{", match.start()), len(source)):
+start = source.find("{", match.start())
+for i in range(start, len(source)):
     ch = source[i]
     nxt = source[i + 1] if i + 1 < len(source) else ""
     if line_comment:
-        if ch == "\\n":
+        if ch == "\n":
             line_comment = False
         continue
-    if comment:
+    if block_comment:
         if ch == "*" and nxt == "/":
-            comment = False
+            block_comment = False
         continue
     if quote:
         if escape:
             escape = False
-        elif ch == "\\\\":
+        elif ch == "\\":
             escape = True
         elif ch == quote:
             quote = None
@@ -74,7 +79,7 @@ for i in range(source.find("{", match.start()), len(source)):
         line_comment = True
         continue
     if ch == "/" and nxt == "*":
-        comment = True
+        block_comment = True
         continue
     if ch in ("'", '"'):
         quote = ch
@@ -86,8 +91,24 @@ for i in range(source.find("{", match.start()), len(source)):
         if depth == 0:
             insert_at = i
             break
+
 if insert_at is None:
     raise SystemExit("Could not find closing brace for android block")
+
 source = source[:insert_at] + block + source[insert_at:]
 gradle.write_text(source)
+
+manifest = Path("android/app/src/main/AndroidManifest.xml")
+if manifest.exists():
+    manifest_text = manifest.read_text()
+    manifest_text, count = re.subn(
+        r'android:label="[^"]+"',
+        'android:label="@string/app_name"',
+        manifest_text,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Could not set Android application label to flavor resource")
+    manifest.write_text(manifest_text)
+
 print(f"Configured organization/developer flavors in {gradle}")
