@@ -211,6 +211,9 @@ class _LicenseGateState extends State<LicenseGate> {
   Future<_LicenseCheck> _verifyLicense({
     required String token,
     required String organizationId,
+    required String organizationName,
+    required String country,
+    required String currency,
     String? lastSeen,
   }) async {
     try {
