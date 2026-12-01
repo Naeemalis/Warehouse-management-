@@ -248,10 +248,10 @@ class _LicenseGateState extends State<LicenseGate> {
       if (activationCode is! String ||
           activationCode.length != 17 ||
           !activationCode.startsWith('NaeemSoft-WMS ') ||
-          int.tryParse(activationCode.substring(14)) == null ||
-          int.parse(activationCode.substring(14)) > 999) {
+          !activationCode.substring(14).codeUnits.every((unit) => unit >= 48 && unit <= 57)) {
         return _LicenseCheck(false, _tr('رقم إصدار التفعيل غير صالح.', 'Invalid activation serial.', 'Numéro de série d’activation invalide.'));
       }
+      final startsAt = DateTime.parse(payload['startsAtUtc'] as String).toUtc();
       final expiresAt = DateTime.parse(payload['expiresAtUtc'] as String).toUtc();
       final now = DateTime.now().toUtc();
       if (lastSeen != null && lastSeen.isNotEmpty) {
