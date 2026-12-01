@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:srag_printer/srag_printer.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/access_control.dart';
@@ -112,6 +113,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   List<Map<String, Object?>> products = [];
   List<Map<String, Object?>> pending = [];
   bool loading = true;
+  String currencyCode = '';
 
   static const Map<String, Map<String, String>> words = {
     'ar': {
@@ -198,6 +200,13 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   void initState() {
     super.initState();
     refresh();
+    loadCurrency();
+  }
+
+  Future<void> loadCurrency() async {
+    final database = await db.database;
+    final rows = await database.query('app_settings', columns: ['setting_value'], where: 'setting_key=?', whereArgs: ['currency'], limit: 1);
+    if (mounted) setState(() => currencyCode = rows.isEmpty ? '' : (rows.first['setting_value'] as String));
   }
 
   Future<void> refresh() async {
@@ -1213,7 +1222,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
   }
 
-  String money(Object? minor) => (((minor as num?)?.toDouble() ?? 0) / 100).toStringAsFixed(2);
+  String money(Object? minor) {
+    final value = (((minor as num?)?.toDouble() ?? 0) / 100).toStringAsFixed(2);
+    return currencyCode.isEmpty ? value : '$value $currencyCode';
+  }
 
   String pdfMoney(Object? minor) {
     final value = ((minor as num?)?.toDouble() ?? 0) / 100;
