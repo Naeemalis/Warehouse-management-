@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:srag_printer/srag_printer.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/access_control.dart';
@@ -17,21 +18,49 @@ import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
 import 'data/master_data_transfer.dart';
 import 'domain/unit_conversion.dart';
+import 'license_gate.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await WmsDatabase.instance.database;
-  runApp(const NaeemWmsApp());
+  final database = await WmsDatabase.instance.database;
+  final languageRows = await database.query(
+    'app_settings',
+    columns: ['setting_value'],
+    where: 'setting_key=?',
+    whereArgs: ['language'],
+    limit: 1,
+  );
+  final initialLanguage = languageRows.isEmpty
+      ? 'ar'
+      : languageRows.first['setting_value'] as String;
+  runApp(NaeemWmsApp(initialLanguage: initialLanguage));
 }
 
 class NaeemWmsApp extends StatefulWidget {
-  const NaeemWmsApp({super.key});
+  const NaeemWmsApp({super.key, required this.initialLanguage});
+  final String initialLanguage;
   @override
   State<NaeemWmsApp> createState() => _NaeemWmsAppState();
 }
 
 class _NaeemWmsAppState extends State<NaeemWmsApp> {
-  Locale locale = const Locale('ar');
+  late Locale locale;
+
+  @override
+  void initState() {
+    super.initState();
+    locale = Locale(widget.initialLanguage);
+  }
+
+  Future<void> _changeLanguage(String value) async {
+    setState(() => locale = Locale(value));
+    final database = await WmsDatabase.instance.database;
+    await database.insert(
+      'app_settings',
+      {'setting_key': 'language', 'setting_value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -52,14 +81,18 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         isDense: true,
       ),
     ),
-    home: AuthGate(
+    home: LicenseGate(
       language: locale.languageCode,
-      onLanguage: (v) => setState(() => locale = Locale(v)),
-      homeBuilder: (user, onLogout) => WarehouseHome(
+      onLanguage: _changeLanguage,
+      child: AuthGate(
         language: locale.languageCode,
-        onLanguage: (v) => setState(() => locale = Locale(v)),
-        currentUser: user,
-        onLogout: onLogout,
+        onLanguage: _changeLanguage,
+        homeBuilder: (user, onLogout) => WarehouseHome(
+          language: locale.languageCode,
+          onLanguage: _changeLanguage,
+          currentUser: user,
+          onLogout: onLogout,
+        ),
       ),
     ),
   );
@@ -80,6 +113,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   List<Map<String, Object?>> products = [];
   List<Map<String, Object?>> pending = [];
   bool loading = true;
+  String currencyCode = '';
 
   static const Map<String, Map<String, String>> words = {
     'ar': {
@@ -166,6 +200,13 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   void initState() {
     super.initState();
     refresh();
+    loadCurrency();
+  }
+
+  Future<void> loadCurrency() async {
+    final database = await db.database;
+    final rows = await database.query('app_settings', columns: ['setting_value'], where: 'setting_key=?', whereArgs: ['currency'], limit: 1);
+    if (mounted) setState(() => currencyCode = rows.isEmpty ? '' : (rows.first['setting_value'] as String));
   }
 
   Future<void> refresh() async {
@@ -1181,11 +1222,15 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
   }
 
-  String money(Object? minor) => (((minor as num?)?.toDouble() ?? 0) / 100).toStringAsFixed(2);
+  String money(Object? minor) {
+    final value = (((minor as num?)?.toDouble() ?? 0) / 100).toStringAsFixed(2);
+    return currencyCode.isEmpty ? value : '$value $currencyCode';
+  }
 
   String pdfMoney(Object? minor) {
     final value = ((minor as num?)?.toDouble() ?? 0) / 100;
-    return NumberFormat('#,##0.00', lang).format(value);
+    final formatted = NumberFormat('#,##0.00', lang).format(value);
+    return currencyCode.isEmpty ? formatted : '$formatted $currencyCode';
   }
 
   String pdfDate(Object? value) {

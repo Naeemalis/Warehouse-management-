@@ -1,0 +1,7 @@
+name: naeemsoft_license_generator
+description: Offline owner-only license generator for NaeemSoft WMS.
+publish_to: none
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+dependencies:
+  cryptography: ^2.7.0
