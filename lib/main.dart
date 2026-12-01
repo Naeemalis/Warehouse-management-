@@ -1229,7 +1229,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   String pdfMoney(Object? minor) {
     final value = ((minor as num?)?.toDouble() ?? 0) / 100;
-    return NumberFormat('#,##0.00', lang).format(value);
+    final formatted = NumberFormat('#,##0.00', lang).format(value);
+    return currencyCode.isEmpty ? formatted : '$formatted $currencyCode';
   }
 
   String pdfDate(Object? value) {
