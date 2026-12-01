@@ -3,9 +3,9 @@ name: Flutter Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/wms-foundation, feature/dynamic-issue-cashier, feature/multilingual-reports-printing, feature/return-documents, feature/master-data-import-export, feature/sales-cashier, feature/supply-cashier-gallery, feature/product-market-analytics, feature/organization-license]
+    branches: [main, feature/wms-foundation, feature/dynamic-issue-cashier, feature/multilingual-reports-printing, feature/return-documents, feature/master-data-import-export, feature/sales-cashier, feature/supply-cashier-gallery, feature/product-market-analytics, feature/organization-license, feature/developer-license-apk]
   pull_request:
-    branches: [main, feature/wms-foundation, feature/return-documents, feature/master-data-import-export, feature/users-departments-permissions, feature/product-market-analytics]
+    branches: [main, feature/wms-foundation, feature/return-documents, feature/master-data-import-export, feature/users-departments-permissions, feature/product-market-analytics, feature/developer-license-apk]
 
 jobs:
   validate-and-build:
@@ -39,6 +39,8 @@ jobs:
           PY
       - name: Apply NaeemSoft WMS app name and launcher icon
         run: python3 tooling/generate_android_branding.py
+      - name: Configure separate organization and developer APK flavors
+        run: python3 tooling/configure_android_flavors.py
       - name: Remove generated sample widget test
         run: rm -f test/widget_test.dart
       - name: Install dependencies
@@ -71,8 +73,8 @@ jobs:
                   raise SystemExit(f'file_picker Gradle file not found under {package_root}')
 
               source = gradle.read_text()
-              pattern = r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(?:flutter\.compileSdkVersion|\d+)\b'
-              updated, count = re.subn(pattern, r'\g<1>36', source)
+              pattern = r'(?m)^(\\s*compileSdk(?:Version)?\\s*(?:=\\s*)?)(?:flutter\\.compileSdkVersion|\\d+)\\b'
+              updated, count = re.subn(pattern, r'\\g<1>36', source)
               if count == 0:
                   raise SystemExit(
                       f'Could not find a supported compileSdk declaration in {gradle}. '
@@ -89,12 +91,21 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Run tests
         run: flutter test
-      - name: Build release APK
-        run: flutter build apk --release
-      - name: Upload APK
+      - name: Build organization APK
+        run: flutter build apk --release --flavor organization
+      - name: Build developer APK
+        run: flutter build apk --release --flavor developer --target lib/developer_main.dart
+      - name: Upload organization APK
         uses: actions/upload-artifact@v7
         with:
-          name: naeemsoft-wms-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: naeemsoft-wms-organization-apk
+          path: build/app/outputs/flutter-apk/app-organization-release.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload developer APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: naeemsoft-developer-android-apk
+          path: build/app/outputs/flutter-apk/app-developer-release.apk
           if-no-files-found: error
           retention-days: 14
