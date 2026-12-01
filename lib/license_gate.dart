@@ -654,9 +654,3 @@ class _LicenseCheck {
     );
   }
 }
-
-class _LicenseCheck {
-  const _LicenseCheck(this.valid, this.message);
-  final bool valid;
-  final String message;
-}
