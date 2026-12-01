@@ -25,14 +25,14 @@ dart run bin/license_generator.dart \
   --private-key-file "/secure/path/naeemsoft-ed25519-seed.txt"
 ```
 
-5. On the first device, leave the existing-organization-ID field empty to create the organization ID. Send that ID to the developer with the license request.
+5. On the first device, leave the existing-organization-ID field empty to create the organization ID. Send the ID, organization name, country, and currency to the developer with the license request.
 6. On each additional device, enter the exact same organization ID during setup; do not generate a new one.
 7. Send only the generated license token to the organization. The customer enters the same token on every device.
 
 ## Security notes and limitations
 - The token is signed with Ed25519. Editing the organization, dates, or other payload data invalidates the signature.
 - The private key is not included in the Android app or repository.
-- The app checks the organization ID, signed start/end dates, and local clock rollback against its last recorded UTC time.
+- The app checks the organization ID, organization name, country, currency, signed start/end dates, and local clock rollback against its last recorded UTC time.
 - A fully offline app cannot obtain a trusted current time. Clock rollback checks are a deterrent, not an absolute guarantee: a factory reset/reinstall or a sufficiently altered device can defeat local-only time history. A future online trusted-time check or a hardware-backed secure clock would be needed for stronger enforcement.
 - The same organization token is portable across its devices; device count is intentionally unlimited under the approved policy.
 - Do not commit the private seed, generated customer tokens, or customer organization records.
