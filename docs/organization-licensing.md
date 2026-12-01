@@ -8,6 +8,8 @@
 - Only the system developer issues licenses using the separate owner-side generator.
 - The Android app contains only the Ed25519 public key. The private seed is never included in the app or repository.
 - Each license lasts 12 calendar months from the signed UTC start timestamp.
+- The activation serial is shared across all organizations for each renewal cycle: `NaeemSoft-WMS 000` for first activation, `001` for the first renewal after 12 months, then `002`, continuing through `999`. The serial is included in the signed license payload; each organization's token remains individually bound to its organization ID and details.
+- The owner selects the next serial when issuing each renewal. The generator enforces the `000`–`999` range but does not maintain a central issuance ledger, so the owner must keep a secure issuance register to prevent accidental reuse or skipping.
 
 ## Owner generator
 The independent Dart CLI is in `tools/license_generator`.
@@ -32,7 +34,7 @@ dart run bin/license_generator.dart \
 7. Send only the generated license token to the organization. The customer enters the same token on every device.
 
 ## Security notes and limitations
-- The token is signed with Ed25519. Editing the organization identity, country, currency, or dates invalidates the signature.
+- The token is signed with Ed25519. Editing the organization identity, country, currency, activation serial, or dates invalidates the signature.
 - The private key is not included in the Android app or repository.
 - The app checks the organization ID, organization name, country, currency, signed start/end dates, and local clock rollback against its last recorded UTC time.
 - A fully offline app cannot obtain a trusted current time. Clock rollback checks are a deterrent, not an absolute guarantee: a factory reset/reinstall or a sufficiently altered device can defeat local-only time history. A future online trusted-time check or a hardware-backed secure clock would be needed for stronger enforcement.
