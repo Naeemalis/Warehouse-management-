@@ -25,8 +25,9 @@ dart run bin/license_generator.dart \
   --private-key-file "/secure/path/naeemsoft-ed25519-seed.txt"
 ```
 
-5. Send only the generated license token to the organization.
-6. The customer enters the token on the activation screen on each device.
+5. On the first device, leave the existing-organization-ID field empty to create the organization ID. Send that ID to the developer with the license request.
+6. On each additional device, enter the exact same organization ID during setup; do not generate a new one.
+7. Send only the generated license token to the organization. The customer enters the same token on every device.
 
 ## Security notes and limitations
 - The token is signed with Ed25519. Editing the organization, dates, or other payload data invalidates the signature.
