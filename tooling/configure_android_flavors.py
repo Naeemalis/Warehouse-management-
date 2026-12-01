@@ -109,6 +109,12 @@ if manifest.exists():
     )
     if count != 1:
         raise SystemExit("Could not set Android application label to flavor resource")
+    if 'android:allowBackup=' not in manifest_text:
+        manifest_text = manifest_text.replace(
+            '<application',
+            '<application android:allowBackup="false"',
+            1,
+        )
     manifest.write_text(manifest_text)
 
 print(f"Configured organization/developer flavors in {gradle}")
