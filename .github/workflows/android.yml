@@ -73,8 +73,8 @@ jobs:
                   raise SystemExit(f'file_picker Gradle file not found under {package_root}')
 
               source = gradle.read_text()
-              pattern = r'(?m)^(\\s*compileSdk(?:Version)?\\s*(?:=\\s*)?)(?:flutter\\.compileSdkVersion|\\d+)\\b'
-              updated, count = re.subn(pattern, r'\\g<1>36', source)
+              pattern = r'(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)(?:flutter\.compileSdkVersion|\d+)\b'
+              updated, count = re.subn(pattern, r'\g<1>36', source)
               if count == 0:
                   raise SystemExit(
                       f'Could not find a supported compileSdk declaration in {gradle}. '
