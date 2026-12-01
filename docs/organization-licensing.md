@@ -15,7 +15,7 @@ The independent Dart CLI is in `tools/license_generator`.
 1. Install the Dart SDK on the owner's trusted computer.
 2. Keep the private seed file outside this repository, preferably on encrypted offline storage.
 3. From `tools/license_generator`, run `dart pub get`.
-4. Generate a license:
+4. Generate a license. If `--start-at` is omitted, the generator captures the current UTC date and time automatically; a full ISO-8601 timestamp may be supplied for scheduled starts:
 
 ```bash
 dart run bin/license_generator.dart \
