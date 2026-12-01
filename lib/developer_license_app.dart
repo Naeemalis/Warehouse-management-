@@ -204,13 +204,14 @@ class _DeveloperHomeState extends State<DeveloperHome> {
 
   int _serialHistoryForSelected() {
     final usedSerials = <int>{};
-    // The selected organization's own issued numbers are read from its local history.
-    final item = _organizations.where((org) => org['id'] == _selectedId).firstOrNull;
-    for (final license in (item?['licenses'] as List? ?? [])) {
-      final value = int.tryParse(
-        (license as Map)['activationCode'].toString().split(' ').last,
-      );
-      if (value != null) usedSerials.add(value);
+    // Activation serials are tracked across all organizations, not per organization.
+    for (final organization in _organizations) {
+      for (final license in (organization['licenses'] as List? ?? [])) {
+        final value = int.tryParse(
+          (license as Map)['activationCode'].toString().split(' ').last,
+        );
+        if (value != null) usedSerials.add(value);
+      }
     }
     var candidate = 0;
     while (candidate <= 999 && usedSerials.contains(candidate)) {
@@ -453,7 +454,6 @@ class _DeveloperHomeState extends State<DeveloperHome> {
               setState(() {
               _selectedId = value;
               _token = null;
-              final item = _organizations.firstWhere((org) => org['id'] == value);
               final history = _serialHistoryForSelected();
               _serial.text = history.toString().padLeft(3, '0');
               });
