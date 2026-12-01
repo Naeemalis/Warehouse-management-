@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
+import 'operational_reports_screen.dart';
 import 'auth_gate.dart';
 import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
@@ -241,6 +242,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='approvals') showApprovals();
               else if(v=='admin') showAccessAdmin();
               else if(v=='market') showMarketAnalytics();
+              else if(v=='reports') showOperationalReports();
               else if(v=='company') showCompanyProfile();
               else if(v=='logout') widget.onLogout();
               else if(v=='ar'||v=='en'||v=='fr') widget.onLanguage(v);
@@ -256,6 +258,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'deliveries',child:Text(tr3('التسليمات','Deliveries','Livraisons'))),
               PopupMenuItem(value:'approvals',child:Text(t('approvals'))),
               PopupMenuItem(value:'admin',child:Text(tr3('المستخدمون والأقسام والصلاحيات','Users, Departments & Permissions','Utilisateurs, services et autorisations'))),
+              PopupMenuItem(value:'reports',child:Text(tr3('التقارير التشغيلية','Operational reports','Rapports opérationnels'))),
               PopupMenuItem(value:'market',child:Text(tr3('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
               PopupMenuItem(value:'logout',child:Text(tr3('تسجيل الخروج','Sign out','Déconnexion'))),
@@ -1592,6 +1595,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     for (final controller in fields.values) {
       controller.dispose();
     }
+  }
+
+  Future<void> showOperationalReports() async {
+    final userId = (widget.currentUser['id'] as num).toInt();
+    final allowed = await db.userHasPermission(userId, 'reports.view');
+    if (!mounted) return;
+    if (!allowed) {
+      message(tr3('ليس لديك صلاحية عرض التقارير. اطلب منحك صلاحية التقارير.',
+        'You do not have permission to view reports. Ask an administrator to grant reports access.',
+        'Vous n’avez pas l’autorisation de consulter les rapports. Demandez cet accès à un administrateur.'));
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) =>
+      OperationalReportsScreen(language: lang)));
   }
 
   Future<void> showMarketAnalytics() async {
