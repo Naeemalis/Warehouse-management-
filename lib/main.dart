@@ -444,6 +444,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final productSearch=TextEditingController();
     List<Map<String,Object?>> visibleAvailable=List.of(available);
     String qty='';
+    bool continuousSelection=false;
     Future<void> selectProduct(Map<String,Object?> p,StateSetter setLocal) async {
       final loaded=await db.listUnits(p['id'] as int);
       setLocal(() { productId=p['id'] as int; units=loaded; unit=null; });
@@ -465,7 +466,17 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             items:customers.map((c)=>DropdownMenuItem(value:c['id'] as int,child:Text(c['name'].toString()))).toList(),
             onChanged:(v)=>setLocal(()=>customerId=v)),
           const SizedBox(height:6),
-          Align(alignment:AlignmentDirectional.centerStart,child:Text(tr3('معرض الأصناف المتاحة','Available products','Produits disponibles'))),
+          Row(children:[
+            Expanded(child:Align(alignment:AlignmentDirectional.centerStart,child:Text(tr3('معرض الأصناف المتاحة','Available products','Produits disponibles')))),
+            Text(tr3('اختيار مستمر','Continuous selection','Sélection continue'),style:Theme.of(ctx).textTheme.labelMedium),
+            Switch.adaptive(
+              value:continuousSelection,
+              onChanged:(value)=>setLocal(()=>{
+                continuousSelection=value;
+                if(value){productId=null;units=[];unit=null;qty='';}
+              }),
+            ),
+          ]),
           const SizedBox(height:4),
           TextField(
             controller:productSearch,
@@ -557,7 +568,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               final p=available.firstWhere((p)=>p['id']==productId);final u=unit!;
               basket.add({'product_id':productId,'product_name':p['name'],'unit_name':u['unit_name'],
                 'factor_to_base':u['factor_to_base'],'quantity':n,'unit_price_minor':u['sale_price_minor']??0});
-              qty='';unit=null;setLocal((){});
+              qty='';
+              if(continuousSelection){productId=null;units=[];unit=null;}
+              else{unit=null;}
+              setLocal((){});
             },icon:const Icon(Icons.add_shopping_cart),label:Text(t('addCart')))),
           const Divider(height:10),
           Align(alignment:AlignmentDirectional.centerStart,child:Text(t('cart')+' ('+basket.length.toString()+')')),
