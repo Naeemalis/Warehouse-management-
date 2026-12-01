@@ -246,7 +246,10 @@ class _LicenseGateState extends State<LicenseGate> {
       }
       final activationCode = payload['activationCode'];
       if (activationCode is! String ||
-          !RegExp(r'^NaeemSoft-WMS [0-9]{3}
+          activationCode.length != 17 ||
+          !activationCode.startsWith('NaeemSoft-WMS ') ||
+          int.tryParse(activationCode.substring(14)) == null ||
+          int.parse(activationCode.substring(14)) > 999) {
       final expiresAt = DateTime.parse(payload['expiresAtUtc'] as String).toUtc();
       final now = DateTime.now().toUtc();
       if (lastSeen != null && lastSeen.isNotEmpty) {
