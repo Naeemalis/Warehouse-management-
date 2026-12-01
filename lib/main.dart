@@ -17,21 +17,49 @@ import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
 import 'data/master_data_transfer.dart';
 import 'domain/unit_conversion.dart';
+import 'license_gate.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await WmsDatabase.instance.database;
-  runApp(const NaeemWmsApp());
+  final database = await WmsDatabase.instance.database;
+  final languageRows = await database.query(
+    'app_settings',
+    columns: ['setting_value'],
+    where: 'setting_key=?',
+    whereArgs: ['language'],
+    limit: 1,
+  );
+  final initialLanguage = languageRows.isEmpty
+      ? 'ar'
+      : languageRows.first['setting_value'] as String;
+  runApp(NaeemWmsApp(initialLanguage: initialLanguage));
 }
 
 class NaeemWmsApp extends StatefulWidget {
-  const NaeemWmsApp({super.key});
+  const NaeemWmsApp({super.key, required this.initialLanguage});
+  final String initialLanguage;
   @override
   State<NaeemWmsApp> createState() => _NaeemWmsAppState();
 }
 
 class _NaeemWmsAppState extends State<NaeemWmsApp> {
-  Locale locale = const Locale('ar');
+  late Locale locale;
+
+  @override
+  void initState() {
+    super.initState();
+    locale = Locale(widget.initialLanguage);
+  }
+
+  Future<void> _changeLanguage(String value) async {
+    setState(() => locale = Locale(value));
+    final database = await WmsDatabase.instance.database;
+    await database.insert(
+      'app_settings',
+      {'setting_key': 'language', 'setting_value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -52,14 +80,18 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         isDense: true,
       ),
     ),
-    home: AuthGate(
+    home: LicenseGate(
       language: locale.languageCode,
-      onLanguage: (v) => setState(() => locale = Locale(v)),
-      homeBuilder: (user, onLogout) => WarehouseHome(
+      onLanguage: _changeLanguage,
+      child: AuthGate(
         language: locale.languageCode,
-        onLanguage: (v) => setState(() => locale = Locale(v)),
-        currentUser: user,
-        onLogout: onLogout,
+        onLanguage: _changeLanguage,
+        homeBuilder: (user, onLogout) => WarehouseHome(
+          language: locale.languageCode,
+          onLanguage: _changeLanguage,
+          currentUser: user,
+          onLogout: onLogout,
+        ),
       ),
     ),
   );
