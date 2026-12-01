@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -53,6 +54,7 @@ class _LicenseGateState extends State<LicenseGate> {
     'Turkey': 'TRY',
   };
 
+  Timer? _licenseTimer;
   bool _loading = true;
   bool _busy = false;
   String _mode = 'setup';
@@ -71,6 +73,7 @@ class _LicenseGateState extends State<LicenseGate> {
     super.initState();
     _selectedLanguage = widget.language;
     _load();
+    _licenseTimer = Timer.periodic(const Duration(minutes: 1), (_) => _recheckActiveLicense());
   }
 
   Future<Map<String, String>> _settings() async {
@@ -132,6 +135,29 @@ class _LicenseGateState extends State<LicenseGate> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _recheckActiveLicense() async {
+    if (!mounted || _mode != 'active' || _organizationId == null) return;
+    final settings = await _settings();
+    final token = settings['license_token'];
+    if (token == null || token.isEmpty) {
+      if (mounted) setState(() => _mode = 'activate');
+      return;
+    }
+    final result = await _verifyLicense(
+      token: token,
+      organizationId: _organizationId!,
+      lastSeen: settings['license_last_seen_utc'],
+    );
+    if (!result.valid) {
+      if (mounted) setState(() {
+        _mode = 'activate';
+        _licenseMessage = result.message;
+      });
+      return;
+    }
+    await _saveSetting('license_last_seen_utc', DateTime.now().toUtc().toIso8601String());
   }
 
   String _newOrganizationId() {
@@ -274,6 +300,7 @@ class _LicenseGateState extends State<LicenseGate> {
 
   @override
   void dispose() {
+    _licenseTimer?.cancel();
     _licenseController.dispose();
     _organizationNameController.dispose();
     _organizationIdInputController.dispose();
