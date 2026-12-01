@@ -25,6 +25,7 @@ dart run bin/license_generator.dart \
   --organization-name "Organization name" \
   --country "Djibouti" \
   --currency "DJF" \
+  --activation-number 000 \
   --start-at "2026-12-01T18:00:00Z" \
   --private-key-file "/secure/path/naeemsoft-ed25519-seed.txt"
 ```
