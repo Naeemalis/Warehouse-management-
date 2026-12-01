@@ -232,6 +232,9 @@ class _LicenseGateState extends State<LicenseGate> {
         return _LicenseCheck(false, _tr('رمز التفعيل غير صالح أو تم تعديله.', 'Activation code is invalid or has been modified.', 'Le code d’activation est invalide ou a été modifié.'));
       }
       final payload = jsonDecode(utf8.decode(payloadBytes)) as Map<String, dynamic>;
+      if (payload['version'] != 1) {
+        return _LicenseCheck(false, _tr('إصدار الترخيص غير مدعوم.', 'Unsupported license version.', 'Version de licence non prise en charge.'));
+      }
       if (payload['organizationId'] != organizationId ||
           payload['organizationName'] != organizationName ||
           payload['country'] != country ||
