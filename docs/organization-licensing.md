@@ -39,3 +39,6 @@ dart run bin/license_generator.dart \
 
 ## First-run country currency defaults
 Country selection sets a default currency code. The currency remains an organization setting and can be changed later through organization settings if required.
+
+## Private-key custody
+The matching private seed file is delivered separately to the system owner. Keep at least two encrypted offline backups under the owner's control. Anyone who obtains this seed can issue valid licenses for this app version. If it is lost, this app's embedded public key cannot be changed without publishing a new app build.
