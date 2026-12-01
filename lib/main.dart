@@ -475,14 +475,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         units=scannedUnits;
         unit=selectedUnit;
         qty='';
-        basket.add({
-          'product_id':scannedProduct['id'],
-          'product_name':scannedProduct['name'],
-          'unit_name':selectedUnit['unit_name'],
-          'factor_to_base':selectedUnit['factor_to_base'],
-          'quantity':1.0,
-          'unit_price_minor':selectedUnit['sale_price_minor']??0,
-        });
+        final existingLine=basket.indexWhere((line)=>
+          line['product_id']==scannedProduct['id']&&line['unit_name']==selectedUnit['unit_name']);
+        if(existingLine>=0){
+          basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+1);
+        }else{
+          basket.add({
+            'product_id':scannedProduct['id'],
+            'product_name':scannedProduct['name'],
+            'unit_name':selectedUnit['unit_name'],
+            'factor_to_base':selectedUnit['factor_to_base'],
+            'quantity':1.0,
+            'unit_price_minor':selectedUnit['sale_price_minor']??0,
+          });
+        }
         if(continuousBarcode){productId=null;units=[];unit=null;}
       });
       if(continuousBarcode)barcodeFocus.requestFocus();
