@@ -49,6 +49,7 @@ class DeveloperHome extends StatefulWidget {
 
 class _DeveloperHomeState extends State<DeveloperHome> {
   final _pin = TextEditingController();
+  final _confirmPin = TextEditingController();
   final _name = TextEditingController();
   final _organizationId = TextEditingController();
   final _country = TextEditingController(text: 'Djibouti');
@@ -75,6 +76,7 @@ class _DeveloperHomeState extends State<DeveloperHome> {
   @override
   void dispose() {
     _pin.dispose();
+    _confirmPin.dispose();
     _name.dispose();
     _organizationId.dispose();
     _country.dispose();
@@ -99,6 +101,10 @@ class _DeveloperHomeState extends State<DeveloperHome> {
     final pin = _pin.text.trim();
     if (pin.length < 6) {
       setState(() => _error = 'استخدم رمز دخول من 6 أرقام على الأقل.');
+      return;
+    }
+    if (!_hasPin && pin != _confirmPin.text.trim()) {
+      setState(() => _error = 'رمزا الدخول غير متطابقين.');
       return;
     }
     setState(() {
@@ -141,6 +147,7 @@ class _DeveloperHomeState extends State<DeveloperHome> {
         _unlocked = true;
         _busy = false;
         _pin.clear();
+        _confirmPin.clear();
       });
     } catch (error) {
       if (mounted) {
@@ -366,6 +373,16 @@ class _DeveloperHomeState extends State<DeveloperHome> {
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: const InputDecoration(labelText: 'رمز الدخول (6 أرقام أو أكثر)'),
                   ),
+                  if (!_hasPin) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _confirmPin,
+                      obscureText: true,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(labelText: 'تأكيد رمز الدخول'),
+                    ),
+                  ],
                   if (_error != null) ...[
                     const SizedBox(height: 10),
                     Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -383,7 +400,8 @@ class _DeveloperHomeState extends State<DeveloperHome> {
       );
     }
 
-    final selected = _organizations.where((item) => item['id'] == _selectedId).firstOrNull;
+    final selectedMatches = _organizations.where((item) => item['id'] == _selectedId);
+    final selected = selectedMatches.isEmpty ? null : selectedMatches.first;
     return Scaffold(
       appBar: AppBar(
         title: const Text('NaeemSoft Developer'),
