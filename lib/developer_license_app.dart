@@ -194,7 +194,7 @@ class _DeveloperHomeState extends State<DeveloperHome> {
     final year = date.year + 1;
     final lastDay = DateTime.utc(year, date.month + 1, 0).day;
     return DateTime.utc(
-      year, date.month, min(date.day, lastDay),
+      year, date.month, date.day < lastDay ? date.day : lastDay,
       date.hour, date.minute, date.second, date.millisecond, date.microsecond,
     );
   }
@@ -245,7 +245,7 @@ class _DeveloperHomeState extends State<DeveloperHome> {
         'country': organization['country'] as String,
         'currency': organization['currency'] as String,
         'issuedAtUtc': now.toIso8601String(),
-        'startsAtUtc': now.toIso8601String(),
+        'startsAtUtc': startsAt.toIso8601String(),
         'expiresAtUtc': expiry.toIso8601String(),
         'duration': '12_calendar_months',
       };
@@ -428,8 +428,8 @@ class _DeveloperHomeState extends State<DeveloperHome> {
               final licenses = List<dynamic>.from(item['licenses'] as List? ?? []);
               final numbers = licenses.map((license) =>
                   int.tryParse((license as Map)['activationCode'].toString().split(' ').last) ?? -1);
-              final next = numbers.isEmpty ? 0 : (numbers.reduce(max) + 1) % 1000;
-              _serial.text = next.toString().padLeft(3, '0');
+              final next = numbers.isEmpty ? 0 : numbers.reduce((a, b) => a > b ? a : b) + 1;
+              _serial.text = next > 999 ? '999' : next.toString().padLeft(3, '0');
             }),
           ),
           const SizedBox(height: 8),
