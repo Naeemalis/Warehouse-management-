@@ -12,7 +12,7 @@ String _argument(List<String> args, String name) {
 }
 
 DateTime _nextYear(DateTime start) =>
-    DateTime.utc(start.year + 1, start.month, start.day, start.hour, start.minute, start.second);
+    DateTime.utc(start.year + 1, start.month, start.day, start.hour, start.minute, start.second, start.millisecond, start.microsecond);
 
 String _base64Url(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 
@@ -26,7 +26,7 @@ Required:
   --organization-name "Organization name"
   --country "Country name"
   --currency ISO-4217-CODE
-  --start-date YYYY-MM-DD
+  --start-at ISO-8601 (optional; defaults to current UTC date and time)
   --private-key-file PATH
 
 The private key file must contain the base64-encoded 32-byte Ed25519 seed.
@@ -39,7 +39,10 @@ Keep that file offline and never commit or send it to customers.
   final organizationName = _argument(args, '--organization-name');
   final country = _argument(args, '--country');
   final currency = _argument(args, '--currency');
-  final startDate = DateTime.parse('${_argument(args, '--start-date')}T00:00:00Z').toUtc();
+  final startAtIndex = args.indexOf('--start-at');
+  final startDate = startAtIndex < 0
+      ? DateTime.now().toUtc()
+      : DateTime.parse(_argument(args, '--start-at')).toUtc();
   final privateKeyPath = _argument(args, '--private-key-file');
   final seedText = (await File(privateKeyPath).readAsString()).trim();
   final seed = base64Decode(seedText);
