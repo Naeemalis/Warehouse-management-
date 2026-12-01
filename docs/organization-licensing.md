@@ -7,7 +7,7 @@
 - The first device generates the organization ID. Additional devices enter that same ID during setup.
 - Only the system developer issues licenses using the separate owner-side generator.
 - The Android app contains only the Ed25519 public key. The private seed is never included in the app or repository.
-- Each license lasts 12 calendar months from its signed UTC start timestamp.
+- Each license lasts 12 calendar months from the signed UTC start timestamp.
 
 ## Owner generator
 The independent Dart CLI is in `tools/license_generator`.
@@ -15,7 +15,7 @@ The independent Dart CLI is in `tools/license_generator`.
 1. Install the Dart SDK on the owner's trusted computer.
 2. Keep the private seed file outside this repository, preferably on encrypted offline storage.
 3. From `tools/license_generator`, run `dart pub get`.
-4. Generate a license. If `--start-at` is omitted, the generator captures the current UTC date and time automatically; a full ISO-8601 timestamp may be supplied for scheduled starts:
+4. Generate a license. If `--start-at` is omitted, the generator captures the current UTC date and time automatically. For a scheduled start, supply a full ISO-8601 timestamp:
 
 ```bash
 dart run bin/license_generator.dart \
@@ -23,7 +23,7 @@ dart run bin/license_generator.dart \
   --organization-name "Organization name" \
   --country "Djibouti" \
   --currency "DJF" \
-  --start-date "YYYY-MM-DD" \
+  --start-at "2026-12-01T18:00:00Z" \
   --private-key-file "/secure/path/naeemsoft-ed25519-seed.txt"
 ```
 
