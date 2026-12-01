@@ -57,6 +57,7 @@ class _LicenseGateState extends State<LicenseGate> {
   Timer? _licenseTimer;
   bool _loading = true;
   bool _busy = false;
+  bool _licenseExpired = false;
   String _mode = 'setup';
   String? _error;
   String? _organizationId;
@@ -121,10 +122,14 @@ class _LicenseGateState extends State<LicenseGate> {
           );
           if (result.valid) {
             await _saveSetting('license_last_seen_utc', DateTime.now().toUtc().toIso8601String());
-            if (mounted) setState(() => _mode = 'active');
+            if (mounted) setState(() {
+        _licenseExpired = false;
+        _mode = 'active';
+      });
           } else {
             if (mounted) setState(() {
               _mode = 'activate';
+              _licenseExpired = result.expired;
               _licenseMessage = result.message;
             });
           }
@@ -159,6 +164,7 @@ class _LicenseGateState extends State<LicenseGate> {
     if (!result.valid) {
       if (mounted) setState(() {
         _mode = 'activate';
+        _licenseExpired = result.expired;
         _licenseMessage = result.message;
       });
       return;
@@ -264,7 +270,7 @@ class _LicenseGateState extends State<LicenseGate> {
         return _LicenseCheck(false, _tr('لم يبدأ الترخيص بعد.', 'The license start date has not been reached.', 'La date de début de licence n’est pas encore atteinte.'));
       }
       if (!now.isBefore(expiresAt)) {
-        return _LicenseCheck(false, _tr('انتهت مدة الترخيص. اطلب التجديد من مطوّر النظام.', 'The license has expired. Request renewal from the system developer.', 'La licence a expiré. Demandez son renouvellement au développeur.'));
+        return _LicenseCheck(false, _tr('انتهت مدة الترخيص. اطلب التجديد من مطوّر النظام.', 'The license has expired. Request renewal from the system developer.', 'La licence a expiré. Demandez son renouvellement au développeur.'), expired: true);
       }
       return _LicenseCheck(true, '');
     } catch (_) {
@@ -286,7 +292,10 @@ class _LicenseGateState extends State<LicenseGate> {
         lastSeen: settings['license_last_seen_utc'],
       );
       if (!check.valid) {
-        setState(() => _error = check.message);
+        setState(() {
+          _error = check.message;
+          _licenseExpired = check.expired;
+        });
         return;
       }
       await _saveSetting('license_token', _licenseController.text.trim());
@@ -401,6 +410,23 @@ class _LicenseGateState extends State<LicenseGate> {
                           child: _busy ? const CircularProgressIndicator() : Text(_tr('حفظ ومتابعة','Save and continue','Enregistrer et continuer')),
                         ),
                       ] else ...[
+                        if (_licenseExpired) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.errorContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              children: [
+                                Text('000000000', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 4),
+                                Text(_tr('انتهت صلاحية الترخيص. يلزم تجديده بواسطة المطوّر.','License expired. Renewal by the developer is required.','Licence expirée. Le renouvellement par le développeur est requis.'), textAlign: TextAlign.center),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         Text(_tr('أرسل هذه البيانات إلى مطوّر النظام لإصدار الترخيص.','Send these organization details to the system developer to issue the license.','Envoyez ces informations au développeur pour obtenir la licence.')),
                         const SizedBox(height: 6),
                         Text('${_organizationNameController.text} · ${_selectedCountry ?? ''} · ${_currency ?? ''}', style: Theme.of(context).textTheme.bodySmall),
@@ -450,7 +476,8 @@ class _LicenseGateState extends State<LicenseGate> {
 }
 
 class _LicenseCheck {
-  const _LicenseCheck(this.valid, this.message);
+  const _LicenseCheck(this.valid, this.message, {this.expired = false});
   final bool valid;
   final String message;
+  final bool expired;
 }
