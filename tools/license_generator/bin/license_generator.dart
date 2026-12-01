@@ -26,6 +26,7 @@ Required:
   --organization-name "Organization name"
   --country "Country name"
   --currency ISO-4217-CODE
+  --activation-number 000..999 (000 first activation; increment after each 12-month renewal)
   --start-at ISO-8601 (optional; defaults to current UTC date and time)
   --private-key-file PATH
 
@@ -43,6 +44,11 @@ Keep that file offline and never commit or send it to customers.
   final startDate = startAtIndex < 0
       ? DateTime.now().toUtc()
       : DateTime.parse(_argument(args, '--start-at')).toUtc();
+  final activationNumber = int.parse(_argument(args, '--activation-number'));
+  if (activationNumber < 0 || activationNumber > 999) {
+    throw ArgumentError('--activation-number must be between 000 and 999.');
+  }
+  final activationCode = 'NaeemSoft-WMS ${activationNumber.toString().padLeft(3, '0')}';
   final privateKeyPath = _argument(args, '--private-key-file');
   final seedText = (await File(privateKeyPath).readAsString()).trim();
   final seed = base64Decode(seedText);
@@ -61,6 +67,7 @@ Keep that file offline and never commit or send it to customers.
   final expiresAt = _nextYear(startDate);
   final payload = <String, Object>{
     'version': 1,
+    'activationCode': activationCode,
     'licenseId': DateTime.now().toUtc().microsecondsSinceEpoch.toString(),
     'organizationId': organizationId,
     'organizationName': organizationName,
@@ -82,6 +89,7 @@ Keep that file offline and never commit or send it to customers.
   stdout.writeln('LICENSE TOKEN — send this token to the organization:');
   stdout.writeln(token);
   stdout.writeln('');
+  stdout.writeln('Activation code: $activationCode');
   stdout.writeln('Organization: $organizationName');
   stdout.writeln('Organization ID: $organizationId');
   stdout.writeln('Country / currency: $country / $currency');
