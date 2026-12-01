@@ -29,6 +29,7 @@ class _LicenseGateState extends State<LicenseGate> {
   final _db = WmsDatabase.instance;
   final _licenseController = TextEditingController();
   final _organizationNameController = TextEditingController();
+  final _organizationIdInputController = TextEditingController();
 
   static const Map<String, String> _countries = {
     'Djibouti': 'DJF',
@@ -99,6 +100,7 @@ class _LicenseGateState extends State<LicenseGate> {
       } else {
         _organizationId = organizationId;
         _organizationNameController.text = settings['company_name'] ?? '';
+        _organizationIdInputController.text = organizationId;
         _selectedCountry = settings['country'];
         _currency = settings['currency'];
         _selectedLanguage = settings['language'] ?? widget.language;
@@ -152,7 +154,11 @@ class _LicenseGateState extends State<LicenseGate> {
     }
     setState(() { _busy = true; _error = null; });
     try {
-      final id = _newOrganizationId();
+      final enteredId = _organizationIdInputController.text.trim();
+      final id = enteredId.isEmpty ? _newOrganizationId() : enteredId;
+      if (id.length < 8 || id.length > 80) {
+        throw ArgumentError('Organization ID must contain between 8 and 80 characters.');
+      }
       final currency = _countries[_selectedCountry]!;
       await _saveSetting('organization_id', id);
       await _saveSetting('company_name', _organizationNameController.text.trim());
@@ -270,6 +276,7 @@ class _LicenseGateState extends State<LicenseGate> {
   void dispose() {
     _licenseController.dispose();
     _organizationNameController.dispose();
+    _organizationIdInputController.dispose();
     super.dispose();
   }
 
@@ -305,11 +312,6 @@ class _LicenseGateState extends State<LicenseGate> {
                       if (isSetup) ...[
                         _languagePicker(),
                         const SizedBox(height: 12),
-                        TextField(
-                          controller: _organizationNameController,
-                          decoration: InputDecoration(labelText: _tr('اسم المؤسسة','Organization name','Nom de l’organisation')),
-                        ),
-                        const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
                           value: _selectedCountry,
                           isExpanded: true,
@@ -327,6 +329,19 @@ class _LicenseGateState extends State<LicenseGate> {
                         InputDecorator(
                           decoration: InputDecoration(labelText: _tr('عملة المؤسسة','Organization currency','Devise de l’organisation')),
                           child: Text(_currency ?? _tr('اختر الدولة أولاً','Select a country first','Choisissez d’abord un pays')),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _organizationNameController,
+                          decoration: InputDecoration(labelText: _tr('اسم المؤسسة','Organization name','Nom de l’organisation')),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _organizationIdInputController,
+                          decoration: InputDecoration(
+                            labelText: _tr('معرّف مؤسسة موجود (اختياري)','Existing organization ID (optional)','Identifiant d’organisation existant (facultatif)'),
+                            helperText: _tr('اتركه فارغاً لإنشاء مؤسسة جديدة. أدخل معرّف المؤسسة على الأجهزة الإضافية.','Leave blank to create a new organization. Enter the existing ID on additional devices.','Laissez vide pour créer une organisation. Saisissez l’identifiant existant sur les autres appareils.'),
+                          ),
                         ),
                         const SizedBox(height: 18),
                         FilledButton(
