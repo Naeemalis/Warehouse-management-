@@ -195,6 +195,12 @@ class _DeveloperStartupGateState extends State<DeveloperStartupGate> {
             const SizedBox(height: 5),
             const Text('Naeem Ali Saleh',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 7),
+            const Text('+25377250484',
+              style: TextStyle(fontSize: 13, color: Colors.black87)),
+            const SizedBox(height: 3),
+            const Text('engnaeemsaleh@gmail.com',
+              style: TextStyle(fontSize: 13, color: Colors.black87)),
           ],
         ),
       ),
@@ -1595,9 +1601,18 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       ),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: pw.CrossAxisAlignment.end,
         children: [
-          pw.Text('$developerLabel: Naeem Ali Saleh',
-            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            mainAxisSize: pw.MainAxisSize.min,
+            children: [
+              pw.Text('$developerLabel: Naeem Ali Saleh',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+              pw.Text('+25377250484  |  engnaeemsaleh@gmail.com',
+                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+            ],
+          ),
           pw.Text('$pageLabel ${context.pageNumber} / ${context.pagesCount}',
             style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
         ],
