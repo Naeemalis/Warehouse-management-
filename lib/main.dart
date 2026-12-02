@@ -145,6 +145,63 @@ void main() async {
   runApp(NaeemWmsApp(initialLanguage: initialLanguage));
 }
 
+class DeveloperStartupGate extends StatefulWidget {
+  const DeveloperStartupGate({super.key, required this.child, required this.language});
+  final Widget child;
+  final String language;
+
+  @override
+  State<DeveloperStartupGate> createState() => _DeveloperStartupGateState();
+}
+
+class _DeveloperStartupGateState extends State<DeveloperStartupGate> {
+  bool _showDeveloper = true;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _showDeveloper = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_showDeveloper) return widget.child;
+    final language = widget.language;
+    final developerLabel = language == 'fr' ? 'Développeur'
+        : language == 'en' ? 'Developer' : 'المطوّر';
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7F6),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                color: const Color(0xFF176B57),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.warehouse_rounded, color: Colors.white, size: 48),
+            ),
+            const SizedBox(height: 18),
+            const Text('NaeemSoft WMS',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 22),
+            Text(developerLabel, style: const TextStyle(color: Colors.black54, fontSize: 13)),
+            const SizedBox(height: 5),
+            const Text('Naeem Ali Saleh',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class NaeemWmsApp extends StatefulWidget {
   const NaeemWmsApp({super.key, required this.initialLanguage});
   final String initialLanguage;
@@ -190,14 +247,17 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         isDense: true,
       ),
     ),
-    home: AuthGate(
+    home: DeveloperStartupGate(
       language: locale.languageCode,
-      onLanguage: _changeLanguage,
-      homeBuilder: (user, onLogout) => WarehouseHome(
+      child: AuthGate(
         language: locale.languageCode,
         onLanguage: _changeLanguage,
-        currentUser: user,
-        onLogout: onLogout,
+        homeBuilder: (user, onLogout) => WarehouseHome(
+          language: locale.languageCode,
+          onLanguage: _changeLanguage,
+          currentUser: user,
+          onLogout: onLogout,
+        ),
       ),
     ),
   );
@@ -1523,6 +1583,28 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     );
   }
 
+  pw.Widget developerPdfFooter(pw.Context context) {
+    final developerLabel = lang == 'fr' ? 'Développeur'
+        : lang == 'en' ? 'Developer' : 'المطوّر';
+    final pageLabel = lang == 'fr' ? 'Page' : lang == 'en' ? 'Page' : 'صفحة';
+    return pw.Container(
+      margin: const pw.EdgeInsets.only(top: 8),
+      padding: const pw.EdgeInsets.only(top: 5),
+      decoration: const pw.BoxDecoration(
+        border: pw.Border(top: pw.BorderSide(color: PdfColors.grey500, width: 0.5)),
+      ),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text('$developerLabel: Naeem Ali Saleh',
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+          pw.Text('$pageLabel ${context.pageNumber} / ${context.pagesCount}',
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+        ],
+      ),
+    );
+  }
+
   Future<Uint8List> buildPeriodReportPdf({
     required List<Map<String,Object?>> rows,
     required List<Map<String,Object?>> detailRows,
@@ -1544,6 +1626,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final pdf=pw.Document(theme:pw.ThemeData.withFont(base:SragFonts.regular!,bold:SragFonts.bold!));
     pdf.addPage(pw.MultiPage(
       pageFormat:PdfPageFormat.a4,
+      footer: developerPdfFooter,
       build:(context)=>[
         pw.Directionality(
           textDirection:pdfTextDirection,
@@ -1643,6 +1726,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final isSupplierDocument = documentKind == 'receipt' || documentKind == 'return_out';
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
+      footer: developerPdfFooter,
       build: (context) => [
         pw.Directionality(
           textDirection: pdfTextDirection,
@@ -1721,6 +1805,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     );
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
+      footer: developerPdfFooter,
       build: (context) => [
         pw.Directionality(
           textDirection: pdfTextDirection,
