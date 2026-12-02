@@ -1245,7 +1245,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         await db.updateProduct(productId:product['id'] as int,name:name.text,
           purchasePriceMinor:((double.tryParse(purchase.text)??0)*100).round(),
           issuePriceMinor:((double.tryParse(issue.text)??0)*100).round(),
-          aliases:aliases.text.split(RegExp(r'[,،;\\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
+          aliases:aliases.text.split(RegExp(r'[,،;\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
         await refresh();
       }catch(e){message(e.toString());}
     }
