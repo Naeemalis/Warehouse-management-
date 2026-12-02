@@ -689,7 +689,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     final values = <String,String>{for (final row in rows) row['setting_key'] as String: row['setting_value'] as String};
     if (mounted) setState(() {
       currencyCode = values['currency'] ?? '';
-      minorDigits = (int.tryParse(values['currency_minor_digits'] ?? '2') ?? 2).clamp(0,3);
+      minorDigits = (int.tryParse(values['currency_minor_digits'] ?? '2') ?? 2).clamp(0,3).toInt();
     });
   }
 
