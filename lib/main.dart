@@ -528,6 +528,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> addProduct() async {
     final name = TextEditingController();
+    final aliases = TextEditingController();
     final base = TextEditingController(text: lang == 'ar' ? 'حبة' : 'piece');
     final units = TextEditingController();
     final baseSalePrice = TextEditingController();
@@ -538,6 +539,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         title:Text(t('add')),
         content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min, children:[
           TextField(controller:name, decoration:InputDecoration(labelText:t('name'))),
+          const SizedBox(height:8),
+          TextField(controller:aliases, maxLines:2, decoration:InputDecoration(
+            labelText:tr3('أسماء بديلة للصنف (اختياري)','Alternative product names (optional)','Noms alternatifs du produit (facultatif)'),
+            hintText:tr3('افصل بين الأسماء بفاصلة أو سطر جديد','Separate names with commas or new lines','Séparez les noms par des virgules ou des retours à la ligne'),
+          )),
           const SizedBox(height:10),
           TextField(controller:base, decoration:InputDecoration(labelText:t('base'))),
           const SizedBox(height:10),
@@ -573,7 +579,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       final unitRows=buildHierarchicalUnitDefinitions(
         baseUnitName:base.text.trim(), baseSalePrice:parsedBasePrice,
         supplySalePrice:parsedSupplyPrice, definitions:units.text);
-      await db.saveProduct(name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows);
+      final alternativeNames = aliases.text.split(RegExp(r'[,،;\\n]+'))
+          .map((value) => value.trim()).where((value) => value.isNotEmpty).toSet().toList();
+      await db.saveProduct(name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows,aliases:alternativeNames);
       await refresh(); message(t('created'));
     } catch (_) { message(t('badUnits')); }
   }
@@ -750,7 +758,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 visibleAvailable=query.isEmpty?List.of(available):available.where((p){
                   final name=(p['name']??'').toString().toLowerCase();
                   final code=(p['code']??'').toString().toLowerCase();
-                  return name.contains(query)||code.contains(query);
+                  final aliases=(p['search_aliases']??'').toString().toLowerCase();
+                  return name.contains(query)||code.contains(query)||aliases.contains(query);
                 }).toList();
               });
             },
