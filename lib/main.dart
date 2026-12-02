@@ -1977,73 +1977,170 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> showDailyReports() async {
     DateTime selectedDay=DateTime.now();
+    DateTimeRange? customRange;
     String selectedType='issue';
-    List<Map<String,Object?>> rows=await db.dailyDocumentReport(day:selectedDay,reportType:selectedType);
+    String selectedPeriod='day';
+    String? selectedPartyName;
+    bool reportLoading=false;
+    List<Map<String,Object?>> parties=await db.reportPartyOptions(selectedType);
+    DateTimeRange getRange(){
+      if(selectedPeriod=='custom' && customRange!=null) {
+        return DateTimeRange(start:DateTime(customRange!.start.year,customRange!.start.month,customRange!.start.day),
+          end:DateTime(customRange!.end.year,customRange!.end.month,customRange!.end.day));
+      }
+      final day=DateTime(selectedDay.year,selectedDay.month,selectedDay.day);
+      if(selectedPeriod=='week'){
+        final start=day.subtract(Duration(days:day.weekday-1));
+        return DateTimeRange(start:start,end:start.add(const Duration(days:6)));
+      }
+      if(selectedPeriod=='month') return DateTimeRange(start:DateTime(day.year,day.month,1),end:DateTime(day.year,day.month+1,0));
+      if(selectedPeriod=='year') return DateTimeRange(start:DateTime(day.year,1,1),end:DateTime(day.year,12,31));
+      return DateTimeRange(start:day,end:day);
+    }
+    Future<List<Map<String,Object?>>> loadRows() async {
+      final range=getRange();
+      return db.periodDocumentReport(from:range.start,
+        untilExclusive:DateTime(range.end.year,range.end.month,range.end.day+1),
+        reportType:selectedType,partyName:selectedPartyName);
+    }
+    List<Map<String,Object?>> rows=await loadRows();
     if(!mounted)return;
     await showModalBottomSheet<void>(
       context:context,isScrollControlled:true,
       builder:(sheetContext)=>StatefulBuilder(builder:(sheetContext,setSheet)=>Directionality(
         textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
         child:SafeArea(child:Padding(padding:const EdgeInsets.all(14),child:SizedBox(
-          height:MediaQuery.of(sheetContext).size.height*.82,
+          height:MediaQuery.of(sheetContext).size.height*.88,
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            Text(tr3('التقارير اليومية','Daily reports','Rapports quotidiens'),
+            Text(tr3('تقارير التوريد والمبيعات والمنصرف','Receiving, sales and issue reports','Rapports des réceptions, ventes et sorties'),
               style:Theme.of(sheetContext).textTheme.titleLarge,textAlign:TextAlign.center),
-            const SizedBox(height:12),
+            const SizedBox(height:10),
             DropdownButtonFormField<String>(
               value:selectedType,
               decoration:InputDecoration(labelText:tr3('نوع التقرير','Report type','Type de rapport')),
               items:[
-                DropdownMenuItem(value:'issue',child:Text(tr3('المنصرف اليومي','Daily issues','Sorties quotidiennes'))),
-                DropdownMenuItem(value:'sale',child:Text(tr3('المبيعات اليومية','Daily sales','Ventes quotidiennes'))),
-                DropdownMenuItem(value:'receipt',child:Text(tr3('المشتريات / التوريد اليومي','Daily purchases / receipts','Achats / réceptions du jour'))),
+                DropdownMenuItem(value:'receipt',child:Text(tr3('التوريد والمشتريات','Receiving / purchases','Réceptions / achats'))),
+                DropdownMenuItem(value:'sale',child:Text(tr3('المبيعات','Sales','Ventes'))),
+                DropdownMenuItem(value:'issue',child:Text(tr3('المنصرف','Goods issued','Sorties de stock'))),
               ],
               onChanged:(value) async {
                 if(value==null)return;
-                final result=await db.dailyDocumentReport(day:selectedDay,reportType:value);
-                setSheet((){selectedType=value;rows=result;});
+                setSheet(()=>reportLoading=true);
+                selectedType=value;selectedPartyName=null;
+                parties=await db.reportPartyOptions(value);
+                rows=await loadRows();
+                if(sheetContext.mounted)setSheet(()=>reportLoading=false);
               },
             ),
             const SizedBox(height:8),
-            OutlinedButton.icon(
-              onPressed:() async {
-                final picked=await showDatePicker(
-                  context:sheetContext,initialDate:selectedDay,
-                  firstDate:DateTime(2000),lastDate:DateTime(2100),
-                  locale:Locale(lang),
-                );
-                if(picked==null)return;
-                final result=await db.dailyDocumentReport(day:picked,reportType:selectedType);
-                setSheet((){selectedDay=picked;rows=result;});
+            DropdownButtonFormField<String>(
+              value:selectedPeriod,
+              decoration:InputDecoration(labelText:tr3('الفترة الزمنية','Period','Période')),
+              items:[
+                DropdownMenuItem(value:'day',child:Text(tr3('يومي','Daily','Quotidien'))),
+                DropdownMenuItem(value:'week',child:Text(tr3('أسبوعي','Weekly','Hebdomadaire'))),
+                DropdownMenuItem(value:'month',child:Text(tr3('شهري','Monthly','Mensuel'))),
+                DropdownMenuItem(value:'year',child:Text(tr3('سنوي','Yearly','Annuel'))),
+                DropdownMenuItem(value:'custom',child:Text(tr3('فترة مخصصة','Custom range','Période personnalisée'))),
+              ],
+              onChanged:(value) async {
+                if(value==null)return;
+                selectedPeriod=value;
+                if(value=='custom'){
+                  final picked=await showDateRangePicker(context:sheetContext,
+                    firstDate:DateTime(2000),lastDate:DateTime(2100),
+                    initialDateRange:customRange??DateTimeRange(start:selectedDay,end:selectedDay),
+                    locale:Locale(lang));
+                  if(picked!=null)customRange=picked;
+                  else {selectedPeriod='day';}
+                }
+                setSheet(()=>reportLoading=true);
+                rows=await loadRows();
+                if(sheetContext.mounted)setSheet(()=>reportLoading=false);
               },
-              icon:const Icon(Icons.calendar_today),
-              label:Text('${selectedDay.year.toString().padLeft(4,'0')}-${selectedDay.month.toString().padLeft(2,'0')}-${selectedDay.day.toString().padLeft(2,'0')}'),
             ),
             const SizedBox(height:8),
+            DropdownButtonFormField<String?>(
+              value:selectedPartyName,
+              decoration:InputDecoration(labelText:selectedType=='receipt'
+                ?tr3('المورد','Supplier','Fournisseur')
+                :selectedType=='sale'?tr3('العميل','Customer','Client')
+                :tr3('جهة الصرف','Issue recipient','Destinataire')),
+              items:[
+                DropdownMenuItem<String?>(value:null,child:Text(tr3('الكل','All','Tous'))),
+                ...parties.map((p)=>DropdownMenuItem<String?>(
+                  value:p['name']?.toString(),child:Text(p['name']?.toString()??''))),
+              ],
+              onChanged:(value) async {
+                selectedPartyName=value;
+                setSheet(()=>reportLoading=true);
+                rows=await loadRows();
+                if(sheetContext.mounted)setSheet(()=>reportLoading=false);
+              },
+            ),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:OutlinedButton.icon(
+                onPressed:() async {
+                  final picked=await showDatePicker(context:sheetContext,
+                    initialDate:selectedDay,firstDate:DateTime(2000),lastDate:DateTime(2100),locale:Locale(lang));
+                  if(picked==null)return;
+                  selectedDay=picked;
+                  if(selectedPeriod=='custom')customRange=null;
+                  setSheet(()=>reportLoading=true);
+                  rows=await loadRows();
+                  if(sheetContext.mounted)setSheet(()=>reportLoading=false);
+                },
+                icon:const Icon(Icons.calendar_month),
+                label:Text(DateFormat('yyyy-MM-dd').format(selectedDay)))),
+              const SizedBox(width:8),
+              Expanded(child:FilledButton.icon(
+                onPressed:reportLoading?null:() async {
+                  final range=getRange();
+                  await printPeriodReportPdf(rows:rows,reportType:selectedType,
+                    from:range.start,until:range.end,partyName:selectedPartyName);
+                },
+                icon:const Icon(Icons.print),
+                label:Text(tr3('طباعة التقرير','Print report','Imprimer le rapport')))),
+            ]),
+            const SizedBox(height:6),
+            Builder(builder:(ctx){
+              final range=getRange();
+              return Text('${DateFormat('yyyy-MM-dd').format(range.start)} — ${DateFormat('yyyy-MM-dd').format(range.end)}',
+                textAlign:TextAlign.center,style:Theme.of(ctx).textTheme.labelMedium);
+            }),
             Card(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(tr3('عدد الفواتير','Invoices','Factures')),
                 Text('${rows.length}',style:Theme.of(sheetContext).textTheme.titleLarge),
               ])),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(tr3('إجمالي القيمة','Total value','Valeur totale')),
-                Text(money(rows.fold<num>(0,(sum,row)=>sum+(row['total_minor'] as num)),),
+                Text(tr3('الإجمالي','Gross total','Total brut')),
+                Text(money(rows.fold<num>(0,(sum,row)=>sum+(row['total_minor'] as num? ?? 0))),
+                  style:Theme.of(sheetContext).textTheme.titleLarge),
+              ])),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(tr3('المرتجعات','Returns','Retours')),
+                Text(money(rows.fold<num>(0,(sum,row)=>sum+(row['returned_minor'] as num? ?? 0))),
                   style:Theme.of(sheetContext).textTheme.titleLarge),
               ])),
             ]))),
-            const SizedBox(height:8),
-            Expanded(child:rows.isEmpty
-              ?Center(child:Text(tr3('لا توجد فواتير معتمدة في هذا اليوم','No approved invoices for this day','Aucune facture approuvée ce jour')))
+            Expanded(child:reportLoading?const Center(child:CircularProgressIndicator())
+              :rows.isEmpty?Center(child:Text(tr3('لا توجد فواتير معتمدة في الفترة المحددة','No approved invoices in this period','Aucune facture approuvée pour cette période')))
               :ListView.separated(
-                itemCount:rows.length,
-                separatorBuilder:(_,__)=>const Divider(height:1),
+                itemCount:rows.length,separatorBuilder:(_,__)=>const Divider(height:1),
                 itemBuilder:(ctx,index){
                   final row=rows[index];
+                  final gross=(row['total_minor'] as num? ?? 0);
+                  final returned=(row['returned_minor'] as num? ?? 0);
                   return ListTile(
                     leading:Icon(selectedType=='sale'?Icons.point_of_sale:selectedType=='receipt'?Icons.move_to_inbox:Icons.outbox),
                     title:Text('${row['document_no']} · ${row['party_name_snapshot']??''}'),
-                    subtitle:Text('${row['line_count']} ${tr3('بنود','lines','lignes')} · ${row['total_base']} ${tr3('وحدة أساس','base units','unités de base')}'),
-                    trailing:Text(money(row['total_minor'])),
+                    subtitle:Text('${pdfDate(row['approved_at'])} · ${row['line_count']} ${tr3('بنود','lines','lignes')} · ${row['total_base']}'),
+                    trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[
+                      Text(money(gross-returned)),
+                      if(returned>0)Text(tr3('مرتجع: ','Returned: ','Retourné : ')+money(returned),style:Theme.of(ctx).textTheme.labelSmall),
+                    ]),
                     onTap:()=>showDocumentDetails(row['id'] as int),
                   );
                 },
