@@ -13,7 +13,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 13,
+      version: 14,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -108,6 +108,16 @@ class WmsDatabase {
         }
         if (oldVersion < 13) {
           await createLandedCostSchema(db);
+        }
+        if (oldVersion < 14) {
+          await db.execute('''CREATE TABLE IF NOT EXISTS product_aliases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            alias TEXT NOT NULL COLLATE NOCASE,
+            created_at TEXT NOT NULL,
+            UNIQUE(product_id, alias)
+          )''');
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_product_aliases_alias ON product_aliases(alias COLLATE NOCASE)');
         }
         if (oldVersion == 8) {
           await db.execute("ALTER TABLE users ADD COLUMN password_salt TEXT NOT NULL DEFAULT ''");
@@ -252,6 +262,14 @@ class WmsDatabase {
     await db.execute('CREATE INDEX idx_supplier_payments_supplier_date ON supplier_payments(supplier_id, payment_date)');
     await db.execute('CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
     await _createAccessControlSchema(db);
+    await db.execute('''CREATE TABLE IF NOT EXISTS product_aliases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      alias TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      UNIQUE(product_id, alias)
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_product_aliases_alias ON product_aliases(alias COLLATE NOCASE)');
     await db.execute('CREATE INDEX idx_product_units_product ON product_units(product_id)');
     await db.execute('CREATE UNIQUE INDEX idx_product_single_purchase_unit ON product_units(product_id) WHERE is_purchase_unit=1');
     await db.execute('CREATE INDEX idx_documents_status ON documents(status, kind)');
@@ -735,6 +753,7 @@ extension WmsCatalogOperations on WmsDatabase {
     final db = await database;
     return db.rawQuery('''
       SELECT p.*,
+        COALESCE((SELECT GROUP_CONCAT(pa.alias, ' | ') FROM product_aliases pa WHERE pa.product_id=p.id), '') AS search_aliases,
         COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity_base ELSE -m.quantity_base END)
           FROM stock_movements m WHERE m.product_id=p.id),0) AS stock_base,
         (SELECT MIN(b.expiry_date) FROM stock_batches b
@@ -773,6 +792,7 @@ extension WmsCatalogOperations on WmsDatabase {
     required List<Map<String, Object?>> units,
     String? code,
     String? category,
+    List<String> aliases = const [],
   }) async {
     if (name.trim().isEmpty || baseUnit.trim().isEmpty) {
       throw ArgumentError('Product name and base unit are required');
@@ -801,6 +821,14 @@ extension WmsCatalogOperations on WmsDatabase {
           'is_purchase_unit': (u['is_purchase_unit'] as bool? ?? false) ? 1 : 0,
           'created_at': now,
         });
+      }
+      final seenAliases = <String>{name.trim().toLowerCase()};
+      for (final rawAlias in aliases) {
+        final alias = rawAlias.trim();
+        if (alias.isEmpty || !seenAliases.add(alias.toLowerCase())) continue;
+        await txn.insert('product_aliases', {
+          'product_id': id, 'alias': alias, 'created_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
       return id;
     });
