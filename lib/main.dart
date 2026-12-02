@@ -1523,6 +1523,88 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     );
   }
 
+  Future<Uint8List> buildPeriodReportPdf({
+    required List<Map<String,Object?>> rows,
+    required String reportType,
+    required DateTime from,
+    required DateTime until,
+    String? partyName,
+  }) async {
+    await SragFonts.load();
+    final companyProfile=await db.companyProfile();
+    final title=reportType=='receipt'
+      ?tr3('تقرير التوريد حسب المورد','Receiving report by supplier','Rapport des réceptions par fournisseur')
+      :reportType=='sale'
+        ?tr3('تقرير المبيعات حسب العميل','Sales report by customer','Rapport des ventes par client')
+        :tr3('تقرير المنصرف حسب جهة الصرف','Issue report by recipient','Rapport des sorties par destinataire');
+    final gross=rows.fold<num>(0,(sum,row)=>sum+(row['total_minor'] as num? ?? 0));
+    final returned=rows.fold<num>(0,(sum,row)=>sum+(row['returned_minor'] as num? ?? 0));
+    final net=gross-returned;
+    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:SragFonts.regular!,bold:SragFonts.bold!));
+    pdf.addPage(pw.MultiPage(
+      pageFormat:PdfPageFormat.a4,
+      build:(context)=>[
+        pw.Directionality(
+          textDirection:pdfTextDirection,
+          child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
+            companyPdfHeader(companyProfile),
+            pw.Center(child:pw.Text(title,style:pw.TextStyle(font:SragFonts.bold!,fontSize:16))),
+            pw.SizedBox(height:6),
+            pw.Text('${tr3('الفترة','Period','Période')}: ${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
+            if(partyName!=null)pw.Text('${tr3('الطرف','Party','Tiers')}: $partyName'),
+            pw.Text('${tr3('تاريخ الطباعة','Print date','Date d’impression')}: ${pdfDate(DateTime.now().toIso8601String())}'),
+            pw.SizedBox(height:10),
+            pw.Table(
+              border:pw.TableBorder.all(),
+              columnWidths:{0:const pw.FlexColumnWidth(1.1),1:const pw.FlexColumnWidth(1.2),2:const pw.FlexColumnWidth(2),3:const pw.FlexColumnWidth(1),4:const pw.FlexColumnWidth(1.2),5:const pw.FlexColumnWidth(1.2)},
+              children:[
+                pw.TableRow(children:[
+                  tr3('رقم الفاتورة','Invoice','Facture'),
+                  tr3('التاريخ','Date','Date'),
+                  tr3('المورد / العميل / الجهة','Supplier / Customer / Recipient','Fournisseur / Client / Destinataire'),
+                  tr3('البنود','Lines','Lignes'),
+                  tr3('الإجمالي','Gross','Brut'),
+                  tr3('الصافي','Net','Net'),
+                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:pw.TextStyle(font:SragFonts.bold!,fontSize:7)))).toList()),
+                ...rows.map((row){
+                  final amount=(row['total_minor'] as num? ?? 0);
+                  final returns=(row['returned_minor'] as num? ?? 0);
+                  return pw.TableRow(children:[
+                    '${row['document_no']}',
+                    pdfDate(row['approved_at']),
+                    '${row['party_name_snapshot']??''}',
+                    '${row['line_count']??0}',
+                    pdfMoney(amount),
+                    pdfMoney(amount-returns),
+                  ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:const pw.TextStyle(fontSize:7)))).toList());
+                }),
+              ],
+            ),
+            pw.SizedBox(height:12),
+            pw.Text('${tr3('عدد الفواتير','Invoice count','Nombre de factures')}: ${rows.length}'),
+            pw.Text('${tr3('إجمالي الفواتير','Gross invoices','Total brut')}: ${pdfMoney(gross)}'),
+            pw.Text('${tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés')}: ${pdfMoney(returned)}'),
+            pw.Text('${tr3('الصافي بعد المرتجعات','Net after returns','Net après retours')}: ${pdfMoney(net)}',
+              style:pw.TextStyle(font:SragFonts.bold!,fontSize:13)),
+          ]),
+        ),
+      ],
+    ));
+    return pdf.save();
+  }
+
+  Future<void> printPeriodReportPdf({
+    required List<Map<String,Object?>> rows,
+    required String reportType,
+    required DateTime from,
+    required DateTime until,
+    String? partyName,
+  }) async {
+    final bytes=await buildPeriodReportPdf(rows:rows,reportType:reportType,
+      from:from,until:until,partyName:partyName);
+    await Printing.layoutPdf(name:'naeemsoft-$reportType-report.pdf',onLayout:(_)=>bytes);
+  }
+
   Future<Uint8List> buildDocumentPdf(int documentId) async {
     await SragFonts.load();
     final companyProfile=await db.companyProfile();
