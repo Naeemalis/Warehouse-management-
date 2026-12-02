@@ -60,7 +60,7 @@ class WmsDatabase {
             var remaining=(m['quantity_base'] as num).toDouble();
             final batches=await db.rawQuery("""
               SELECT b.*,b.received_quantity_base-COALESCE((
-                SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base WHEN sm.direction='IN' AND sd.kind='return_in' THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
+                SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
                 JOIN stock_movements sm ON sm.id=a.stock_movement_id
                 JOIN documents sd ON sd.id=sm.document_id
                 WHERE a.batch_id=b.id
@@ -397,7 +397,7 @@ class WmsDatabase {
   Future<double> _batchAvailableBase(DatabaseExecutor txn, int batchId) async {
     final rows = await txn.rawQuery("""
       SELECT b.received_quantity_base-COALESCE((
-        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind='return_in' THEN -a.quantity_base ELSE 0 END)
+        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind IN ('return_in','adjustment') THEN -a.quantity_base ELSE 0 END)
         FROM stock_movement_allocations a
         JOIN stock_movements m ON m.id=a.stock_movement_id
         JOIN documents d ON d.id=m.document_id
@@ -1095,7 +1095,7 @@ extension WmsStockTraceability on WmsDatabase {
     final db=await database;
     return db.rawQuery("""
       SELECT b.*,b.received_quantity_base-COALESCE((
-        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind='return_in' THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
+        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind IN ('return_in','adjustment') THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
         JOIN stock_movements m ON m.id=a.stock_movement_id
         JOIN documents d ON d.id=m.document_id
         WHERE a.batch_id=b.id
