@@ -231,6 +231,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='supplierStatement') showSupplierAccounts();
               else if(v=='issues') showDocuments(kind:'issue',documentType:'standard');
               else if(v=='sales') showDocuments(kind:'issue',documentType:'sale');
+              else if(v=='reports') showDailyReports();
               else if(v=='parties') manageParties();
               else if(v=='deliveries') showDeliveries();
               else if(v=='approvals') showApprovals();
@@ -247,6 +248,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'supplierStatement',child:Text(tr3('كشف حساب المورد والدفعات','Supplier statement & payments','Relevé fournisseur et paiements'))),
               PopupMenuItem(value:'issues',child:Text(tr3('سجل الصرف','Issue register','Registre des sorties'))),
               PopupMenuItem(value:'sales',child:Text(tr3('سجل المبيعات','Sales register','Registre des ventes'))),
+              PopupMenuItem(value:'reports',child:Text(tr3('التقارير اليومية','Daily reports','Rapports quotidiens'))),
               PopupMenuItem(value:'parties',child:Text(tr3('الموردون والعملاء','Suppliers and customers','Fournisseurs et clients'))),
               PopupMenuItem(value:'deliveries',child:Text(tr3('التسليمات','Deliveries','Livraisons'))),
               PopupMenuItem(value:'approvals',child:Text(t('approvals'))),
@@ -1809,6 +1811,86 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     for(final c in quantities.values){c.dispose();}
   }
 
+
+  Future<void> showDailyReports() async {
+    DateTime selectedDay=DateTime.now();
+    String selectedType='issue';
+    List<Map<String,Object?>> rows=await db.dailyDocumentReport(day:selectedDay,reportType:selectedType);
+    if(!mounted)return;
+    await showModalBottomSheet<void>(
+      context:context,isScrollControlled:true,
+      builder:(sheetContext)=>StatefulBuilder(builder:(sheetContext,setSheet)=>Directionality(
+        textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
+        child:SafeArea(child:Padding(padding:const EdgeInsets.all(14),child:SizedBox(
+          height:MediaQuery.of(sheetContext).size.height*.82,
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text(tr3('التقارير اليومية','Daily reports','Rapports quotidiens'),
+              style:Theme.of(sheetContext).textTheme.titleLarge,textAlign:TextAlign.center),
+            const SizedBox(height:12),
+            DropdownButtonFormField<String>(
+              value:selectedType,
+              decoration:InputDecoration(labelText:tr3('نوع التقرير','Report type','Type de rapport')),
+              items:[
+                DropdownMenuItem(value:'issue',child:Text(tr3('المنصرف اليومي','Daily issues','Sorties quotidiennes'))),
+                DropdownMenuItem(value:'sale',child:Text(tr3('المبيعات اليومية','Daily sales','Ventes quotidiennes'))),
+                DropdownMenuItem(value:'receipt',child:Text(tr3('المشتريات / التوريد اليومي','Daily purchases / receipts','Achats / réceptions du jour'))),
+              ],
+              onChanged:(value) async {
+                if(value==null)return;
+                final result=await db.dailyDocumentReport(day:selectedDay,reportType:value);
+                setSheet((){selectedType=value;rows=result;});
+              },
+            ),
+            const SizedBox(height:8),
+            OutlinedButton.icon(
+              onPressed:() async {
+                final picked=await showDatePicker(
+                  context:sheetContext,initialDate:selectedDay,
+                  firstDate:DateTime(2000),lastDate:DateTime(2100),
+                  locale:Locale(lang),
+                );
+                if(picked==null)return;
+                final result=await db.dailyDocumentReport(day:picked,reportType:selectedType);
+                setSheet((){selectedDay=picked;rows=result;});
+              },
+              icon:const Icon(Icons.calendar_today),
+              label:Text('${selectedDay.year.toString().padLeft(4,'0')}-${selectedDay.month.toString().padLeft(2,'0')}-${selectedDay.day.toString().padLeft(2,'0')}'),
+            ),
+            const SizedBox(height:8),
+            Card(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(tr3('عدد الفواتير','Invoices','Factures')),
+                Text('${rows.length}',style:Theme.of(sheetContext).textTheme.titleLarge),
+              ])),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(tr3('إجمالي القيمة','Total value','Valeur totale')),
+                Text(money(rows.fold<num>(0,(sum,row)=>sum+(row['total_minor'] as num)),),
+                  style:Theme.of(sheetContext).textTheme.titleLarge),
+              ])),
+            ]))),
+            const SizedBox(height:8),
+            Expanded(child:rows.isEmpty
+              ?Center(child:Text(tr3('لا توجد فواتير معتمدة في هذا اليوم','No approved invoices for this day','Aucune facture approuvée ce jour')))
+              :ListView.separated(
+                itemCount:rows.length,
+                separatorBuilder:(_,__)=>const Divider(height:1),
+                itemBuilder:(ctx,index){
+                  final row=rows[index];
+                  return ListTile(
+                    leading:Icon(selectedType=='sale'?Icons.point_of_sale:selectedType=='receipt'?Icons.move_to_inbox:Icons.outbox),
+                    title:Text('${row['document_no']} · ${row['party_name_snapshot']??''}'),
+                    subtitle:Text('${row['line_count']} ${tr3('بنود','lines','lignes')} · ${row['total_base']} ${tr3('وحدة أساس','base units','unités de base')}'),
+                    trailing:Text(money(row['total_minor'])),
+                    onTap:()=>showDocumentDetails(row['id'] as int),
+                  );
+                },
+              )),
+          ]),
+        ))),
+      )),
+    );
+  }
+
   Future<void> showDocuments({String? kind,String? documentType}) async {
     final docs=await db.listDocuments(kind:kind,documentType:documentType);
     if(!mounted)return;
@@ -1869,6 +1951,45 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('cancel'))),
         IconButton(tooltip:tr3('طباعة','Print','Imprimer'),onPressed:()=>printDocumentPdf(id),icon:const Icon(Icons.print)),
         IconButton(tooltip:tr3('مشاركة PDF','Share PDF','Partager PDF'),onPressed:()=>shareDocumentPdf(id),icon:const Icon(Icons.share)),
+        if(doc['status']=='approved' && ['receipt','issue'].contains(doc['kind']))
+          IconButton(
+            tooltip:tr3('إلغاء الفاتورة وعكس المخزون','Cancel invoice and reverse stock','Annuler la facture et inverser le stock'),
+            color:Theme.of(ctx).colorScheme.error,
+            onPressed:() async {
+              final reasonController=TextEditingController();
+              final confirmed=await showDialog<bool>(context:ctx,builder:(confirmContext)=>AlertDialog(
+                title:Text(tr3('تأكيد إلغاء الفاتورة','Confirm invoice cancellation','Confirmer l’annulation')),
+                content:Column(mainAxisSize:MainAxisSize.min,children:[
+                  Text(tr3('سيتم إنشاء حركة عكسية للمخزون وإلغاء أثر الفاتورة من الأرصدة والتقارير. لا يمكن التراجع عن هذه العملية.','A stock reversal will be posted and this invoice will be excluded from balances and reports. This cannot be undone.','Une écriture inverse sera créée et la facture sera exclue des soldes et rapports. Cette opération est irréversible.')),
+                  const SizedBox(height:8),
+                  TextField(controller:reasonController,decoration:InputDecoration(labelText:tr3('سبب الإلغاء (اختياري)','Cancellation reason (optional)','Motif (facultatif)'))),
+                ]),
+                actions:[
+                  TextButton(onPressed:()=>Navigator.pop(confirmContext,false),child:Text(t('cancel'))),
+                  FilledButton(onPressed:()=>Navigator.pop(confirmContext,true),child:Text(tr3('إلغاء الفاتورة','Cancel invoice','Annuler la facture'))),
+                ],
+              ));
+              if(confirmed!=true){reasonController.dispose();return;}
+              try{
+                await db.cancelApprovedDocument(
+                  documentId:id,
+                  userId:(widget.currentUser['id'] as num?)?.toInt()??1,
+                  reason:reasonController.text,
+                );
+                reasonController.dispose();
+                if(ctx.mounted)Navigator.pop(ctx);
+                if(mounted){
+                  Navigator.pop(context);
+                  await refresh();
+                  message(tr3('تم إلغاء الفاتورة وإرجاع الكمية إلى المخزون','Invoice cancelled and quantity returned to stock','Facture annulée et quantité remise en stock'));
+                }
+              }catch(e){
+                reasonController.dispose();
+                if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(e.toString())));
+              }
+            },
+            icon:const Icon(Icons.cancel_outlined),
+          ),
       ],
     ));
   }
