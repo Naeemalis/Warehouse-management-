@@ -1004,6 +1004,18 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
       }
       final sourceLines=await txn.query('document_lines',where:'document_id=?',whereArgs:[documentId],orderBy:'id');
       if(sourceLines.isEmpty) throw StateError('Invoice has no lines');
+      for(final sourceLine in sourceLines){
+        final linkedReturns=await txn.rawQuery("""
+          SELECT COUNT(*) AS count FROM document_lines rl
+          JOIN documents rd ON rd.id=rl.document_id
+          WHERE rl.reference_document_line_id=?
+            AND rd.kind IN ('return_in','return_out')
+            AND rd.status IN ('pending_approval','approved')
+        """,[sourceLine['id']]);
+        if((linkedReturns.first['count'] as num).toInt()>0){
+          throw StateError('Cancel or reject linked return documents before cancelling this invoice');
+        }
+      }
       final now=DateTime.now().toIso8601String();
       final reversalId=await txn.insert('documents',{
         'document_no':'REV-${source['document_no']}-${DateTime.now().microsecondsSinceEpoch}',
