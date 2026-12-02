@@ -206,10 +206,7 @@ class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
   }
 
   Future<void> _pickCurrency() async {
-    final selected = await GlobePicker.currency(
-      context,
-      selected: currency?.code,
-    );
+    final selected = await GlobePicker.currency(context);
     if (selected == null || !mounted) return;
     setState(() {
       currency = selected;
