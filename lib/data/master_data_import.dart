@@ -71,7 +71,7 @@ extension WmsMasterDataImport on WmsDatabase {
             final definitions=(row['unit_definitions']??'').trim();final baseSale=double.tryParse((row['base_sale_price']??'').trim().replaceAll(',','.'));final supplySale=double.tryParse((row['supply_sale_price']??'').trim().replaceAll(',','.'));
             if(definitions.isEmpty||baseSale==null||supplySale==null||baseSale<=0||supplySale<=0)throw ArgumentError('New products require base/supply sale prices and unit_definitions');
             final units=buildHierarchicalUnitDefinitions(baseUnitName:base,baseSalePrice:baseSale,supplySalePrice:supplySale,definitions:definitions.replaceAll(';',','));
-            final id=await txn.insert('products',{'code':code.isEmpty?null:code,'name':name,'category':(row['category']??'').trim().isEmpty?null:(row['category']??'').trim(),'base_unit_name':base,'tracking_mode':tracking,'issue_price_minor':(baseSale*100).round(),'created_at':now,'updated_at':now});
+            final id=await txn.insert('products',{'code':code.isEmpty?null:code,'name':name,'category':(row['category']??'').trim().isEmpty?null:(row['category']??'').trim(),'base_unit_name':base,'tracking_mode':tracking,'issue_price_minor':(baseSale*1000).round(),'created_at':now,'updated_at':now});
             for(var i=0;i<units.length;i++){
               final unit=units[i];
               await txn.insert('product_units',{'product_id':id,'unit_name':unit['unit_name'],'factor_to_base':unit['factor_to_base'],'sort_order':i,'sale_price_minor':unit['sale_price_minor'],'is_purchase_unit':(unit['is_purchase_unit'] as bool? ?? false)?1:0,'created_at':now});
