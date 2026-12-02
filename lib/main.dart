@@ -1220,12 +1220,17 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> editProduct(Map<String,Object?> product) async {
     final name=TextEditingController(text:'${product['name']}');
+    final aliases=TextEditingController(text:'${product['search_aliases']??''}'.replaceAll(' | ', ', '));
     final purchase=TextEditingController(text:'${((product['purchase_price_minor'] as num?)??0)/100}');
     final issue=TextEditingController(text:'${((product['issue_price_minor'] as num?)??0)/100}');
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(tr3('تعديل المنتج','Edit product','Modifier le produit')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(controller:name,decoration:InputDecoration(labelText:t('name'))),
+        const SizedBox(height:8),
+        TextField(controller:aliases,maxLines:2,decoration:InputDecoration(
+          labelText:tr3('أسماء بديلة للصنف','Alternative product names','Noms alternatifs'),
+          hintText:tr3('افصل بينها بفاصلة','Separate with commas','Séparez par des virgules'))),
         const SizedBox(height:8),
         TextField(controller:purchase,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr3('سعر الشراء','Purchase price','Prix d’achat'))),
         const SizedBox(height:8),
@@ -1239,7 +1244,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       try{
         await db.updateProduct(productId:product['id'] as int,name:name.text,
           purchasePriceMinor:((double.tryParse(purchase.text)??0)*100).round(),
-          issuePriceMinor:((double.tryParse(issue.text)??0)*100).round());
+          issuePriceMinor:((double.tryParse(issue.text)??0)*100).round(),
+          aliases:aliases.text.split(RegExp(r'[,،;\\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
         await refresh();
       }catch(e){message(e.toString());}
     }
