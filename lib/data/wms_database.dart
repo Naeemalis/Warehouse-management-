@@ -1655,7 +1655,28 @@ extension WmsInitialSetup on WmsDatabase {
       columns: ['setting_value'],
       where: "setting_key='organization_setup_complete'",
       limit: 1);
-    return rows.isNotEmpty && rows.first['setting_value'] == '1';
+    if (rows.isNotEmpty && rows.first['setting_value'] == '1') return true;
+
+    // Preserve existing installations: if the organization and currency were
+    // already configured before this first-run wizard was introduced, do not
+    // force the user through setup again after updating the APK.
+    final legacy = await db.query('app_settings',
+      columns: ['setting_key', 'setting_value'],
+      where: "setting_key IN ('company_name','currency')",
+    );
+    final values = <String, String>{
+      for (final row in legacy)
+        row['setting_key'] as String: row['setting_value'] as String,
+    };
+    if ((values['company_name'] ?? '').trim().isNotEmpty &&
+        (values['currency'] ?? '').trim().isNotEmpty) {
+      await db.insert('app_settings', {
+        'setting_key': 'organization_setup_complete',
+        'setting_value': '1',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return true;
+    }
+    return false;
   }
 
   Future<void> completeInitialSetup({
