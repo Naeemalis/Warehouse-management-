@@ -74,7 +74,7 @@ class _ProductMarketAnalyticsScreenState
 
   Future<void> loadCurrencyPrecision() async {
     final config = await db.currencyConfiguration();
-    if (mounted) setState(() => minorDigits = (int.tryParse(config['minor_digits'] ?? '2') ?? 2).clamp(0,3));
+    if (mounted) setState(() => minorDigits = (int.tryParse(config['minor_digits'] ?? '2') ?? 2).clamp(0,3).toInt());
   }
 
   Future<void> refresh() async {
