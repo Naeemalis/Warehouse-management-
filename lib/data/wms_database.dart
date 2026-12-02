@@ -1567,3 +1567,80 @@ extension WmsCompanyProfile on WmsDatabase {
 
 }
 
+
+
+extension WmsCurrencySettings on WmsDatabase {
+  /// Currency becomes immutable after the first approved financial document
+  /// or recorded supplier/customer payment.
+  Future<bool> isCurrencyConfigurationLocked() async {
+    final db = await database;
+    final rows = await db.rawQuery("""
+      SELECT
+        (SELECT COUNT(*) FROM documents
+          WHERE status='approved' AND kind IN ('receipt','issue','return_in','return_out')) +
+        (SELECT COUNT(*) FROM customer_payments) +
+        (SELECT COUNT(*) FROM supplier_payments) AS activity_count
+    """);
+    return ((rows.first['activity_count'] as num?)?.toInt() ?? 0) > 0;
+  }
+
+  Future<Map<String, String>> currencyConfiguration() async {
+    final db = await database;
+    final rows = await db.query('app_settings',
+      where: "setting_key IN ('currency','currency_country','currency_minor_digits')");
+    final values = <String, String>{
+      for (final row in rows)
+        row['setting_key'] as String: row['setting_value'] as String,
+    };
+    return {
+      'currency': values['currency'] ?? '',
+      'country': values['currency_country'] ?? '',
+      'minor_digits': values['currency_minor_digits'] ?? '2',
+    };
+  }
+
+  Future<void> saveCurrencyConfiguration({
+    required String country,
+    required String currencyCode,
+    required int minorDigits,
+  }) async {
+    final normalizedCode = currencyCode.trim().toUpperCase();
+    if (country.trim().isEmpty ||
+        !RegExp(r'^[A-Z]{3}$').hasMatch(normalizedCode) ||
+        minorDigits < 0 || minorDigits > 3) {
+      throw ArgumentError('Invalid country or currency configuration');
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      final existing = await txn.query('app_settings',
+        where: "setting_key IN ('currency','currency_country','currency_minor_digits')");
+      final values = <String, String>{
+        for (final row in existing)
+          row['setting_key'] as String: row['setting_value'] as String,
+      };
+      final oldCode = values['currency'] ?? '';
+      final oldDigits = int.tryParse(values['currency_minor_digits'] ?? '2') ?? 2;
+      final lockedRows = await txn.rawQuery("""
+        SELECT
+          (SELECT COUNT(*) FROM documents
+            WHERE status='approved' AND kind IN ('receipt','issue','return_in','return_out')) +
+          (SELECT COUNT(*) FROM customer_payments) +
+          (SELECT COUNT(*) FROM supplier_payments) AS activity_count
+      """);
+      final locked = ((lockedRows.first['activity_count'] as num?)?.toInt() ?? 0) > 0;
+      if (locked && (oldCode != normalizedCode || oldDigits != minorDigits)) {
+        throw StateError('Currency is locked after the first approved invoice or payment');
+      }
+      for (final entry in <String, String>{
+        'currency': normalizedCode,
+        'currency_country': country.trim(),
+        'currency_minor_digits': minorDigits.toString(),
+      }.entries) {
+        await txn.insert('app_settings', {
+          'setting_key': entry.key,
+          'setting_value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+}
