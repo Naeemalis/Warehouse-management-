@@ -579,7 +579,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       final unitRows=buildHierarchicalUnitDefinitions(
         baseUnitName:base.text.trim(), baseSalePrice:parsedBasePrice,
         supplySalePrice:parsedSupplyPrice, definitions:units.text);
-      final alternativeNames = aliases.text.split(RegExp(r'[,،;\\n]+'))
+      final alternativeNames = aliases.text.split(RegExp(r'[,،;\n]+'))
           .map((value) => value.trim()).where((value) => value.isNotEmpty).toSet().toList();
       await db.saveProduct(name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows,aliases:alternativeNames);
       await refresh(); message(t('created'));
