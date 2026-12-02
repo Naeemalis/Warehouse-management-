@@ -639,7 +639,7 @@ class _ProductMarketAnalyticsScreenState
             userId:userId,productId:productId,areaId:areaId,
             periodStart:dateText(start),periodEnd:dateText(end),
             totalMarketQuantityBase:q,baseUnitName:product['base_unit_name'].toString(),
-            totalMarketSalesValueMinor:value==null?null:moneyToMinor(value),
+            totalMarketSalesValueMinor:value==null?null:moneyToMinor(value).toDouble(),
             currencyCode:currency.text.trim().isEmpty?null:currency.text.trim().toUpperCase(),
             estimationMethod:method,confidenceScore:confidenceValue);
           final result=await db.productMarketShare(
