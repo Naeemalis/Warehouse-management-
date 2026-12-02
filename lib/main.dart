@@ -298,7 +298,7 @@ class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
         ? null
         : '${currency!.localizedName(Locale(widget.language))} (${currency!.code})';
     return Directionality(
-      textDirection: widget.language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+      textDirection: widget.language == 'ar' ? ui.TextDirection.rtl : ui.TextDirection.ltr,
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('الإعداد الأول لنظام NaeemSoft WMS','NaeemSoft WMS initial setup','Configuration initiale de NaeemSoft WMS')),
