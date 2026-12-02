@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -18,6 +20,106 @@ import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
 import 'data/master_data_transfer.dart';
 import 'domain/unit_conversion.dart';
+
+
+/// Camera-based continuous barcode scanner.
+/// Confirms each newly detected code with a short system click only.
+/// No vibration or haptic feedback is used.
+class BarcodeCameraScanner extends StatefulWidget {
+  const BarcodeCameraScanner({super.key});
+
+  static Future<String?> scan(BuildContext context) {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => const BarcodeCameraScanner(),
+    );
+  }
+
+  @override
+  State<BarcodeCameraScanner> createState() => _BarcodeCameraScannerState();
+}
+
+class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
+  String? _lastCode;
+  DateTime? _lastReadAt;
+
+  void _onDetect(BarcodeCapture capture) {
+    final now = DateTime.now();
+    for (final barcode in capture.barcodes) {
+      final code = barcode.rawValue?.trim();
+      if (code == null || code.isEmpty) continue;
+      final isDuplicate = code == _lastCode &&
+          _lastReadAt != null &&
+          now.difference(_lastReadAt!) < const Duration(milliseconds: 900);
+      if (isDuplicate) continue;
+
+      _lastCode = code;
+      _lastReadAt = now;
+      // Audio confirmation only. Deliberately no HapticFeedback or vibration.
+      SystemSound.play(SystemSoundType.click);
+      Navigator.of(context).pop(code);
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      child: SafeArea(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: MobileScanner(
+                onDetect: _onDetect,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error) => Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Camera unavailable: ${error.errorCode.name}',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: IconButton.filledTonal(
+                tooltip: 'Close scanner',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+            const Positioned(
+              left: 24,
+              right: 24,
+              bottom: 36,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'Point the camera at a barcode',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -545,10 +647,23 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               labelText:continuousBarcode
                 ?tr3('امسح باركود الصنف','Scan product barcode','Scanner le code-barres')
                 :tr3('بحث عن صنف بالاسم أو الرمز','Search products by name or code','Rechercher par nom ou code'),
-              suffixIcon:productSearch.text.isEmpty?null:IconButton(
-                icon:const Icon(Icons.close,size:18),
-                tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
-                onPressed:()=>setLocal((){productSearch.clear();visibleAvailable=List.of(available);}),
+              suffixIcon:Row(
+                mainAxisSize:MainAxisSize.min,
+                children:[
+                  IconButton(
+                    tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
+                    icon:const Icon(Icons.camera_alt_outlined,size:20),
+                    onPressed:() async {
+                      final scanned=await BarcodeCameraScanner.scan(ctx);
+                      if(scanned!=null && ctx.mounted) await handleBarcode(scanned,setLocal);
+                    },
+                  ),
+                  if(productSearch.text.isNotEmpty) IconButton(
+                    icon:const Icon(Icons.close,size:18),
+                    tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
+                    onPressed:()=>setLocal((){productSearch.clear();visibleAvailable=List.of(available);}),
+                  ),
+                ],
               ),
             ),
             onChanged:(value){
@@ -709,10 +824,43 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           decoration:InputDecoration(
             prefixIcon:const Icon(Icons.search),
             labelText:tr3('بحث عن صنف بالاسم أو الرمز','Search by product name or code','Rechercher par nom ou code'),
-            suffixIcon:productSearch.text.isEmpty?null:IconButton(
-              tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
-              icon:const Icon(Icons.close),
-              onPressed:()=>setLocal((){productSearch.clear();visibleProductRows=List.of(productRows);}),
+            suffixIcon:Row(
+              mainAxisSize:MainAxisSize.min,
+              children:[
+                IconButton(
+                  tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
+                  icon:const Icon(Icons.camera_alt_outlined),
+                  onPressed:() async {
+                    final scanned=await BarcodeCameraScanner.scan(ctx);
+                    if(scanned==null || !ctx.mounted)return;
+                    final match=productRows.where((p)=>
+                      (p['code']??'').toString().trim().toLowerCase()==scanned.trim().toLowerCase()).toList();
+                    if(match.isEmpty){
+                      message(tr3('الباركود غير مسجل. عرّف الصنف أولاً.','Barcode not registered. Create the product first.','Code-barres non enregistré. Créez d’abord le produit.'));
+                      return;
+                    }
+                    final selected=match.first;
+                    final selectedId=selected['id'] as int;
+                    final selectedUnits=await db.listPurchaseUnits(selectedId);
+                    setLocal(() {
+                      productSearch.text=scanned;
+                      visibleProductRows=[selected];
+                      productId=selectedId;
+                      units=selectedUnits;
+                      unitId=selectedUnits.isEmpty?null:selectedUnits.first['id'] as int;
+                      quantity.clear();
+                      price.clear();
+                      expirySplits.clear();
+                    });
+                    SystemSound.play(SystemSoundType.click);
+                  },
+                ),
+                if(productSearch.text.isNotEmpty) IconButton(
+                  tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
+                  icon:const Icon(Icons.close),
+                  onPressed:()=>setLocal((){productSearch.clear();visibleProductRows=List.of(productRows);}),
+                ),
+              ],
             ),
           ),
           onChanged:(value){
