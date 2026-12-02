@@ -954,6 +954,142 @@ extension WmsCatalogOperations on WmsDatabase {
 }
 
 
+
+extension WmsDailyReportsAndCancellation on WmsDatabase {
+  Future<List<Map<String,Object?>>> dailyDocumentReport({
+    required DateTime day,
+    required String reportType,
+  }) async {
+    if (!['issue','sale','receipt'].contains(reportType)) {
+      throw ArgumentError('Unsupported daily report type');
+    }
+    final db=await database;
+    final start=DateTime(day.year,day.month,day.day).toIso8601String();
+    final end=DateTime(day.year,day.month,day.day+1).toIso8601String();
+    final kind=reportType=='receipt'?'receipt':'issue';
+    final clauses=<String>["d.kind=?","d.status='approved'","d.approved_at>=?","d.approved_at<?"];
+    final args=<Object?>[kind,start,end];
+    if(reportType=='sale'){
+      clauses.add("d.document_type='sale'");
+    }else if(reportType=='issue'){
+      clauses.add("d.document_type='standard'");
+    }
+    return db.rawQuery("""
+      SELECT d.id,d.document_no,d.kind,d.document_type,d.party_name_snapshot,
+        d.approved_at,d.created_at,
+        COALESCE(SUM(l.entered_quantity*l.unit_price_minor),0) total_minor,
+        COALESCE(SUM(l.base_quantity),0) total_base,
+        COUNT(l.id) line_count
+      FROM documents d
+      LEFT JOIN document_lines l ON l.document_id=d.id
+      WHERE ${clauses.join(' AND ')}
+      GROUP BY d.id
+      ORDER BY d.approved_at,d.id
+    """,args);
+  }
+
+  Future<void> cancelApprovedDocument({
+    required int documentId,
+    required int userId,
+    String? reason,
+  }) async {
+    final db=await database;
+    await db.transaction((txn) async {
+      final docs=await txn.query('documents',where:'id=?',whereArgs:[documentId],limit:1);
+      if(docs.isEmpty) throw StateError('Document not found');
+      final source=docs.first;
+      final kind=source['kind'] as String;
+      if(source['status']!='approved' || !['receipt','issue'].contains(kind)){
+        throw StateError('Only approved receipt, issue or sales invoices can be cancelled');
+      }
+      final sourceLines=await txn.query('document_lines',where:'document_id=?',whereArgs:[documentId],orderBy:'id');
+      if(sourceLines.isEmpty) throw StateError('Invoice has no lines');
+      final now=DateTime.now().toIso8601String();
+      final reversalId=await txn.insert('documents',{
+        'document_no':'REV-${source['document_no']}-${DateTime.now().microsecondsSinceEpoch}',
+        'kind':'adjustment','document_type':source['document_type']??'standard',
+        'status':'approved','party_type':source['party_type'],
+        'party_id':source['party_id'],'party_name_snapshot':source['party_name_snapshot'],
+        'notes':'Automatic stock reversal for cancelled invoice ${source['document_no']}. ${(reason??'').trim()}',
+        'reference_document_id':documentId,'created_by':userId,
+        'created_at':now,'submitted_at':now,'approved_by':userId,'approved_at':now,
+      });
+      for(final line in sourceLines){
+        final originalMovements=await txn.query('stock_movements',
+          where:'document_line_id=?',whereArgs:[line['id']],limit:1);
+        if(originalMovements.isEmpty) throw StateError('Original stock movement is missing for invoice line ${line['id']}');
+        final originalMovement=originalMovements.first;
+        final allocations=await txn.query('stock_movement_allocations',
+          where:'stock_movement_id=?',whereArgs:[originalMovement['id']],orderBy:'id');
+        if(allocations.isEmpty) throw StateError('Original stock batch allocations are missing');
+        final direction=kind=='issue'?'IN':'OUT';
+        if(kind=='receipt'){
+          var availableTotal=0.0;
+          for(final allocation in allocations){
+            final rows=await txn.rawQuery("""
+              SELECT b.received_quantity_base-COALESCE((
+                SELECT SUM(CASE
+                  WHEN sm.direction='OUT' THEN a.quantity_base
+                  WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
+                  ELSE 0 END)
+                FROM stock_movement_allocations a
+                JOIN stock_movements sm ON sm.id=a.stock_movement_id
+                JOIN documents sd ON sd.id=sm.document_id
+                WHERE a.batch_id=b.id
+              ),0) available_base
+              FROM stock_batches b WHERE b.id=?
+            """,[allocation['batch_id']]);
+            if(rows.isNotEmpty) availableTotal+=(rows.first['available_base'] as num).toDouble();
+          }
+          final required=(line['base_quantity'] as num).toDouble();
+          if(availableTotal+0.000001<required){
+            throw StateError('Cannot cancel receipt: some received goods have already been issued or returned to supplier');
+          }
+        }
+        final reversalLineId=await txn.insert('document_lines',{
+          'document_id':reversalId,'product_id':line['product_id'],
+          'product_name_snapshot':line['product_name_snapshot'],
+          'unit_name_snapshot':line['unit_name_snapshot'],
+          'entered_quantity':line['entered_quantity'],
+          'factor_to_base_snapshot':line['factor_to_base_snapshot'],
+          'base_quantity':line['base_quantity'],
+          'unit_price_minor':line['unit_price_minor'],
+          'packaging_note':'Cancellation reversal',
+          'created_at':now,'reference_document_line_id':line['id'],
+        });
+        final movementId=await txn.insert('stock_movements',{
+          'document_id':reversalId,'document_line_id':reversalLineId,
+          'product_id':line['product_id'],'direction':direction,
+          'quantity_base':line['base_quantity'],'created_by':userId,'created_at':now,
+        });
+        for(final allocation in allocations){
+          await txn.insert('stock_movement_allocations',{
+            'stock_movement_id':movementId,'batch_id':allocation['batch_id'],
+            'quantity_base':allocation['quantity_base'],
+            'entered_quantity':allocation['entered_quantity'],
+            'unit_name_snapshot':allocation['unit_name_snapshot'],
+            'factor_to_base_snapshot':allocation['factor_to_base_snapshot'],
+          });
+        }
+      }
+      await txn.update('documents',{
+        'status':'cancelled','rejection_reason':(reason??'').trim().isEmpty?'Cancelled by user':reason!.trim(),
+      },where:'id=?',whereArgs:[documentId]);
+      await txn.insert('approval_history',{
+        'document_id':documentId,'action':'cancelled','actor_id':userId,
+        'actor_name_snapshot':'User #$userId',
+        'notes':(reason??'').trim().isEmpty?'Invoice cancelled; stock reversed in document #$reversalId':reason!.trim(),
+        'created_at':now,
+      });
+      await txn.insert('audit_log',{
+        'entity_type':'document','entity_id':documentId,'action':'cancelled',
+        'actor_id':userId,'details':'Stock reversal document #$reversalId created',
+        'created_at':now,
+      });
+    });
+  }
+}
+
 extension WmsStockTraceability on WmsDatabase {
   Future<List<Map<String,Object?>>> productBatchBalances(int productId) async {
     final db=await database;
