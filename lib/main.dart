@@ -26,12 +26,18 @@ import 'domain/unit_conversion.dart';
 /// Confirms each newly detected code with a short system click only.
 /// No vibration or haptic feedback is used.
 class BarcodeCameraScanner extends StatefulWidget {
-  const BarcodeCameraScanner({super.key});
+  const BarcodeCameraScanner({super.key, required this.onBarcode});
 
-  static Future<String?> scan(BuildContext context) {
-    return showDialog<String>(
+  final ValueChanged<String> onBarcode;
+
+  static Future<void> open(
+    BuildContext context, {
+    required ValueChanged<String> onBarcode,
+  }) {
+    return showDialog<void>(
       context: context,
-      builder: (_) => const BarcodeCameraScanner(),
+      barrierDismissible: false,
+      builder: (_) => BarcodeCameraScanner(onBarcode: onBarcode),
     );
   }
 
@@ -41,25 +47,26 @@ class BarcodeCameraScanner extends StatefulWidget {
 
 class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
   String? _lastCode;
-  DateTime? _lastReadAt;
+  final MobileScannerController _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
 
   void _onDetect(BarcodeCapture capture) {
-    final now = DateTime.now();
     for (final barcode in capture.barcodes) {
       final code = barcode.rawValue?.trim();
-      if (code == null || code.isEmpty) continue;
-      final isDuplicate = code == _lastCode &&
-          _lastReadAt != null &&
-          now.difference(_lastReadAt!) < const Duration(milliseconds: 900);
-      if (isDuplicate) continue;
-
+      if (code == null || code.isEmpty || code == _lastCode) continue;
       _lastCode = code;
-      _lastReadAt = now;
       // Audio confirmation only. Deliberately no HapticFeedback or vibration.
       SystemSound.play(SystemSoundType.click);
-      Navigator.of(context).pop(code);
+      widget.onBarcode(code);
       return;
     }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -70,6 +77,7 @@ class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
           children: [
             Positioned.fill(
               child: MobileScanner(
+                controller: _controller,
                 onDetect: _onDetect,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error) => Center(
@@ -654,8 +662,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
                     icon:const Icon(Icons.camera_alt_outlined,size:20),
                     onPressed:() async {
-                      final scanned=await BarcodeCameraScanner.scan(ctx);
-                      if(scanned!=null && ctx.mounted) await handleBarcode(scanned,setLocal);
+                      await BarcodeCameraScanner.open(
+                        ctx,
+                        onBarcode:(scanned) async {
+                          if(ctx.mounted) await handleBarcode(scanned,setLocal);
+                        },
+                      );
                     },
                   ),
                   if(productSearch.text.isNotEmpty) IconButton(
@@ -831,27 +843,31 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                   tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
                   icon:const Icon(Icons.camera_alt_outlined),
                   onPressed:() async {
-                    final scanned=await BarcodeCameraScanner.scan(ctx);
-                    if(scanned==null || !ctx.mounted)return;
-                    final match=productRows.where((p)=>
-                      (p['code']??'').toString().trim().toLowerCase()==scanned.trim().toLowerCase()).toList();
-                    if(match.isEmpty){
-                      message(tr3('الباركود غير مسجل. عرّف الصنف أولاً.','Barcode not registered. Create the product first.','Code-barres non enregistré. Créez d’abord le produit.'));
-                      return;
-                    }
-                    final selected=match.first;
-                    final selectedId=selected['id'] as int;
-                    final selectedUnits=await db.listPurchaseUnits(selectedId);
-                    setLocal(() {
-                      productSearch.text=scanned;
-                      visibleProductRows=[selected];
-                      productId=selectedId;
-                      units=selectedUnits;
-                      unitId=selectedUnits.isEmpty?null:selectedUnits.first['id'] as int;
-                      quantity.clear();
-                      price.clear();
-                      expirySplits.clear();
-                    });
+                    await BarcodeCameraScanner.open(
+                      ctx,
+                      onBarcode:(scanned) async {
+                        if(!ctx.mounted)return;
+                        final match=productRows.where((p)=>
+                          (p['code']??'').toString().trim().toLowerCase()==scanned.trim().toLowerCase()).toList();
+                        if(match.isEmpty){
+                          message(tr3('الباركود غير مسجل. عرّف الصنف أولاً.','Barcode not registered. Create the product first.','Code-barres non enregistré. Créez d’abord le produit.'));
+                          return;
+                        }
+                        final selected=match.first;
+                        final selectedId=selected['id'] as int;
+                        final selectedUnits=await db.listPurchaseUnits(selectedId);
+                        setLocal(() {
+                          productSearch.text=scanned;
+                          visibleProductRows=[selected];
+                          productId=selectedId;
+                          units=selectedUnits;
+                          unitId=selectedUnits.isEmpty?null:selectedUnits.first['id'] as int;
+                          quantity.clear();
+                          price.clear();
+                          expirySplits.clear();
+                        });
+                      },
+                    );
                   },
                 ),
                 if(productSearch.text.isNotEmpty) IconButton(
