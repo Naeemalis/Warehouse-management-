@@ -1525,6 +1525,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<Uint8List> buildPeriodReportPdf({
     required List<Map<String,Object?>> rows,
+    required List<Map<String,Object?>> detailRows,
     required String reportType,
     required DateTime from,
     required DateTime until,
@@ -1581,6 +1582,29 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               ],
             ),
             pw.SizedBox(height:12),
+            pw.Text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
+              style:pw.TextStyle(font:SragFonts.bold!,fontSize:12)),
+            pw.Table(
+              border:pw.TableBorder.all(),
+              children:[
+                pw.TableRow(children:[
+                  tr3('رقم الفاتورة','Invoice','Facture'),
+                  tr3('الصنف','Product','Produit'),
+                  tr3('الكمية','Quantity','Quantité'),
+                  tr3('الوحدة','Unit','Unité'),
+                  tr3('سعر الوحدة','Unit price','Prix unitaire'),
+                  tr3('الإجمالي','Line total','Total ligne'),
+                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),
+                  child:pw.Text(v,style:pw.TextStyle(font:SragFonts.bold!,fontSize:7)))).toList()),
+                ...detailRows.map((line)=>pw.TableRow(children:[
+                  '${line['document_no']}','${line['product_name_snapshot']}',
+                  '${line['entered_quantity']}','${line['unit_name_snapshot']}',
+                  pdfMoney(line['unit_price_minor']),pdfMoney(line['line_total_minor']),
+                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),
+                  child:pw.Text(v,style:const pw.TextStyle(fontSize:7)))).toList())),
+              ],
+            ),
+            pw.SizedBox(height:12),
             pw.Text('${tr3('عدد الفواتير','Invoice count','Nombre de factures')}: ${rows.length}'),
             pw.Text('${tr3('إجمالي الفواتير','Gross invoices','Total brut')}: ${pdfMoney(gross)}'),
             pw.Text('${tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés')}: ${pdfMoney(returned)}'),
@@ -1595,12 +1619,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> printPeriodReportPdf({
     required List<Map<String,Object?>> rows,
+    required List<Map<String,Object?>> detailRows,
     required String reportType,
     required DateTime from,
     required DateTime until,
     String? partyName,
   }) async {
-    final bytes=await buildPeriodReportPdf(rows:rows,reportType:reportType,
+    final bytes=await buildPeriodReportPdf(rows:rows,detailRows:detailRows,reportType:reportType,
       from:from,until:until,partyName:partyName);
     await Printing.layoutPdf(name:'naeemsoft-$reportType-report.pdf',onLayout:(_)=>bytes);
   }
@@ -2179,7 +2204,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               Expanded(child:FilledButton.icon(
                 onPressed:reportLoading?null:() async {
                   final range=getRange();
-                  await printPeriodReportPdf(rows:rows,reportType:selectedType,
+                  final detailRows=await db.periodDocumentReportLines(
+                    from:range.start,untilExclusive:DateTime(range.end.year,range.end.month,range.end.day+1),
+                    reportType:selectedType,partyName:selectedPartyName);
+                  await printPeriodReportPdf(rows:rows,detailRows:detailRows,reportType:selectedType,
                     from:range.start,until:range.end,partyName:selectedPartyName);
                 },
                 icon:const Icon(Icons.print),
