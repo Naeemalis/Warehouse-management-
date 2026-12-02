@@ -18,7 +18,6 @@ import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
 import 'data/master_data_transfer.dart';
 import 'domain/unit_conversion.dart';
-import 'license_gate.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -81,18 +80,14 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         isDense: true,
       ),
     ),
-    home: LicenseGate(
+    home: AuthGate(
       language: locale.languageCode,
       onLanguage: _changeLanguage,
-      child: AuthGate(
+      homeBuilder: (user, onLogout) => WarehouseHome(
         language: locale.languageCode,
         onLanguage: _changeLanguage,
-        homeBuilder: (user, onLogout) => WarehouseHome(
-          language: locale.languageCode,
-          onLanguage: _changeLanguage,
-          currentUser: user,
-          onLogout: onLogout,
-        ),
+        currentUser: user,
+        onLogout: onLogout,
       ),
     ),
   );
