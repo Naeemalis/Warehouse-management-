@@ -1580,8 +1580,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final name=TextEditingController(text:'${product['name']}');
     final barcode=TextEditingController(text:'${product['code']??''}');
     final aliases=TextEditingController(text:'${product['search_aliases']??''}'.replaceAll(' | ', ', '));
-    final purchase=TextEditingController(text:'${((product['purchase_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)}');
-    final issue=TextEditingController(text:'${((product['issue_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)}');
+    final purchase=TextEditingController(text:'${(((product['purchase_price_minor'] as num?) ?? 0) / 1000).toStringAsFixed(minorDigits)}');
+    final issue=TextEditingController(text:'${(((product['issue_price_minor'] as num?) ?? 0) / 1000).toStringAsFixed(minorDigits)}');
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(tr3('تعديل المنتج','Edit product','Modifier le produit')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
