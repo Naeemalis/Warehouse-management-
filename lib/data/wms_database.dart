@@ -13,7 +13,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 14,
+      version: 15,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -151,6 +151,46 @@ class WmsDatabase {
             )
           """);
         }
+        if (oldVersion < 15) {
+          // Previous releases stored monetary values as cents (x100).
+          // The new canonical storage uses thousandths (x1000) so all
+          // currencies from 0 to 3 decimal places retain exact precision.
+          const moneyColumns = <String, List<String>>{
+            'products': ['purchase_price_minor', 'issue_price_minor'],
+            'product_units': ['sale_price_minor'],
+            'document_lines': ['unit_price_minor'],
+            'customer_payments': ['amount_minor'],
+            'supplier_payments': ['amount_minor'],
+            'supplier_product_terms': ['quoted_unit_cost_minor'],
+            'competitor_price_observations': ['observed_price_minor'],
+            'market_demand_observations': ['estimated_sales_value_minor'],
+            'market_size_estimates': ['total_market_sales_value_minor'],
+            'growth_opportunities': ['estimated_gross_margin_minor', 'estimated_investment_minor'],
+            'market_decisions': ['budget_minor'],
+            'landed_cost_items': ['supplier_unit_cost_minor'],
+            'landed_cost_charges': ['amount_minor'],
+          };
+          for (final entry in moneyColumns.entries) {
+            final tables = await db.rawQuery(
+              "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+              [entry.key],
+            );
+            if (tables.isEmpty) continue;
+            final columns = await db.rawQuery('PRAGMA table_info(${entry.key})');
+            final available = columns.map((c) => c['name'] as String).toSet();
+            for (final column in entry.value) {
+              if (available.contains(column)) {
+                await db.execute(
+                  'UPDATE ${entry.key} SET ${column}=CAST(ROUND(${column} * 10) AS INTEGER) WHERE ${column} IS NOT NULL',
+                );
+              }
+            }
+          }
+          await db.insert('app_settings', {
+            'setting_key': 'money_storage_scale',
+            'setting_value': '1000',
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
@@ -277,6 +317,7 @@ class WmsDatabase {
     await db.execute('CREATE INDEX idx_document_lines_reference ON document_lines(reference_document_line_id)');
     await db.execute('CREATE INDEX idx_movements_product ON stock_movements(product_id, created_at)');
     await db.insert('app_settings', {'setting_key': 'language', 'setting_value': 'ar'});
+    await db.insert('app_settings', {'setting_key': 'money_storage_scale', 'setting_value': '1000'});
     await _createExpiryTraceabilitySchema(db);
     await createMarketAnalyticsSchema(db);
     await createLandedCostSchema(db);
@@ -1716,6 +1757,7 @@ extension WmsInitialSetup on WmsDatabase {
         'currency': normalizedCurrency,
         'currency_country': countryName.trim(),
         'currency_minor_digits': minorDigits.toString(),
+        'money_storage_scale': '1000',
         'country_iso2': normalizedCountryCode,
         'company_country': countryName.trim(),
         'organization_setup_complete': '1',
