@@ -1265,6 +1265,7 @@ extension WmsProductMaintenance on WmsDatabase {
     required String name,
     required int purchasePriceMinor,
     required int issuePriceMinor,
+    String? code,
     List<String> aliases = const [],
   }) async {
     if (name.trim().isEmpty) throw ArgumentError('Product name is required');
@@ -1275,6 +1276,7 @@ extension WmsProductMaintenance on WmsDatabase {
       final now = DateTime.now().toIso8601String();
       await txn.update('products', {
         'name':name.trim(),
+        'code':code?.trim().isEmpty == true ? null : code?.trim(),
         'purchase_price_minor':purchasePriceMinor,
         'issue_price_minor':issuePriceMinor,
         'updated_at':now,
