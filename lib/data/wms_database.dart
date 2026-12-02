@@ -1265,6 +1265,7 @@ extension WmsProductMaintenance on WmsDatabase {
     required String name,
     required int purchasePriceMinor,
     required int issuePriceMinor,
+    List<String> aliases = const [],
   }) async {
     if (name.trim().isEmpty) throw ArgumentError('Product name is required');
     final db = await database;
@@ -1278,6 +1279,15 @@ extension WmsProductMaintenance on WmsDatabase {
         'issue_price_minor':issuePriceMinor,
         'updated_at':now,
       }, where:'id=?', whereArgs:[productId]);
+      await txn.delete('product_aliases', where:'product_id=?', whereArgs:[productId]);
+      final seenAliases = <String>{name.trim().toLowerCase()};
+      for (final rawAlias in aliases) {
+        final alias = rawAlias.trim();
+        if (alias.isEmpty || !seenAliases.add(alias.toLowerCase())) continue;
+        await txn.insert('product_aliases', {
+          'product_id':productId, 'alias':alias, 'created_at':now,
+        }, conflictAlgorithm:ConflictAlgorithm.ignore);
+      }
       await txn.insert('audit_log', {
         'entity_type':'product','entity_id':productId,'action':'updated',
         'actor_id':1,
