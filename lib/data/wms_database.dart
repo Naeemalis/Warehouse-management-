@@ -1646,3 +1646,70 @@ extension WmsCurrencySettings on WmsDatabase {
     });
   }
 }
+
+
+extension WmsInitialSetup on WmsDatabase {
+  Future<bool> isInitialSetupComplete() async {
+    final db = await database;
+    final rows = await db.query('app_settings',
+      columns: ['setting_value'],
+      where: "setting_key='organization_setup_complete'",
+      limit: 1);
+    return rows.isNotEmpty && rows.first['setting_value'] == '1';
+  }
+
+  Future<void> completeInitialSetup({
+    required String language,
+    required String countryName,
+    required String countryCode,
+    required String currencyCode,
+    required int minorDigits,
+    required Map<String, String> companyProfile,
+  }) async {
+    final normalizedCurrency = currencyCode.trim().toUpperCase();
+    final normalizedCountryCode = countryCode.trim().toUpperCase();
+    if (!{'ar', 'en', 'fr'}.contains(language) ||
+        countryName.trim().isEmpty ||
+        !RegExp(r'^[A-Z]{2}$').hasMatch(normalizedCountryCode) ||
+        !RegExp(r'^[A-Z]{3}$').hasMatch(normalizedCurrency) ||
+        minorDigits < 0 || minorDigits > 3 ||
+        (companyProfile['company_name'] ?? '').trim().isEmpty) {
+      throw ArgumentError('Complete all required organization and currency settings');
+    }
+    const allowedCompanyKeys = {
+      'company_name', 'company_phone', 'company_email', 'company_country',
+      'company_city', 'company_area', 'company_address', 'company_website',
+      'company_registration', 'company_logo_base64',
+    };
+    final db = await database;
+    await db.transaction((txn) async {
+      final completed = await txn.query('app_settings',
+        columns: ['setting_value'],
+        where: "setting_key='organization_setup_complete'",
+        limit: 1);
+      if (completed.isNotEmpty && completed.first['setting_value'] == '1') {
+        throw StateError('Initial organization setup has already been completed');
+      }
+      final values = <String, String>{
+        'language': language,
+        'currency': normalizedCurrency,
+        'currency_country': countryName.trim(),
+        'currency_minor_digits': minorDigits.toString(),
+        'country_iso2': normalizedCountryCode,
+        'company_country': countryName.trim(),
+        'organization_setup_complete': '1',
+      };
+      for (final entry in companyProfile.entries) {
+        if (allowedCompanyKeys.contains(entry.key)) {
+          values[entry.key] = entry.value.trim();
+        }
+      }
+      for (final entry in values.entries) {
+        await txn.insert('app_settings', {
+          'setting_key': entry.key,
+          'setting_value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+}
