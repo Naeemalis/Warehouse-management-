@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_globe_picker/flutter_globe_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -138,8 +139,302 @@ class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
 }
 
 
+class FirstRunSetupGate extends StatefulWidget {
+  const FirstRunSetupGate({
+    super.key,
+    required this.language,
+    required this.onLanguage,
+    required this.child,
+  });
+
+  final String language;
+  final ValueChanged<String> onLanguage;
+  final Widget child;
+
+  @override
+  State<FirstRunSetupGate> createState() => _FirstRunSetupGateState();
+}
+
+class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
+  final WmsDatabase db = WmsDatabase.instance;
+  final companyName = TextEditingController();
+  final phone = TextEditingController();
+  final email = TextEditingController();
+  final city = TextEditingController();
+  final area = TextEditingController();
+  final address = TextEditingController();
+  GlobeCountry? country;
+  GlobeCurrency? currency;
+  String logoBase64 = '';
+  bool checking = true;
+  bool completed = false;
+  bool saving = false;
+  String? error;
+
+  String tr(String ar, String en, String fr) =>
+      widget.language == 'ar' ? ar : (widget.language == 'fr' ? fr : en);
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSetup();
+  }
+
+  Future<void> _checkSetup() async {
+    final done = await db.isInitialSetupComplete();
+    if (!mounted) return;
+    setState(() {
+      completed = done;
+      checking = false;
+    });
+  }
+
+  Future<void> _pickCountry() async {
+    final selected = await GlobePicker.country(
+      context,
+      search: const GlobeSearchConfig(
+        fields: [GlobeField.countryName, GlobeField.alpha2Code, GlobeField.dialCode],
+        autoFocus: true,
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      country = selected;
+      currency = selected.currency;
+      error = null;
+    });
+  }
+
+  Future<void> _pickCurrency() async {
+    final selected = await GlobePicker.currency(
+      context,
+      selected: currency?.code,
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      currency = selected;
+      error = null;
+    });
+  }
+
+  Future<void> _pickLogo() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+      withData: true,
+    );
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    final bytes = picked.files.single.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      setState(() => error = tr('تعذر قراءة ملف الشعار المختار','Could not read the selected logo','Impossible de lire le logo sélectionné'));
+      return;
+    }
+    if (bytes.length > 3 * 1024 * 1024) {
+      setState(() => error = tr('يجب ألا يتجاوز حجم الشعار 3 ميجابايت','Logo must be 3 MB or smaller','Le logo ne doit pas dépasser 3 Mo'));
+      return;
+    }
+    setState(() {
+      logoBase64 = base64Encode(bytes);
+      error = null;
+    });
+  }
+
+  Future<void> _completeSetup() async {
+    if (saving) return;
+    if (companyName.text.trim().isEmpty || country == null || currency == null) {
+      setState(() => error = tr(
+        'أدخل اسم المؤسسة واختر الدولة والعملة لإكمال الإعداد.',
+        'Enter the organization name and select a country and currency to continue.',
+        'Saisissez le nom de l’organisation et choisissez le pays et la devise pour continuer.',
+      ));
+      return;
+    }
+    setState(() { saving = true; error = null; });
+    try {
+      final selectedCountry = country!;
+      final selectedCurrency = currency!;
+      await db.completeInitialSetup(
+        language: widget.language,
+        countryName: selectedCountry.localizedName(Locale(widget.language)),
+        countryCode: selectedCountry.alpha2Code,
+        currencyCode: selectedCurrency.code,
+        minorDigits: selectedCurrency.decimalDigits,
+        companyProfile: {
+          'company_name': companyName.text.trim(),
+          'company_phone': phone.text.trim(),
+          'company_email': email.text.trim(),
+          'company_country': selectedCountry.localizedName(Locale(widget.language)),
+          'company_city': city.text.trim(),
+          'company_area': area.text.trim(),
+          'company_address': address.text.trim(),
+          'company_logo_base64': logoBase64,
+        },
+      );
+      if (mounted) setState(() => completed = true);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    companyName.dispose();
+    phone.dispose();
+    email.dispose();
+    city.dispose();
+    area.dispose();
+    address.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (checking) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (completed) return widget.child;
+
+    final selectedCountryName = country?.localizedName(Locale(widget.language));
+    final selectedCurrencyName = currency == null
+        ? null
+        : '${currency!.localizedName(Locale(widget.language))} (${currency!.code})';
+    return Directionality(
+      textDirection: widget.language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(tr('الإعداد الأول لنظام NaeemSoft WMS','NaeemSoft WMS initial setup','Configuration initiale de NaeemSoft WMS')),
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(18),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Icon(Icons.warehouse_rounded, size: 48),
+                        const SizedBox(height: 8),
+                        Text(
+                          tr('مرحباً بك — لنبدأ بإعداد المؤسسة','Welcome — let’s set up your organization','Bienvenue — configurons votre organisation'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 20),
+                        Text(tr('1. لغة واجهة النظام','1. Application language','1. Langue de l’application'),style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          value: widget.language,
+                          decoration: InputDecoration(labelText: tr('لغة المستخدم','User language','Langue de l’utilisateur')),
+                          items: const [
+                            DropdownMenuItem(value:'ar',child:Text('العربية')),
+                            DropdownMenuItem(value:'en',child:Text('English')),
+                            DropdownMenuItem(value:'fr',child:Text('Français')),
+                          ],
+                          onChanged: saving ? null : (value) {
+                            if (value != null) widget.onLanguage(value);
+                          },
+                        ),
+                        const SizedBox(height: 18),
+                        Text(tr('2. الدولة والعملة','2. Country and currency','2. Pays et devise'),style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: saving ? null : _pickCountry,
+                          icon: const Icon(Icons.public),
+                          label: Text(selectedCountryName ?? tr('اختر الدولة — جميع دول العالم','Choose a country — worldwide list','Choisir un pays — liste mondiale')),
+                        ),
+                        if (country != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text('${country!.flagEmoji}  ${country!.alpha2Code}',textAlign: TextAlign.center),
+                          ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: saving ? null : _pickCurrency,
+                          icon: const Icon(Icons.payments_outlined),
+                          label: Text(selectedCurrencyName ?? tr('اختر العملة','Choose currency','Choisir la devise')),
+                        ),
+                        if (currency != null)
+                          Text(
+                            tr('عدد الخانات العشرية: ${currency!.decimalDigits}','Decimal places: ${currency!.decimalDigits}','Décimales : ${currency!.decimalDigits}'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        const SizedBox(height: 18),
+                        Text(tr('3. بيانات المؤسسة','3. Organization details','3. Informations de l’organisation'),style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        if (logoBase64.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Image.memory(base64Decode(logoBase64),height:90,fit:BoxFit.contain),
+                          )
+                        else
+                          const Icon(Icons.business_outlined,size:42),
+                        OutlinedButton.icon(
+                          onPressed: saving ? null : _pickLogo,
+                          icon: const Icon(Icons.image_outlined),
+                          label: Text(tr('اختيار شعار المؤسسة (اختياري)','Choose organization logo (optional)','Choisir le logo (facultatif)')),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(controller:companyName,decoration:InputDecoration(
+                          labelText:tr('اسم المؤسسة *','Organization name *','Nom de l’organisation *'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:phone,maxLines:2,keyboardType:TextInputType.phone,decoration:InputDecoration(
+                          labelText:tr('أرقام التواصل (يمكن إدخال أكثر من رقم)','Contact phone number(s)','Téléphone(s) de contact'),
+                          hintText:tr('افصل بين الأرقام بفاصلة أو سطر جديد','Separate numbers with commas or new lines','Séparez les numéros par des virgules ou des lignes'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:email,keyboardType:TextInputType.emailAddress,decoration:InputDecoration(
+                          labelText:tr('البريد الإلكتروني (اختياري)','Email (optional)','E-mail (facultatif)'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:city,decoration:InputDecoration(
+                          labelText:tr('المدينة','City','Ville'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:area,decoration:InputDecoration(
+                          labelText:tr('المنطقة / الحي','Area / district','Zone / quartier'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:address,maxLines:2,decoration:InputDecoration(
+                          labelText:tr('العنوان التفصيلي','Detailed address','Adresse détaillée'))),
+                        if (error != null) ...[
+                          const SizedBox(height: 12),
+                          Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+                        ],
+                        const SizedBox(height: 18),
+                        FilledButton.icon(
+                          onPressed:saving ? null : _completeSetup,
+                          icon:saving
+                              ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2))
+                              : const Icon(Icons.check_circle_outline),
+                          label:Text(tr('حفظ الإعدادات والمتابعة','Save setup and continue','Enregistrer et continuer')),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          tr('سيظهر بعد ذلك إنشاء حساب المدير الأول. تبقى الجلسة مفتوحة حتى تسجيل الخروج اليدوي.',
+                             'Next, create the first administrator account. The session stays active until manual logout.',
+                             'Ensuite, créez le premier compte administrateur. La session reste active jusqu’à la déconnexion manuelle.'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await GlobeData.load();
   final database = await WmsDatabase.instance.database;
   final languageRows = await database.query(
     'app_settings',
@@ -264,14 +559,18 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
     ),
     home: DeveloperStartupGate(
       language: locale.languageCode,
-      child: AuthGate(
+      child: FirstRunSetupGate(
         language: locale.languageCode,
         onLanguage: _changeLanguage,
-        homeBuilder: (user, onLogout) => WarehouseHome(
+        child: AuthGate(
           language: locale.languageCode,
           onLanguage: _changeLanguage,
-          currentUser: user,
-          onLogout: onLogout,
+          homeBuilder: (user, onLogout) => WarehouseHome(
+            language: locale.languageCode,
+            onLanguage: _changeLanguage,
+            currentUser: user,
+            onLogout: onLogout,
+          ),
         ),
       ),
     ),
