@@ -852,7 +852,6 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                       price.clear();
                       expirySplits.clear();
                     });
-                    SystemSound.play(SystemSoundType.click);
                   },
                 ),
                 if(productSearch.text.isNotEmpty) IconButton(
