@@ -976,6 +976,32 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
     throw ArgumentError('Unsupported report type');
   }
 
+  Future<List<Map<String,Object?>>> periodDocumentReportLines({
+    required DateTime from,
+    required DateTime untilExclusive,
+    required String reportType,
+    String? partyName,
+  }) async {
+    if(!['issue','sale','receipt'].contains(reportType)) {
+      throw ArgumentError('Unsupported report type');
+    }
+    final database=await this.database;
+    final kind=reportType=='receipt'?'receipt':'issue';
+    final clauses=<String>['d.kind=?',"d.status='approved'",'d.approved_at>=?','d.approved_at<?'];
+    final args=<Object?>[kind,from.toIso8601String(),untilExclusive.toIso8601String()];
+    if(reportType=='sale')clauses.add("d.document_type='sale'");
+    if(reportType=='issue')clauses.add("d.document_type='standard'");
+    if(partyName!=null && partyName.isNotEmpty){clauses.add('d.party_name_snapshot=?');args.add(partyName);}
+    return database.rawQuery("""
+      SELECT d.document_no,d.party_name_snapshot,d.approved_at,
+        l.product_name_snapshot,l.entered_quantity,l.unit_name_snapshot,
+        l.unit_price_minor,(l.entered_quantity*l.unit_price_minor) line_total_minor
+      FROM documents d JOIN document_lines l ON l.document_id=d.id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY d.approved_at,d.id,l.id
+    """,args);
+  }
+
   Future<List<Map<String,Object?>>> periodDocumentReport({
     required DateTime from,
     required DateTime untilExclusive,
