@@ -590,6 +590,10 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   List<Map<String, Object?>> pending = [];
   bool loading = true;
   String currencyCode = '';
+  int minorDigits = 2;
+
+  int get _currencyScale => minorDigits == 0 ? 1 : (minorDigits == 1 ? 10 : (minorDigits == 2 ? 100 : 1000));
+  int moneyToMinor(double value) => (value * _currencyScale).round() * (1000 ~/ _currencyScale);
 
   static const Map<String, Map<String, String>> words = {
     'ar': {
@@ -681,8 +685,12 @@ class _WarehouseHomeState extends State<WarehouseHome> {
 
   Future<void> loadCurrency() async {
     final database = await db.database;
-    final rows = await database.query('app_settings', columns: ['setting_value'], where: 'setting_key=?', whereArgs: ['currency'], limit: 1);
-    if (mounted) setState(() => currencyCode = rows.isEmpty ? '' : (rows.first['setting_value'] as String));
+    final rows = await database.query('app_settings', columns: ['setting_key','setting_value'], where: "setting_key IN ('currency','currency_minor_digits')");
+    final values = <String,String>{for (final row in rows) row['setting_key'] as String: row['setting_value'] as String};
+    if (mounted) setState(() {
+      currencyCode = values['currency'] ?? '';
+      minorDigits = (int.tryParse(values['currency_minor_digits'] ?? '2') ?? 2).clamp(0,3);
+    });
   }
 
   Future<void> refresh() async {
@@ -1159,7 +1167,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 itemCount:units.length,
                 itemBuilder:(ctx,i){
                   final u=units[i];final active=unit?['id']==u['id'];
-                  final price=((u['sale_price_minor'] as num?)?.toDouble()??0)/100;
+                  final price=((u['sale_price_minor'] as num?)?.toDouble()??0)/1000;
                   return OutlinedButton(
                     style:OutlinedButton.styleFrom(
                       padding:const EdgeInsets.all(3),
@@ -1168,7 +1176,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                       Text(u['unit_name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis,
                         style:const TextStyle(fontWeight:FontWeight.bold,fontSize:12)),
-                      Text(price.toStringAsFixed(2),style:Theme.of(ctx).textTheme.labelSmall),
+                      Text(price.toStringAsFixed(minorDigits),style:Theme.of(ctx).textTheme.labelSmall),
                     ]));
                 })),
           ])),
@@ -1188,10 +1196,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           const Divider(height:10),
           Align(alignment:AlignmentDirectional.centerStart,child:Text(t('cart')+' ('+basket.length.toString()+')')),
           Expanded(flex:2,child:ListView.builder(itemCount:basket.length,itemBuilder:(ctx,i){
-            final l=basket[i];final total=(l['quantity'] as num)*(l['unit_price_minor'] as num)/100;
+            final l=basket[i];final total=(l['quantity'] as num)*(l['unit_price_minor'] as num)/1000;
             return ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(l['product_name'].toString()),
               subtitle:Text(l['quantity'].toString()+' × '+l['unit_name'].toString()),
-              trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(total.toStringAsFixed(2)),
+              trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(total.toStringAsFixed(minorDigits)),
                 IconButton(icon:const Icon(Icons.close),onPressed:()=>setLocal(()=>basket.removeAt(i)))]));
           })),
           SizedBox(width:double.infinity,child:FilledButton(onPressed:basket.isEmpty?null:()async{
@@ -1479,7 +1487,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             'product_id':productId,'product_name':product['name'],
             'unit_name':unit['unit_name'],'factor_to_base':lineFactor,
             'expiry_splits':receiving?expirySplits.map((s)=>Map<String,Object?>.from(s)).toList():null,
-            'quantity':q,'unit_price_minor':((double.tryParse(price.text.replaceAll(',','.'))??0)*100).round(),
+            'quantity':q,'unit_price_minor':moneyToMinor(double.tryParse(price.text.replaceAll(',','.'))??0),
           });
           quantity.clear();
           expirySplits.clear(); expiryQty.text='1';
@@ -1572,8 +1580,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final name=TextEditingController(text:'${product['name']}');
     final barcode=TextEditingController(text:'${product['code']??''}');
     final aliases=TextEditingController(text:'${product['search_aliases']??''}'.replaceAll(' | ', ', '));
-    final purchase=TextEditingController(text:'${((product['purchase_price_minor'] as num?)??0)/100}');
-    final issue=TextEditingController(text:'${((product['issue_price_minor'] as num?)??0)/100}');
+    final purchase=TextEditingController(text:'${((product['purchase_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)}');
+    final issue=TextEditingController(text:'${((product['issue_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)}');
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(tr3('تعديل المنتج','Edit product','Modifier le produit')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -1596,8 +1604,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if(ok==true){
       try{
         await db.updateProduct(productId:product['id'] as int,name:name.text,
-          purchasePriceMinor:((double.tryParse(purchase.text)??0)*100).round(),
-          issuePriceMinor:((double.tryParse(issue.text)??0)*100).round(),
+          purchasePriceMinor:moneyToMinor(double.tryParse(purchase.text)??0),
+          issuePriceMinor:moneyToMinor(double.tryParse(issue.text)??0),
           code:barcode.text.trim().isEmpty?null:barcode.text.trim(),
           aliases:aliases.text.split(RegExp(r'[,،;\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
         await refresh();
@@ -1766,7 +1774,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             final next=i+1<nested.length?(nested[i+1]['factor_to_base'] as num).toDouble():1.0;
             definitions.add(nested[i]['unit_name'].toString()+'='+(current/next).toString());
           }
-          rows.add({'code':(p['code']??'').toString(),'name':(p['name']??'').toString(),'category':(p['category']??'').toString(),'base_unit_name':baseName,'tracking_mode':(p['tracking_mode']??'count').toString(),'base_sale_price':base.isEmpty?'0':(((base.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'supply_sale_price':purchase.isEmpty?'0':(((purchase.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'unit_definitions':definitions.join(',')});
+          rows.add({'code':(p['code']??'').toString(),'name':(p['name']??'').toString(),'category':(p['category']??'').toString(),'base_unit_name':baseName,'tracking_mode':(p['tracking_mode']??'count').toString(),'base_sale_price':base.isEmpty?'0':(((base.first['sale_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits),'supply_sale_price':purchase.isEmpty?'0':(((purchase.first['sale_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits),'unit_definitions':definitions.join(',')});
         }
       }
       final bytes=MasterDataTransfer.encodeRows(headers,rows,csv:csv);
@@ -1897,13 +1905,14 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
   String money(Object? minor) {
-    final value = (((minor as num?)?.toDouble() ?? 0) / 100).toStringAsFixed(2);
+    final value = (((minor as num?)?.toDouble() ?? 0) / 1000).toStringAsFixed(minorDigits);
     return currencyCode.isEmpty ? value : '$value $currencyCode';
   }
 
   String pdfMoney(Object? minor) {
-    final value = ((minor as num?)?.toDouble() ?? 0) / 100;
-    final formatted = NumberFormat('#,##0.00', lang).format(value);
+    final value = ((minor as num?)?.toDouble() ?? 0) / 1000;
+    final pattern = '#,##0' + (minorDigits == 0 ? '' : '.${List.filled(minorDigits, '0').join()}');
+    final formatted = NumberFormat(pattern, lang).format(value);
     return currencyCode.isEmpty ? formatted : '$formatted $currencyCode';
   }
 
@@ -2998,7 +3007,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if(ok==true){
       final value=double.tryParse(amount.text.replaceAll(',','.'))??0;
       if(value<=0){message(tr3('أدخل مبلغاً صحيحاً','Enter a valid amount','Saisissez un montant valide'));return;}
-      await db.addSupplierPayment(supplierId:supplierId,amountMinor:(value*100).round(),
+      await db.addSupplierPayment(supplierId:supplierId,amountMinor:moneyToMinor(value),
         paymentDate:DateTime.now().toIso8601String(),method:method,
         referenceNo:reference.text,notes:notes.text);
       if(sheetContext.mounted){message(tr3('تم تسجيل الدفعة','Payment recorded','Paiement enregistré'));}
@@ -3028,7 +3037,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if(ok==true){
       final value=double.tryParse(amount.text.replaceAll(',','.'))??0;
       if(value<=0){message(tr3('أدخل مبلغاً صحيحاً','Enter a valid amount','Saisissez un montant valide'));return;}
-      await db.addCustomerPayment(customerId:customerId,amountMinor:(value*100).round(),
+      await db.addCustomerPayment(customerId:customerId,amountMinor:moneyToMinor(value),
         paymentDate:DateTime.now().toIso8601String(),method:method,
         referenceNo:reference.text,notes:notes.text);
       if(sheetContext.mounted){ message(tr3('تم تسجيل الدفعة','Payment recorded','Paiement enregistré')); }
