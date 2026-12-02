@@ -956,6 +956,68 @@ extension WmsCatalogOperations on WmsDatabase {
 
 
 extension WmsDailyReportsAndCancellation on WmsDatabase {
+  Future<List<Map<String,Object?>>> reportPartyOptions(String reportType) async {
+    final db=await database;
+    if(reportType=='receipt'){
+      return db.query('suppliers',columns:['id','name'],where:'is_active=1',orderBy:'name COLLATE NOCASE');
+    }
+    if(reportType=='sale'){
+      return db.query('customers',columns:['id','name'],where:'is_active=1',orderBy:'name COLLATE NOCASE');
+    }
+    if(reportType=='issue'){
+      return db.rawQuery("""
+        SELECT DISTINCT party_name_snapshot AS name
+        FROM documents
+        WHERE kind='issue' AND document_type='standard'
+          AND status='approved' AND COALESCE(party_name_snapshot,'')<>''
+        ORDER BY name COLLATE NOCASE
+      """);
+    }
+    throw ArgumentError('Unsupported report type');
+  }
+
+  Future<List<Map<String,Object?>>> periodDocumentReport({
+    required DateTime from,
+    required DateTime untilExclusive,
+    required String reportType,
+    String? partyName,
+  }) async {
+    if(!['issue','sale','receipt'].contains(reportType)) {
+      throw ArgumentError('Unsupported report type');
+    }
+    final database=await this.database;
+    final kind=reportType=='receipt'?'receipt':'issue';
+    final clauses=<String>[
+      'd.kind=?','d.status=\'approved\'','d.approved_at>=?','d.approved_at<?'
+    ];
+    final args=<Object?>[kind,from.toIso8601String(),untilExclusive.toIso8601String()];
+    if(reportType=='sale') clauses.add("d.document_type='sale'");
+    if(reportType=='issue') clauses.add("d.document_type='standard'");
+    if(partyName!=null && partyName.isNotEmpty){
+      clauses.add('d.party_name_snapshot=?');
+      args.add(partyName);
+    }
+    return database.rawQuery("""
+      SELECT d.id,d.document_no,d.kind,d.document_type,d.party_name_snapshot,
+        d.approved_at,d.created_at,
+        COALESCE(SUM(l.entered_quantity*l.unit_price_minor),0) total_minor,
+        COALESCE(SUM(l.base_quantity),0) total_base,
+        COUNT(l.id) line_count,
+        COALESCE((SELECT SUM(rl.entered_quantity*rl.unit_price_minor)
+          FROM documents rd JOIN document_lines rl ON rl.document_id=rd.id
+          WHERE rd.reference_document_id=d.id AND rd.status='approved'
+            AND rd.kind IN ('return_in','return_out')),0) returned_minor,
+        COALESCE((SELECT COUNT(*) FROM documents rd
+          WHERE rd.reference_document_id=d.id AND rd.status='approved'
+            AND rd.kind IN ('return_in','return_out')),0) return_count
+      FROM documents d
+      LEFT JOIN document_lines l ON l.document_id=d.id
+      WHERE ${clauses.join(' AND ')}
+      GROUP BY d.id
+      ORDER BY d.approved_at,d.id
+    """,args);
+  }
+
   Future<List<Map<String,Object?>>> dailyDocumentReport({
     required DateTime day,
     required String reportType,
