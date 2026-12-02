@@ -49,7 +49,8 @@ class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
   String? _lastCode;
   DateTime? _lastAcceptedAt;
   final MobileScannerController _controller = MobileScannerController(
-    detectionSpeed: DetectionSpeed.noDuplicates,
+    detectionSpeed: DetectionSpeed.normal,
+    detectionTimeoutMs: 700,
     autoStart: true,
   );
 
@@ -1273,6 +1274,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> editProduct(Map<String,Object?> product) async {
     final name=TextEditingController(text:'${product['name']}');
+    final barcode=TextEditingController(text:'${product['code']??''}');
     final aliases=TextEditingController(text:'${product['search_aliases']??''}'.replaceAll(' | ', ', '));
     final purchase=TextEditingController(text:'${((product['purchase_price_minor'] as num?)??0)/100}');
     final issue=TextEditingController(text:'${((product['issue_price_minor'] as num?)??0)/100}');
@@ -1280,6 +1282,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       title:Text(tr3('تعديل المنتج','Edit product','Modifier le produit')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(controller:name,decoration:InputDecoration(labelText:t('name'))),
+        const SizedBox(height:8),
+        TextField(controller:barcode,decoration:InputDecoration(labelText:tr3('الباركود / رمز الصنف','Barcode / Product code','Code-barres / Référence'))),
         const SizedBox(height:8),
         TextField(controller:aliases,maxLines:2,decoration:InputDecoration(
           labelText:tr3('أسماء بديلة للصنف','Alternative product names','Noms alternatifs'),
@@ -1298,6 +1302,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         await db.updateProduct(productId:product['id'] as int,name:name.text,
           purchasePriceMinor:((double.tryParse(purchase.text)??0)*100).round(),
           issuePriceMinor:((double.tryParse(issue.text)??0)*100).round(),
+          code:barcode.text.trim().isEmpty?null:barcode.text.trim(),
           aliases:aliases.text.split(RegExp(r'[,،;\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
         await refresh();
       }catch(e){message(e.toString());}
