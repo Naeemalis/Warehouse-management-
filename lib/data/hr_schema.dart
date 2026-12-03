@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 /// Local-first HR and cash-control schema. All monetary values use the
 /// application's canonical thousandths scale (x1000).
 Future<void> createHrSchema(DatabaseExecutor db) async {
+  await db.insert('permissions', {'permission_key':'hr.manage','label_ar':'إدارة الموظفين والموارد البشرية','module':'الموارد البشرية'}, conflictAlgorithm: ConflictAlgorithm.ignore);
   await db.execute('''CREATE TABLE IF NOT EXISTS hr_employees (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_no TEXT NOT NULL UNIQUE,
