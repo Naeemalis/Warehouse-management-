@@ -451,9 +451,13 @@ class WmsDatabase {
 
   Future<double> getAvailableStock(int productId) async {
     final db = await database;
-    final rows = await db.rawQuery('''SELECT COALESCE(SUM(CASE
-      WHEN direction = 'IN' THEN quantity_base ELSE -quantity_base END), 0) AS balance
-      FROM stock_movements WHERE product_id = ?''', [productId]);
+    final rows = await db.rawQuery('''SELECT
+      COALESCE((SELECT SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END)
+        FROM stock_movements WHERE product_id=?),0)
+      - COALESCE((SELECT SUM(CASE WHEN action='flag' THEN quantity_base
+        WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END)
+        FROM hr_inventory_condition_events WHERE product_id=? AND condition_type='damaged'),0) AS balance
+    ''', [productId,productId]);
     return (rows.first['balance'] as num?)?.toDouble() ?? 0;
   }
 
@@ -623,9 +627,13 @@ class WmsDatabase {
           nameByProduct[productId] = line['product_name_snapshot'] as String;
         }
         for (final entry in requestedByProduct.entries) {
-          final rows = await txn.rawQuery('''SELECT COALESCE(SUM(CASE
-            WHEN direction = 'IN' THEN quantity_base ELSE -quantity_base END), 0) AS balance
-            FROM stock_movements WHERE product_id = ?''', [entry.key]);
+          final rows = await txn.rawQuery('''SELECT
+            COALESCE((SELECT SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END)
+              FROM stock_movements WHERE product_id=?),0)
+            - COALESCE((SELECT SUM(CASE WHEN action='flag' THEN quantity_base
+              WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END)
+              FROM hr_inventory_condition_events WHERE product_id=? AND condition_type='damaged'),0) AS balance
+          ''', [entry.key,entry.key]);
           final balance = (rows.first['balance'] as num).toDouble();
           if (entry.value > balance) {
             throw StateError('Insufficient stock for ${nameByProduct[entry.key]}');
@@ -800,8 +808,11 @@ extension WmsCatalogOperations on WmsDatabase {
     return db.rawQuery('''
       SELECT p.*,
         COALESCE((SELECT GROUP_CONCAT(pa.alias, ' | ') FROM product_aliases pa WHERE pa.product_id=p.id), '') AS search_aliases,
-        COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity_base ELSE -m.quantity_base END)
-          FROM stock_movements m WHERE m.product_id=p.id),0) AS stock_base,
+        (COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity_base ELSE -m.quantity_base END)
+          FROM stock_movements m WHERE m.product_id=p.id),0)
+          - COALESCE((SELECT SUM(CASE WHEN c.action='flag' THEN c.quantity_base
+            WHEN c.action IN ('write_off','restore') THEN -c.quantity_base ELSE 0 END)
+            FROM hr_inventory_condition_events c WHERE c.product_id=p.id AND c.condition_type='damaged'),0)) AS stock_base,
         (SELECT MIN(b.expiry_date) FROM stock_batches b
           WHERE b.product_id=p.id AND b.expiry_date IS NOT NULL
           AND b.received_quantity_base-COALESCE((
