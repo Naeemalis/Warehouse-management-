@@ -14,7 +14,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 16,
+      version: 17,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -194,6 +194,12 @@ class WmsDatabase {
         }
         if (oldVersion < 16) {
           await createHrSchema(db);
+        }
+        if (oldVersion < 17) {
+          final leaveColumns = await db.rawQuery('PRAGMA table_info(hr_leaves)');
+          if (!leaveColumns.any((column) => column['name'] == 'created_by')) {
+            await db.execute('ALTER TABLE hr_leaves ADD COLUMN created_by INTEGER');
+          }
         }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
