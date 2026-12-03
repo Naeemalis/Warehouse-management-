@@ -158,7 +158,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
           Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(tr('تسجيل الحضور والانصراف من جهاز المؤسسة','Attendance from an institution device','Présence depuis un appareil de l’organisation'),style:Theme.of(context).textTheme.titleMedium),
             const SizedBox(height:8),
-            TextField(controller:deviceKey,decoration:InputDecoration(labelText:tr('معرّف الجهاز','Device key','Identifiant de l’appareil'))),
+            TextField(controller:deviceKey,readOnly:true,decoration:InputDecoration(labelText:tr('معرّف تثبيت التطبيق لهذا الجهاز','This installation device ID','Identifiant de cette installation'))),
             TextField(controller:deviceLabel,decoration:InputDecoration(labelText:tr('اسم الجهاز','Device label','Nom de l’appareil'))),
             Align(alignment:AlignmentDirectional.centerEnd,child:TextButton.icon(onPressed:_registerDevice,icon:const Icon(Icons.phonelink_setup),label:Text(tr('تسجيل هذا الجهاز','Register this device','Enregistrer cet appareil')))),
             if(devices.isNotEmpty)...[
