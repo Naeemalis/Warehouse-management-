@@ -158,7 +158,7 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
   await db.execute('CREATE INDEX IF NOT EXISTS idx_hr_employee_ledger ON hr_employee_ledger(employee_id, created_at)');
   await db.execute('''CREATE TABLE IF NOT EXISTS cashbox_transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    transaction_type TEXT NOT NULL CHECK(transaction_type IN ('salary_payment','employee_advance','expense_recovery','reversal')),
+    transaction_type TEXT NOT NULL CHECK(transaction_type IN ('salary_payment','employee_advance','expense_recovery','supplier_payment','customer_receipt','operating_expense','purchase_payment','reversal','other')),
     employee_id INTEGER REFERENCES hr_employees(id) ON DELETE RESTRICT,
     payroll_payment_id INTEGER REFERENCES hr_payroll_payments(id) ON DELETE RESTRICT,
     amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
