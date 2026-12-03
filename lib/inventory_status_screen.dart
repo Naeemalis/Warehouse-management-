@@ -22,7 +22,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     setState(()=>loading=true);
     final result=await db.inventoryConditionSummary();
     if(!mounted)return;
-    setState(()=>{rows=result,loading=false});
+    setState(() { rows=result; loading=false; });
   }
   String status(Map<String,Object?> p){
     final qty=(p['stock_base'] as num?)?.toDouble()??0;
