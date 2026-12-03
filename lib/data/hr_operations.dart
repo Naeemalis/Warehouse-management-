@@ -194,6 +194,96 @@ extension WmsHrOperations on WmsDatabase {
     ''');
   }
 
+  Future<void> writeOffDamagedInventory({
+    required int productId,
+    required double quantityBase,
+    required int approvedBy,
+    required String reason,
+  }) async {
+    if (quantityBase <= 0) throw ArgumentError('Quantity must be greater than zero');
+    final db = await database;
+    await db.transaction((txn) async {
+      final flaggedRows = await txn.rawQuery('''
+        SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
+          WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
+        FROM hr_inventory_condition_events
+        WHERE product_id=? AND condition_type='damaged'
+      ''',[productId]);
+      final flagged = (flaggedRows.first['flagged'] as num).toDouble();
+      if (quantityBase > flagged + 0.000001) {
+        throw StateError('Write-off quantity exceeds the damaged quantity already recorded');
+      }
+      final products = await txn.query('products',where:'id=? AND is_active=1',whereArgs:[productId],limit:1);
+      if (products.isEmpty) throw StateError('Product not found');
+      final product = products.first;
+      final batches = await txn.rawQuery('''
+        SELECT b.*,
+          b.received_quantity_base-COALESCE((
+            SELECT SUM(CASE
+              WHEN sm.direction='OUT' THEN a.quantity_base
+              WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
+              ELSE 0 END)
+            FROM stock_movement_allocations a
+            JOIN stock_movements sm ON sm.id=a.stock_movement_id
+            JOIN documents sd ON sd.id=sm.document_id
+            WHERE a.batch_id=b.id
+          ),0) available_base
+        FROM stock_batches b WHERE b.product_id=?
+        ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END,b.expiry_date,b.created_at,b.id
+      ''',[productId]);
+      var availableTotal = batches.fold<double>(0,(sum,b)=>sum+(b['available_base'] as num).toDouble());
+      if (quantityBase > availableTotal + 0.000001) {
+        throw StateError('Damaged quantity exceeds the physically available batch balance');
+      }
+      final now = DateTime.now().toIso8601String();
+      final documentId = await txn.insert('documents',{
+        'document_no':'DMG-WO-${DateTime.now().microsecondsSinceEpoch}',
+        'kind':'adjustment','document_type':'standard','status':'approved',
+        'party_type':'warehouse','party_name_snapshot':'Damaged stock write-off',
+        'notes':reason.trim(),'created_by':approvedBy,'created_at':now,
+        'submitted_at':now,'approved_by':approvedBy,'approved_at':now,
+      });
+      final baseUnit = product['base_unit_name'] as String;
+      final lineId = await txn.insert('document_lines',{
+        'document_id':documentId,'product_id':productId,
+        'product_name_snapshot':product['name'],'unit_name_snapshot':baseUnit,
+        'entered_quantity':quantityBase,'factor_to_base_snapshot':1.0,
+        'base_quantity':quantityBase,'unit_price_minor':0,
+        'packaging_note':'Damaged stock write-off','created_at':now,
+      });
+      final movementId = await txn.insert('stock_movements',{
+        'document_id':documentId,'document_line_id':lineId,
+        'product_id':productId,'direction':'OUT',
+        'quantity_base':quantityBase,'created_by':approvedBy,'created_at':now,
+      });
+      var remaining = quantityBase;
+      for (final batch in batches) {
+        if (remaining <= 0.000001) break;
+        final batchAvailable = (batch['available_base'] as num).toDouble();
+        if (batchAvailable <= 0) continue;
+        final take = batchAvailable < remaining ? batchAvailable : remaining;
+        await txn.insert('stock_movement_allocations',{
+          'stock_movement_id':movementId,'batch_id':batch['id'],
+          'quantity_base':take,'entered_quantity':take,
+          'unit_name_snapshot':baseUnit,'factor_to_base_snapshot':1.0,
+        });
+        remaining -= take;
+      }
+      await txn.insert('hr_inventory_condition_events',{
+        'product_id':productId,'condition_type':'damaged',
+        'quantity_base':quantityBase,'action':'write_off',
+        'reason':reason.trim(),'approved_by':approvedBy,'approved_at':now,
+        'created_by':approvedBy,'created_at':now,
+      });
+      await txn.insert('approval_history',{
+        'document_id':documentId,'action':'approved','actor_id':approvedBy,
+        'actor_name_snapshot':'User #$approvedBy','notes':'Damaged stock write-off',
+        'created_at':now,
+      });
+      availableTotal -= quantityBase;
+    });
+  }
+
   Future<int> flagInventoryCondition({
     required int productId,
     int? batchId,
