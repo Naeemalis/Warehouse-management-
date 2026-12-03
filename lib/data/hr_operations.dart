@@ -280,7 +280,6 @@ extension WmsHrOperations on WmsDatabase {
         'actor_name_snapshot':'User #$approvedBy','notes':'Damaged stock write-off',
         'created_at':now,
       });
-      availableTotal -= quantityBase;
     });
   }
 
