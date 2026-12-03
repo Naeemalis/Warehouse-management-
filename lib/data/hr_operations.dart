@@ -221,7 +221,7 @@ extension WmsHrOperations on WmsDatabase {
       'employee_id':employeeId,'leave_type':leaveType,
       'start_date':startDate,'end_date':endDate,
       'status':'pending','paid':paid?1:0,'reason':reason.trim(),
-      'created_at':DateTime.now().toIso8601String(),
+      'created_by':createdBy,'created_at':DateTime.now().toIso8601String(),
     });
   }
 
