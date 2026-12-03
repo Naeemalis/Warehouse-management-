@@ -206,6 +206,20 @@ extension WmsHrOperations on WmsDatabase {
     });
   }
 
+  Future<List<Map<String,Object?>>> pendingHrAdvances() async {
+    final db=await database;
+    return db.rawQuery("""
+      SELECT a.*,e.employee_no,e.full_name FROM hr_advances a
+      JOIN hr_employees e ON e.id=a.employee_id
+      WHERE a.status='pending' ORDER BY a.advance_date,a.id
+    """);
+  }
+
+  Future<List<Map<String,Object?>>> hrEmployeeLedger(int employeeId) async {
+    final db=await database;
+    return db.query('hr_employee_ledger',where:'employee_id=?',whereArgs:[employeeId],orderBy:'created_at DESC,id DESC');
+  }
+
   Future<void> approveHrAdvance({required int advanceId, required int approverId}) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -296,8 +310,8 @@ extension WmsHrOperations on WmsDatabase {
         final outstanding=await txn.rawQuery("SELECT COALESCE(SUM(amount_minor-deducted_minor),0) outstanding FROM hr_advances WHERE employee_id=? AND status='approved'",[employeeId]);
         final gross=base+allowances;
         final advanceAvailable=(outstanding.first['outstanding'] as num).toInt();
-        final advances=(gross-deductions).clamp(0,advanceAvailable);
-        final net=(gross-deductions-advances).clamp(0,1<<62);
+        final advances=(gross-deductions).clamp(0,advanceAvailable).toInt();
+        final net=(gross-deductions-advances).clamp(0,1<<62).toInt();
         final recordId=await txn.insert('hr_payroll_records',{
           'period_id':periodId,'employee_id':employeeId,'pay_type':payType,
           'base_minor':base,'additions_minor':allowances,
