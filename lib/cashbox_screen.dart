@@ -32,7 +32,12 @@ class _CashboxScreenState extends State<CashboxScreen> {
     setState(()=>loading=true);
     final database=await db.database;
     final settings=await database.query('app_settings',columns:['setting_value'],where:'setting_key=?',whereArgs:['cashbox_opening_balance_minor'],limit:1);
-    final openingValue=settings.isEmpty?0:int.tryParse(settings.first['setting_value'] as String)??0;
+    final seedBalance=settings.isEmpty?0:int.tryParse(settings.first['setting_value'] as String)??0;
+    final priorRows=await database.rawQuery("""
+      SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN amount_minor ELSE -amount_minor END),0) balance
+      FROM cashbox_transactions WHERE substr(created_at,1,10)<?
+    """,[today]);
+    final openingValue=seedBalance+(priorRows.first['balance'] as num).round();
     final rows=await database.rawQuery("""
       SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN amount_minor ELSE 0 END),0) cash_in,
              COALESCE(SUM(CASE WHEN direction='OUT' THEN amount_minor ELSE 0 END),0) cash_out
@@ -65,6 +70,31 @@ class _CashboxScreenState extends State<CashboxScreen> {
       cost=(costRows.first['total'] as num).round();
       loading=false;
     });
+  }
+
+  Future<void> editOpeningBalance() async {
+    final database=await db.database;
+    final rows=await database.query('app_settings',columns:['setting_value'],where:'setting_key=?',whereArgs:['cashbox_opening_balance_minor'],limit:1);
+    final initial=rows.isEmpty?'0':((int.tryParse(rows.first['setting_value'] as String??'0')??0)/1000).toStringAsFixed(3);
+    final controller=TextEditingController(text:initial);
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('الرصيد الافتتاحي للصندوق','Cashbox opening balance','Solde initial de caisse')),
+      content:TextField(controller:controller,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('المبلغ','Amount','Montant'))),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ','Save','Enregistrer'))),
+      ],
+    ));
+    if(ok==true){
+      final amount=double.tryParse(controller.text.trim().replaceAll(',','.'));
+      if(amount==null||amount<0){
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('أدخل مبلغاً صحيحاً غير سالب','Enter a valid non-negative amount','Saisissez un montant valide non négatif'))));
+      }else{
+        await database.insert('app_settings',{'setting_key':'cashbox_opening_balance_minor','setting_value':((amount*1000).round()).toString()},conflictAlgorithm:ConflictAlgorithm.replace);
+      }
+    }
+    controller.dispose();
+    await refresh();
   }
 
   Future<void> addMovement({required bool incoming}) async {
@@ -103,7 +133,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
   @override Widget build(BuildContext context)=>Directionality(
     textDirection:ar?TextDirection.rtl:TextDirection.ltr,
     child:Scaffold(
-      appBar:AppBar(title:Text(tr('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien')),actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh))]),
+      appBar:AppBar(title:Text(tr('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien')),actions:[IconButton(onPressed:editOpeningBalance,icon:const Icon(Icons.tune),tooltip:tr('الرصيد الافتتاحي','Opening balance','Solde initial')),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh))]),
       body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(
         onRefresh:refresh,
         child:ListView(padding:const EdgeInsets.all(12),children:[
