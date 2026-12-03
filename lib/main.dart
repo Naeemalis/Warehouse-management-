@@ -1841,11 +1841,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   Future<void> showApprovals() async {
     await refresh();
     if(!mounted)return;
+    var sheetPending=List<Map<String,Object?>>.from(pending);
+    final selectedReceipts=<int>{};
     await showModalBottomSheet<void>(
       context:context,isScrollControlled:true,
       builder:(ctx)=>StatefulBuilder(builder:(ctx,setSheet){
-        var sheetPending=List<Map<String,Object?>>.from(pending);
-        final selectedReceipts=<int>{};
         return Directionality(textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
           child:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(
             height:MediaQuery.of(ctx).size.height*.78,
