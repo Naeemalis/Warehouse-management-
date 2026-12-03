@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import 'wms_database.dart';
 
-String _hrPinHash(String value) => sha256.convert(utf8.encode(value)).toString();
+String _hrPinHash(String salt, String value) => sha256.convert(utf8.encode('$salt:$value')).toString();
+String _hrPinSalt() => List<int>.generate(16, (_) => Random.secure().nextInt(256)).map((v) => v.toRadixString(16).padLeft(2,'0')).join();
 
 extension WmsHrOperations on WmsDatabase {
   Future<List<Map<String,Object?>>> hrEmployees({bool activeOnly = true}) async {
@@ -39,10 +41,12 @@ extension WmsHrOperations on WmsDatabase {
     if (baseSalaryMinor < 0) throw ArgumentError('Salary cannot be negative');
     final db = await database;
     final now = DateTime.now().toIso8601String();
+    final pinSalt = _hrPinSalt();
     return db.insert('hr_employees', {
       'employee_no': employeeNo.trim(),
       'full_name': fullName.trim(),
-      'attendance_pin_hash': _hrPinHash(attendancePin),
+      'attendance_pin_hash': _hrPinHash(pinSalt, attendancePin),
+      'attendance_pin_salt': pinSalt,
       'pay_type': payType,
       'base_salary_minor': baseSalaryMinor,
       'phone': phone?.trim(),
@@ -99,7 +103,7 @@ extension WmsHrOperations on WmsDatabase {
         where: 'employee_no=? AND is_active=1', whereArgs: [employeeNo.trim()], limit: 1);
       if (employees.isEmpty) throw StateError('Employee number is invalid or employee is inactive');
       final employee = employees.first;
-      if (employee['attendance_pin_hash'] != _hrPinHash(pin)) {
+      if (employee['attendance_pin_hash'] != _hrPinHash(employee['attendance_pin_salt'] as String, pin)) {
         throw StateError('Incorrect attendance PIN');
       }
       final employeeId = employee['id'] as int;
