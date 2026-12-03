@@ -325,6 +325,21 @@ extension WmsHrOperations on WmsDatabase {
         'description':'Employee advance: ${advance['reason']}',
         'created_by':approverId,'created_at':now,
       });
+      final journalId=await txn.insert('accounting_journals',{
+        'journal_no':'HR-ADVANCE-$advanceId','entry_date':now.substring(0,10),
+        'source_type':'hr_employee_advance','source_id':advanceId,
+        'description':'Employee advance to employee #${advance['employee_id']}',
+        'status':'posted','created_by':approverId,'approved_by':approverId,
+        'posted_at':now,'created_at':now,
+      });
+      await txn.insert('accounting_journal_lines',{
+        'journal_id':journalId,'account_code':'1305','account_name_snapshot':'Employee advances receivable',
+        'debit_minor':advance['amount_minor'],'credit_minor':0,'description':'Advance issued',
+      });
+      await txn.insert('accounting_journal_lines',{
+        'journal_id':journalId,'account_code':'1000','account_name_snapshot':'Cash on hand',
+        'debit_minor':0,'credit_minor':advance['amount_minor'],'description':'Cash advance paid',
+      });
       await txn.insert('hr_employee_ledger',{
         'employee_id':advance['employee_id'],'entry_type':'advance_issued',
         'reference_table':'hr_advances','reference_id':advanceId,
@@ -377,11 +392,12 @@ extension WmsHrOperations on WmsDatabase {
         final absenceDays=(scheduledWorkdays-attended-paidLeaveDays).clamp(0,scheduledWorkdays);
         final payType=employee['pay_type'] as String;
         final rate=employee['base_salary_minor'] as int;
-        final base=payType=='daily' ? rate*attended : rate;
+        final paidDays=(attended+paidLeaveDays).clamp(0,scheduledWorkdays).toInt();
+        final base=payType=='daily' ? rate*paidDays : rate;
         final absenceDeduction=payType=='monthly' ? ((rate/scheduledWorkdays)*absenceDays).round() : 0;
         final components=await txn.query('hr_salary_components',
-          where:'employee_id=? AND is_active=1 AND (recurring=1 OR created_at>=?)',
-          whereArgs:[employeeId,'${periodStart}T00:00:00']);
+          where:'employee_id=? AND is_active=1 AND (recurring=1 OR (created_at>=? AND created_at<?))',
+          whereArgs:[employeeId,'${periodStart}T00:00:00',DateTime.parse(periodEnd).add(const Duration(days:1)).toIso8601String()]);
         var allowances=0,deductions=absenceDeduction;
         final items=<Map<String,Object?>>[];
         if(absenceDeduction>0) items.add({'item_type':'absence_deduction','description':'Absence deduction ($absenceDays days)','amount_minor':absenceDeduction,'source_table':null,'source_id':null});
