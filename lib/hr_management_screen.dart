@@ -105,7 +105,12 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     final no = TextEditingController();
     final name = TextEditingController();
     final phone = TextEditingController();
+    final address = TextEditingController();
+    final hireDate = TextEditingController(text:DateTime.now().toIso8601String().substring(0,10));
     final job = TextEditingController();
+    final rawDb=await db.database;
+    final departments=await rawDb.query('departments',orderBy:'name');
+    int? departmentId;
     final salary = TextEditingController();
     final newPin = TextEditingController();
     String payType = 'monthly';
@@ -116,7 +121,15 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
           TextField(controller:no,decoration:InputDecoration(labelText:tr('رقم الموظف','Employee number','Numéro employé'))),
           TextField(controller:name,decoration:InputDecoration(labelText:tr('اسم الموظف','Full name','Nom complet'))),
           TextField(controller:phone,keyboardType:TextInputType.phone,decoration:InputDecoration(labelText:tr('الهاتف','Phone','Téléphone'))),
+          TextField(controller:address,decoration:InputDecoration(labelText:tr('العنوان','Address','Adresse'))),
           TextField(controller:job,decoration:InputDecoration(labelText:tr('الوظيفة','Job title','Poste'))),
+          TextField(controller:hireDate,decoration:InputDecoration(labelText:tr('تاريخ التعيين YYYY-MM-DD','Hire date YYYY-MM-DD','Date d’embauche'))),
+          DropdownButtonFormField<int?>(
+            value:departmentId,
+            decoration:InputDecoration(labelText:tr('القسم','Department','Département')),
+            items:[DropdownMenuItem<int?>(value:null,child:Text(tr('بدون قسم','No department','Sans département'))),...departments.map((d)=>DropdownMenuItem<int?>(value:d['id'] as int,child:Text('${d['name']}')))],
+            onChanged:(v){departmentId=v;},
+          ),
           DropdownButtonFormField<String>(
             value:payType,
             decoration:InputDecoration(labelText:tr('نوع الراتب','Pay type','Type de rémunération')),
@@ -137,13 +150,13 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
         await db.addHrEmployee(
           employeeNo:no.text,fullName:name.text,attendancePin:newPin.text,
           payType:payType,baseSalaryMinor:_moneyMinor(salary.text),
-          phone:phone.text,jobTitle:job.text,
+          phone:phone.text,address:address.text,jobTitle:job.text,departmentId:departmentId,hireDate:hireDate.text.trim(),
         );
         _message(tr('تمت إضافة الموظف','Employee added','Employé ajouté'));
         await refresh();
       } catch(e) { _message(e.toString()); }
     }
-    no.dispose(); name.dispose(); phone.dispose(); job.dispose(); salary.dispose(); newPin.dispose();
+    no.dispose(); name.dispose(); phone.dispose(); address.dispose(); hireDate.dispose(); job.dispose(); salary.dispose(); newPin.dispose();
   }
 
   Future<void> _generatePayroll() async {
