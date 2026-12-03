@@ -1843,43 +1843,90 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if(!mounted)return;
     await showModalBottomSheet<void>(
       context:context,isScrollControlled:true,
-      builder:(ctx)=>Directionality(textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
-        child:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(
-          height:MediaQuery.of(ctx).size.height*.72,
-          child:Column(children:[
-            Text(t('approvals'),style:Theme.of(ctx).textTheme.titleLarge),
-            const SizedBox(height:12),
-            Expanded(child:pending.isEmpty?Center(child:Text(t('noPending'))):ListView.builder(
-              itemCount:pending.length,
-              itemBuilder:(ctx,i){
-                final doc=pending[i];
-                return Card(child:ListTile(
-                  title:Text('${doc['document_no']} · ${doc['party_name_snapshot']}'),
-                  subtitle:Text(doc['document_type']=='sale'?tr3('مبيعات','Sales','Ventes'):doc['kind']=='receipt'?t('receipt')
-                    :doc['kind']=='issue'?t('issue')
-                    :doc['kind']=='return_in'?tr3('مرتجع عميل','Customer return','Retour client')
-                    :tr3('مرتجع مورد','Supplier return','Retour fournisseur')),
-                  isThreeLine:false,
-                  trailing:Wrap(spacing:4,children:[
-                    IconButton(tooltip:t('approve'),icon:const Icon(Icons.check_circle,color:Colors.green),onPressed:() async {
-                      try { await db.approveDocument(documentId:doc['id'] as int,approverId:1); await refresh(); if(ctx.mounted)Navigator.pop(ctx); message(t('approved')); }
-                      catch(e){message(e.toString());}
-                    }),
-                    IconButton(tooltip:t('reject'),icon:const Icon(Icons.cancel,color:Colors.red),onPressed:() async {
-                      final reason=TextEditingController();
-                      final ok=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(
-                        title:Text(t('rejection')),content:TextField(controller:reason),
-                        actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(t('cancel'))),FilledButton(onPressed:()=>Navigator.pop(d,true),child:Text(t('confirm')))]));
-                      if(ok==true&&reason.text.trim().isNotEmpty){
-                        await db.rejectDocument(documentId:doc['id'] as int,userId:1,reason:reason.text);
-                        await refresh(); if(ctx.mounted)Navigator.pop(ctx);
-                      }
-                    }),
-                  ]),
-                ));
-              })),
-          ]),
-        )))),
+      builder:(ctx)=>StatefulBuilder(builder:(ctx,setSheet){
+        var sheetPending=List<Map<String,Object?>>.from(pending);
+        final selectedReceipts=<int>{};
+        return Directionality(textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
+          child:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(
+            height:MediaQuery.of(ctx).size.height*.78,
+            child:Column(children:[
+              Text(t('approvals'),style:Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height:8),
+              if(sheetPending.any((d)=>d['kind']=='receipt'))
+                Row(children:[
+                  Expanded(child:Text(tr3('حدد عدة فواتير استلام ثم اعتمدها دفعة واحدة','Select multiple receipt invoices and approve them together','Sélectionnez plusieurs réceptions pour les approuver ensemble'))),
+                  FilledButton.icon(
+                    onPressed:selectedReceipts.isEmpty?null:() async {
+                      final result=await db.approvePendingReceiptDocuments(
+                        documentIds:selectedReceipts.toList(),
+                        approverId:(widget.currentUser['id'] as num?)?.toInt()??1,
+                      );
+                      final success=result.values.where((v)=>v==null).length;
+                      final failed=result.values.where((v)=>v!=null).length;
+                      await refresh();
+                      setSheet((){
+                        sheetPending=List<Map<String,Object?>>.from(pending);
+                        selectedReceipts.clear();
+                      });
+                      message(tr3('تم اعتماد $success فاتورة، وتعذر اعتماد $failed','Approved $success invoices; $failed failed',' $success factures approuvées ; $failed échecs'));
+                    },
+                    icon:const Icon(Icons.done_all),
+                    label:Text(tr3('اعتماد المحدد','Approve selected','Approuver la sélection')),
+                  ),
+                ]),
+              if(sheetPending.any((d)=>d['kind']=='receipt'))
+                Align(alignment:AlignmentDirectional.centerStart,child:TextButton(
+                  onPressed:(){
+                    setSheet((){
+                      final ids=sheetPending.where((d)=>d['kind']=='receipt').map((d)=>d['id'] as int);
+                      if(selectedReceipts.length==ids.length){selectedReceipts.clear();}else{selectedReceipts.addAll(ids);}
+                    });
+                  },
+                  child:Text(tr3('تحديد / إلغاء تحديد فواتير الاستلام','Select / clear receipt invoices','Sélectionner / désélectionner les réceptions')),
+                )),
+              Expanded(child:sheetPending.isEmpty?Center(child:Text(t('noPending'))):ListView.builder(
+                itemCount:sheetPending.length,
+                itemBuilder:(ctx,i){
+                  final doc=sheetPending[i];
+                  final isReceipt=doc['kind']=='receipt';
+                  final id=doc['id'] as int;
+                  return Card(child:ListTile(
+                    leading:isReceipt?Checkbox(
+                      value:selectedReceipts.contains(id),
+                      onChanged:(v)=>setSheet(()=>v==true?selectedReceipts.add(id):selectedReceipts.remove(id)),
+                    ):const Icon(Icons.description_outlined),
+                    title:Text('${doc['document_no']} · ${doc['party_name_snapshot']}'),
+                    subtitle:Text(doc['document_type']=='sale'?tr3('مبيعات','Sales','Ventes'):isReceipt?t('receipt')
+                      :doc['kind']=='issue'?t('issue')
+                      :doc['kind']=='return_in'?tr3('مرتجع عميل','Customer return','Retour client')
+                      :tr3('مرتجع مورد','Supplier return','Retour fournisseur')),
+                    trailing:Wrap(spacing:4,children:[
+                      IconButton(tooltip:t('approve'),icon:const Icon(Icons.check_circle,color:Colors.green),onPressed:() async {
+                        try {
+                          await db.approveDocument(documentId:id,approverId:(widget.currentUser['id'] as num?)?.toInt()??1);
+                          await refresh();
+                          setSheet(()=>sheetPending=List<Map<String,Object?>>.from(pending));
+                          message(t('approved'));
+                        } catch(e){message(e.toString());}
+                      }),
+                      IconButton(tooltip:t('reject'),icon:const Icon(Icons.cancel,color:Colors.red),onPressed:() async {
+                        final reason=TextEditingController();
+                        final ok=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(
+                          title:Text(t('rejection')),content:TextField(controller:reason),
+                          actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(t('cancel'))),FilledButton(onPressed:()=>Navigator.pop(d,true),child:Text(t('confirm')))]));
+                        if(ok==true&&reason.text.trim().isNotEmpty){
+                          await db.rejectDocument(documentId:id,userId:(widget.currentUser['id'] as num?)?.toInt()??1,reason:reason.text);
+                          await refresh();
+                          setSheet(()=>sheetPending=List<Map<String,Object?>>.from(pending));
+                        }
+                        reason.dispose();
+                      }),
+                    ]),
+                  ));
+                })),
+            ]),
+          ))));
+      }),
     );
   }
 
