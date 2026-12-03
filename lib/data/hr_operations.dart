@@ -416,6 +416,9 @@ extension WmsHrOperations on WmsDatabase {
         }
         final outstanding=await txn.rawQuery("SELECT COALESCE(SUM(amount_minor-deducted_minor),0) outstanding FROM hr_advances WHERE employee_id=? AND status='approved'",[employeeId]);
         final gross=base+allowances;
+        // Payroll deductions cannot exceed gross earnings; any excess must be handled
+        // through a separately approved recovery rather than creating negative pay.
+        deductions=deductions.clamp(0,gross).toInt();
         final advanceAvailable=(outstanding.first['outstanding'] as num).toInt();
         final advances=(gross-deductions).clamp(0,advanceAvailable).toInt();
         final net=(gross-deductions-advances).clamp(0,1<<62).toInt();
