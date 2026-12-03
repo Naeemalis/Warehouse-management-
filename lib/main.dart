@@ -16,6 +16,7 @@ import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
+import 'hr_management_screen.dart';
 import 'auth_gate.dart';
 import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
@@ -726,6 +727,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='approvals') showApprovals();
               else if(v=='admin') showAccessAdmin();
               else if(v=='market') showMarketAnalytics();
+              else if(v=='hr') showHrManagement();
               else if(v=='company') showCompanyProfile();
               else if(v=='logout') widget.onLogout();
               else if(v=='ar'||v=='en'||v=='fr') widget.onLanguage(v);
@@ -743,6 +745,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'approvals',child:Text(t('approvals'))),
               PopupMenuItem(value:'admin',child:Text(tr3('المستخدمون والأقسام والصلاحيات','Users, Departments & Permissions','Utilisateurs, services et autorisations'))),
               PopupMenuItem(value:'market',child:Text(tr3('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché'))),
+              PopupMenuItem(value:'hr',child:Text(tr3('إدارة الموظفين والموارد البشرية','Employee & Human Resources','Gestion des ressources humaines'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
               PopupMenuItem(value:'logout',child:Text(tr3('تسجيل الخروج','Sign out','Déconnexion'))),
               const PopupMenuDivider(),
@@ -2430,6 +2433,25 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) =>
       ProductMarketAnalyticsScreen(language: lang, user: widget.currentUser)));
+  }
+
+  Future<void> showHrManagement() async {
+    final userId = (widget.currentUser['id'] as num?)?.toInt() ?? 1;
+    final allowed = await db.userHasPermission(userId, 'hr.manage');
+    if (!mounted) return;
+    if (!allowed) {
+      message(tr3('ليس لديك صلاحية إدارة الموارد البشرية. يجب منح صلاحية HR بشكل صريح.',
+        'You do not have explicit permission to manage HR.',
+        'Vous ne disposez pas de l’autorisation explicite pour gérer les RH.'));
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => HrManagementScreen(
+      language: lang,
+      currentUser: widget.currentUser,
+      currencyCode: currencyCode,
+      minorDigits: minorDigits,
+    )));
+    await refresh();
   }
 
   Future<void> showAccessAdmin() async {
