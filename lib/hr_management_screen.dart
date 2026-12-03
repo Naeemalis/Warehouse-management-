@@ -26,6 +26,13 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
   final pin = TextEditingController();
   final deviceKey = TextEditingController(text: 'institution-device-01');
   final deviceLabel = TextEditingController(text: 'Institution attendance device');
+  final payrollStart = TextEditingController(text: DateTime(DateTime.now().year,DateTime.now().month,1).toIso8601String().substring(0,10));
+  final payrollEnd = TextEditingController(text: DateTime.now().toIso8601String().substring(0,10));
+  final scheduledDays = TextEditingController(text: '26');
+  List<Map<String,Object?>> payrollPeriods = [];
+  List<Map<String,Object?>> payrollRecords = [];
+  List<Map<String,Object?>> pendingAdvances = [];
+  int? selectedPayrollPeriodId;
   List<Map<String,Object?>> employees = [];
   List<Map<String,Object?>> devices = [];
   List<Map<String,Object?>> attendance = [];
@@ -53,7 +60,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
 
   @override
   void dispose() {
-    employeeNo.dispose(); pin.dispose(); deviceKey.dispose(); deviceLabel.dispose();
+    employeeNo.dispose(); pin.dispose(); deviceKey.dispose(); deviceLabel.dispose(); payrollStart.dispose(); payrollEnd.dispose(); scheduledDays.dispose();
     super.dispose();
   }
 
@@ -63,14 +70,25 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
       db.hrEmployees(),
       db.pendingHrDevices(),
       db.hrAttendanceEvents(),
+      db.hrPayrollPeriods(),
+      db.pendingHrAdvances(),
     ]);
     if (!mounted) return;
     setState(() {
       employees = values[0];
       devices = values[1];
       attendance = values[2];
+      payrollPeriods = values[3];
+      pendingAdvances = values[4];
+      if(selectedPayrollPeriodId==null && payrollPeriods.isNotEmpty) selectedPayrollPeriodId=payrollPeriods.first['id'] as int;
       loading = false;
     });
+    if(selectedPayrollPeriodId!=null) await _loadPayrollRecords(selectedPayrollPeriodId!);
+  }
+
+  Future<void> _loadPayrollRecords(int periodId) async {
+    final result=await db.hrPayrollRecords(periodId);
+    if(mounted)setState(()=>payrollRecords=result);
   }
 
   void _message(String value) {
@@ -120,6 +138,101 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
       } catch(e) { _message(e.toString()); }
     }
     no.dispose(); name.dispose(); phone.dispose(); job.dispose(); salary.dispose(); newPin.dispose();
+  }
+
+  Future<void> _generatePayroll() async {
+    try {
+      final id=await db.generateHrPayroll(
+        periodStart:payrollStart.text.trim(),
+        periodEnd:payrollEnd.text.trim(),
+        scheduledWorkdays:int.parse(scheduledDays.text),
+        createdBy:(widget.currentUser['id'] as num?)?.toInt()??1,
+      );
+      setState(()=>selectedPayrollPeriodId=id);
+      await refresh();
+      _message(tr('تم إنشاء مسودة كشف الرواتب','Payroll draft generated','Brouillon de paie créé'));
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _approvePayroll() async {
+    if(selectedPayrollPeriodId==null)return;
+    try {
+      await db.approveHrPayrollPeriod(periodId:selectedPayrollPeriodId!,approverId:(widget.currentUser['id'] as num?)?.toInt()??1);
+      await refresh();
+      _message(tr('تم اعتماد كشف الرواتب وإنشاء القيود المحاسبية','Payroll approved and accounting journals posted','Paie approuvée et écritures comptables enregistrées'));
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _paySalary(Map<String,Object?> record) async {
+    final due=(record['net_minor'] as int)-(record['paid_minor'] as int);
+    if(due<=0)return;
+    final amount=TextEditingController(text:(due/1000).toStringAsFixed(widget.minorDigits));
+    final reference=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('دفع راتب الموظف','Pay employee salary','Payer le salaire')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('${record['full_name']} · ${_money(due)}'),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('المبلغ المدفوع','Payment amount','Montant payé'))),
+        TextField(controller:reference,decoration:InputDecoration(labelText:tr('رقم المرجع (اختياري)','Reference (optional)','Référence (facultatif)'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('تأكيد الدفع','Confirm payment','Confirmer le paiement')))],
+    ));
+    if(ok==true){
+      try {
+        await db.payHrPayrollRecord(
+          payrollRecordId:record['id'] as int,
+          amountMinor:_moneyMinor(amount.text),
+          paidBy:(widget.currentUser['id'] as num?)?.toInt()??1,
+          referenceNo:reference.text.trim().isEmpty?null:reference.text.trim(),
+        );
+        await refresh();
+      } catch(e) { _message(e.toString()); }
+    }
+    amount.dispose();reference.dispose();
+  }
+
+  Future<void> _addAdvance() async {
+    if(employees.isEmpty){_message(tr('أضف موظفاً أولاً','Add an employee first','Ajoutez d’abord un employé'));return;}
+    int employeeId=employees.first['id'] as int;
+    final amount=TextEditingController();
+    final reason=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+      title:Text(tr('تسجيل سلفة موظف','Record employee advance','Enregistrer une avance')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<int>(
+          value:employeeId,
+          items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),
+          onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);},
+        ),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة السلفة','Advance amount','Montant de l’avance'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب السلفة','Reason','Motif'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إرسال للاعتماد','Submit for approval','Soumettre')))],
+    )));
+    if(ok==true){
+      try {
+        await db.createHrAdvance(employeeId:employeeId,amountMinor:_moneyMinor(amount.text),reason:reason.text,createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);
+        await refresh();
+      } catch(e) { _message(e.toString()); }
+    }
+    amount.dispose();reason.dispose();
+  }
+
+  Future<void> _approveAdvance(Map<String,Object?> advance) async {
+    try {
+      await db.approveHrAdvance(advanceId:advance['id'] as int,approverId:(widget.currentUser['id'] as num?)?.toInt()??1);
+      await refresh();
+      _message(tr('اعتمدت السلفة وسجلت خروجاً من الصندوق','Advance approved and cashbox outflow recorded','Avance approuvée et sortie de caisse enregistrée'));
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _closePayroll() async {
+    if(selectedPayrollPeriodId==null)return;
+    try {
+      await db.closeHrPayrollPeriod(periodId:selectedPayrollPeriodId!,closedBy:(widget.currentUser['id'] as num?)?.toInt()??1);
+      await refresh();
+      _message(tr('أغلقت فترة الرواتب','Payroll period closed','Période de paie clôturée'));
+    } catch(e) { _message(e.toString()); }
   }
 
   Future<void> _registerDevice() async {
@@ -185,6 +298,53 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
             ]),
             const SizedBox(height:4),
             Text(tr('لا يعمل التسجيل إلا بعد اعتماد الجهاز من الإدارة. يحتفظ النظام بوقت العملية والجهاز والموظف.','Punching is enabled only after administrator approval. Each event stores its timestamp, device and employee.','Le pointage est activé après approbation. Chaque opération conserve l’heure, l’appareil et l’employé.'),style:Theme.of(context).textTheme.bodySmall),
+          ]))),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('الرواتب وكشوف المستحقات','Payroll and employee dues','Paie et soldes des employés'),style:Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:TextField(controller:payrollStart,decoration:InputDecoration(labelText:tr('من تاريخ','From','Du')))),
+              const SizedBox(width:8),
+              Expanded(child:TextField(controller:payrollEnd,decoration:InputDecoration(labelText:tr('إلى تاريخ','To','Au')))),
+            ]),
+            TextField(controller:scheduledDays,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('أيام العمل المجدولة في الفترة','Scheduled working days in period','Jours ouvrés prévus'))),
+            const SizedBox(height:8),
+            Wrap(spacing:8,runSpacing:8,children:[
+              FilledButton.icon(onPressed:_generatePayroll,icon:const Icon(Icons.calculate),label:Text(tr('إنشاء كشف الرواتب','Generate payroll','Générer la paie'))),
+              OutlinedButton.icon(onPressed:_addAdvance,icon:const Icon(Icons.payments_outlined),label:Text(tr('تسجيل سلفة','Record advance','Enregistrer avance'))),
+            ]),
+            if(payrollPeriods.isNotEmpty)...[
+              const Divider(),
+              DropdownButtonFormField<int>(
+                value:selectedPayrollPeriodId,
+                decoration:InputDecoration(labelText:tr('فترة الرواتب','Payroll period','Période de paie')),
+                items:payrollPeriods.map((p)=>DropdownMenuItem(value:p['id'] as int,child:Text('${p['period_start']} — ${p['period_end']} · ${p['status']}'))).toList(),
+                onChanged:(v)async{if(v!=null){setState(()=>selectedPayrollPeriodId=v);await _loadPayrollRecords(v);}},
+              ),
+              const SizedBox(height:8),
+              Wrap(spacing:8,children:[
+                FilledButton(onPressed:payrollPeriods.firstWhere((p)=>p['id']==selectedPayrollPeriodId)['status']=='draft'?_approvePayroll:null,child:Text(tr('اعتماد الكشف','Approve payroll','Approuver la paie'))),
+                OutlinedButton(onPressed:payrollPeriods.firstWhere((p)=>p['id']==selectedPayrollPeriodId)['status']=='approved'?_closePayroll:null,child:Text(tr('إغلاق الفترة بعد السداد','Close paid period','Clôturer la période payée'))),
+              ]),
+              ...payrollRecords.map((r){
+                final due=(r['net_minor'] as int)-(r['paid_minor'] as int);
+                return ListTile(
+                  contentPadding:EdgeInsets.zero,
+                  title:Text('${r['full_name']} · ${r['employee_no']}'),
+                  subtitle:Text('${tr('الصافي','Net','Net')}: ${_money(r['net_minor'])} · ${tr('المدفوع','Paid','Payé')}: ${_money(r['paid_minor'])} · ${tr('المتبقي','Remaining','Restant')}: ${_money(due)}'),
+                  trailing:due>0&&['approved','paid'].contains(r['status'])?IconButton(icon:const Icon(Icons.payments),tooltip:tr('دفع الراتب','Pay salary','Payer'),onPressed:()=>_paySalary(r)):Text(r['status'].toString()),
+                );
+              }),
+            ] else Text(tr('لا توجد كشوف رواتب بعد','No payroll periods yet','Aucune période de paie')),
+          ]))),
+          if(pendingAdvances.isNotEmpty) Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('سلف بانتظار الاعتماد','Advances awaiting approval','Avances en attente'),style:Theme.of(context).textTheme.titleMedium),
+            ...pendingAdvances.map((a)=>ListTile(
+              contentPadding:EdgeInsets.zero,
+              title:Text('${a['full_name']} · ${_money(a['amount_minor'])}'),
+              subtitle:Text('${a['reason']} · ${a['advance_date']}'),
+              trailing:TextButton(onPressed:()=>_approveAdvance(a),child:Text(tr('اعتماد وصرف','Approve & pay','Approuver et payer'))),
+            )),
           ]))),
           Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('${tr('الموظفون','Employees','Employés')} (${employees.length})',style:Theme.of(context).textTheme.titleMedium),
