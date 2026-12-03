@@ -1,5 +1,6 @@
 import '../domain/unit_conversion.dart';
 import 'market_analytics_schema.dart';
+import 'hr_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -13,7 +14,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 15,
+      version: 16,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -191,6 +192,9 @@ class WmsDatabase {
             'setting_value': '1000',
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
+        if (oldVersion < 16) {
+          await createHrSchema(db);
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
@@ -322,6 +326,7 @@ class WmsDatabase {
     await createMarketAnalyticsSchema(db);
     await createLandedCostSchema(db);
     await _createUserSessionSchema(db);
+    await createHrSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
