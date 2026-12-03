@@ -1,5 +1,7 @@
 import '../domain/unit_conversion.dart';
 import 'market_analytics_schema.dart';
+import 'hr_schema.dart';
+import 'stocktake_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -13,7 +15,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 13,
+      version: 20,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -60,7 +62,7 @@ class WmsDatabase {
             var remaining=(m['quantity_base'] as num).toDouble();
             final batches=await db.rawQuery("""
               SELECT b.*,b.received_quantity_base-COALESCE((
-                SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base WHEN sm.direction='IN' AND sd.kind='return_in' THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
+                SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
                 JOIN stock_movements sm ON sm.id=a.stock_movement_id
                 JOIN documents sd ON sd.id=sm.document_id
                 WHERE a.batch_id=b.id
@@ -109,6 +111,16 @@ class WmsDatabase {
         if (oldVersion < 13) {
           await createLandedCostSchema(db);
         }
+        if (oldVersion < 14) {
+          await db.execute('''CREATE TABLE IF NOT EXISTS product_aliases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            alias TEXT NOT NULL COLLATE NOCASE,
+            created_at TEXT NOT NULL,
+            UNIQUE(product_id, alias)
+          )''');
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_product_aliases_alias ON product_aliases(alias COLLATE NOCASE)');
+        }
         if (oldVersion == 8) {
           await db.execute("ALTER TABLE users ADD COLUMN password_salt TEXT NOT NULL DEFAULT ''");
         }
@@ -140,6 +152,64 @@ class WmsDatabase {
               (SELECT issue_price_minor FROM products WHERE products.id = product_units.product_id), 0
             )
           """);
+        }
+        if (oldVersion < 15) {
+          // Previous releases stored monetary values as cents (x100).
+          // The new canonical storage uses thousandths (x1000) so all
+          // currencies from 0 to 3 decimal places retain exact precision.
+          const moneyColumns = <String, List<String>>{
+            'products': ['purchase_price_minor', 'issue_price_minor'],
+            'product_units': ['sale_price_minor'],
+            'document_lines': ['unit_price_minor'],
+            'customer_payments': ['amount_minor'],
+            'supplier_payments': ['amount_minor'],
+            'supplier_product_terms': ['quoted_unit_cost_minor'],
+            'competitor_price_observations': ['observed_price_minor'],
+            'market_demand_observations': ['estimated_sales_value_minor'],
+            'market_size_estimates': ['total_market_sales_value_minor'],
+            'growth_opportunities': ['estimated_gross_margin_minor', 'estimated_investment_minor'],
+            'market_decisions': ['budget_minor'],
+            'landed_cost_items': ['supplier_unit_cost_minor'],
+            'landed_cost_charges': ['amount_minor'],
+          };
+          for (final entry in moneyColumns.entries) {
+            final tables = await db.rawQuery(
+              "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+              [entry.key],
+            );
+            if (tables.isEmpty) continue;
+            final columns = await db.rawQuery('PRAGMA table_info(${entry.key})');
+            final available = columns.map((c) => c['name'] as String).toSet();
+            for (final column in entry.value) {
+              if (available.contains(column)) {
+                await db.execute(
+                  'UPDATE ${entry.key} SET ${column}=CAST(ROUND(${column} * 10) AS INTEGER) WHERE ${column} IS NOT NULL',
+                );
+              }
+            }
+          }
+          await db.insert('app_settings', {
+            'setting_key': 'money_storage_scale',
+            'setting_value': '1000',
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        if (oldVersion < 16) {
+          await createHrSchema(db);
+        }
+        if (oldVersion < 17) {
+          final leaveColumns = await db.rawQuery('PRAGMA table_info(hr_leaves)');
+          if (!leaveColumns.any((column) => column['name'] == 'created_by')) {
+            await db.execute('ALTER TABLE hr_leaves ADD COLUMN created_by INTEGER');
+          }
+        }
+        if (oldVersion < 18) {
+          await createStocktakeSchema(db);
+        }
+        if (oldVersion < 19) {
+          await createHrSchema(db); // Adds cashbox.manage permission idempotently.
+        }
+        if (oldVersion < 20) {
+          await createHrSchema(db); // Installs cashbox sync triggers for party cash payments.
         }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
@@ -252,6 +322,14 @@ class WmsDatabase {
     await db.execute('CREATE INDEX idx_supplier_payments_supplier_date ON supplier_payments(supplier_id, payment_date)');
     await db.execute('CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
     await _createAccessControlSchema(db);
+    await db.execute('''CREATE TABLE IF NOT EXISTS product_aliases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      alias TEXT NOT NULL COLLATE NOCASE,
+      created_at TEXT NOT NULL,
+      UNIQUE(product_id, alias)
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_product_aliases_alias ON product_aliases(alias COLLATE NOCASE)');
     await db.execute('CREATE INDEX idx_product_units_product ON product_units(product_id)');
     await db.execute('CREATE UNIQUE INDEX idx_product_single_purchase_unit ON product_units(product_id) WHERE is_purchase_unit=1');
     await db.execute('CREATE INDEX idx_documents_status ON documents(status, kind)');
@@ -259,10 +337,13 @@ class WmsDatabase {
     await db.execute('CREATE INDEX idx_document_lines_reference ON document_lines(reference_document_line_id)');
     await db.execute('CREATE INDEX idx_movements_product ON stock_movements(product_id, created_at)');
     await db.insert('app_settings', {'setting_key': 'language', 'setting_value': 'ar'});
+    await db.insert('app_settings', {'setting_key': 'money_storage_scale', 'setting_value': '1000'});
     await _createExpiryTraceabilitySchema(db);
     await createMarketAnalyticsSchema(db);
     await createLandedCostSchema(db);
     await _createUserSessionSchema(db);
+    await createHrSchema(db);
+    await createStocktakeSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
@@ -346,6 +427,7 @@ class WmsDatabase {
     await db.insert('app_settings', {
       'setting_key':'company_name','setting_value':''
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    await createHrSchema(db);
   }
 
   Future<void> _createExpiryTraceabilitySchema(DatabaseExecutor db) async {
@@ -387,9 +469,13 @@ class WmsDatabase {
 
   Future<double> getAvailableStock(int productId) async {
     final db = await database;
-    final rows = await db.rawQuery('''SELECT COALESCE(SUM(CASE
-      WHEN direction = 'IN' THEN quantity_base ELSE -quantity_base END), 0) AS balance
-      FROM stock_movements WHERE product_id = ?''', [productId]);
+    final rows = await db.rawQuery('''SELECT
+      COALESCE((SELECT SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END)
+        FROM stock_movements WHERE product_id=?),0)
+      - COALESCE((SELECT SUM(CASE WHEN action='flag' THEN quantity_base
+        WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END)
+        FROM hr_inventory_condition_events WHERE product_id=? AND condition_type='damaged'),0) AS balance
+    ''', [productId,productId]);
     return (rows.first['balance'] as num?)?.toDouble() ?? 0;
   }
 
@@ -397,7 +483,7 @@ class WmsDatabase {
   Future<double> _batchAvailableBase(DatabaseExecutor txn, int batchId) async {
     final rows = await txn.rawQuery("""
       SELECT b.received_quantity_base-COALESCE((
-        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind='return_in' THEN -a.quantity_base ELSE 0 END)
+        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind IN ('return_in','adjustment') THEN -a.quantity_base ELSE 0 END)
         FROM stock_movement_allocations a
         JOIN stock_movements m ON m.id=a.stock_movement_id
         JOIN documents d ON d.id=m.document_id
@@ -559,9 +645,13 @@ class WmsDatabase {
           nameByProduct[productId] = line['product_name_snapshot'] as String;
         }
         for (final entry in requestedByProduct.entries) {
-          final rows = await txn.rawQuery('''SELECT COALESCE(SUM(CASE
-            WHEN direction = 'IN' THEN quantity_base ELSE -quantity_base END), 0) AS balance
-            FROM stock_movements WHERE product_id = ?''', [entry.key]);
+          final rows = await txn.rawQuery('''SELECT
+            COALESCE((SELECT SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END)
+              FROM stock_movements WHERE product_id=?),0)
+            - COALESCE((SELECT SUM(CASE WHEN action='flag' THEN quantity_base
+              WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END)
+              FROM hr_inventory_condition_events WHERE product_id=? AND condition_type='damaged'),0) AS balance
+          ''', [entry.key,entry.key]);
           final balance = (rows.first['balance'] as num).toDouble();
           if (entry.value > balance) {
             throw StateError('Insufficient stock for ${nameByProduct[entry.key]}');
@@ -735,8 +825,12 @@ extension WmsCatalogOperations on WmsDatabase {
     final db = await database;
     return db.rawQuery('''
       SELECT p.*,
-        COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity_base ELSE -m.quantity_base END)
-          FROM stock_movements m WHERE m.product_id=p.id),0) AS stock_base,
+        COALESCE((SELECT GROUP_CONCAT(pa.alias, ' | ') FROM product_aliases pa WHERE pa.product_id=p.id), '') AS search_aliases,
+        (COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity_base ELSE -m.quantity_base END)
+          FROM stock_movements m WHERE m.product_id=p.id),0)
+          - COALESCE((SELECT SUM(CASE WHEN c.action='flag' THEN c.quantity_base
+            WHEN c.action IN ('write_off','restore') THEN -c.quantity_base ELSE 0 END)
+            FROM hr_inventory_condition_events c WHERE c.product_id=p.id AND c.condition_type='damaged'),0)) AS stock_base,
         (SELECT MIN(b.expiry_date) FROM stock_batches b
           WHERE b.product_id=p.id AND b.expiry_date IS NOT NULL
           AND b.received_quantity_base-COALESCE((
@@ -773,6 +867,7 @@ extension WmsCatalogOperations on WmsDatabase {
     required List<Map<String, Object?>> units,
     String? code,
     String? category,
+    List<String> aliases = const [],
   }) async {
     if (name.trim().isEmpty || baseUnit.trim().isEmpty) {
       throw ArgumentError('Product name and base unit are required');
@@ -801,6 +896,14 @@ extension WmsCatalogOperations on WmsDatabase {
           'is_purchase_unit': (u['is_purchase_unit'] as bool? ?? false) ? 1 : 0,
           'created_at': now,
         });
+      }
+      final seenAliases = <String>{name.trim().toLowerCase()};
+      for (final rawAlias in aliases) {
+        final alias = rawAlias.trim();
+        if (alias.isEmpty || !seenAliases.add(alias.toLowerCase())) continue;
+        await txn.insert('product_aliases', {
+          'product_id': id, 'alias': alias, 'created_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
       return id;
     });
@@ -954,12 +1057,248 @@ extension WmsCatalogOperations on WmsDatabase {
 }
 
 
+
+extension WmsDailyReportsAndCancellation on WmsDatabase {
+  Future<List<Map<String,Object?>>> reportPartyOptions(String reportType) async {
+    final db=await database;
+    if(reportType=='receipt'){
+      return db.query('suppliers',columns:['id','name'],where:'is_active=1',orderBy:'name COLLATE NOCASE');
+    }
+    if(reportType=='sale'){
+      return db.query('customers',columns:['id','name'],where:'is_active=1',orderBy:'name COLLATE NOCASE');
+    }
+    if(reportType=='issue'){
+      return db.rawQuery("""
+        SELECT DISTINCT party_name_snapshot AS name
+        FROM documents
+        WHERE kind='issue' AND document_type='standard'
+          AND status='approved' AND COALESCE(party_name_snapshot,'')<>''
+        ORDER BY name COLLATE NOCASE
+      """);
+    }
+    throw ArgumentError('Unsupported report type');
+  }
+
+  Future<List<Map<String,Object?>>> periodDocumentReportLines({
+    required DateTime from,
+    required DateTime untilExclusive,
+    required String reportType,
+    String? partyName,
+  }) async {
+    if(!['issue','sale','receipt'].contains(reportType)) {
+      throw ArgumentError('Unsupported report type');
+    }
+    final database=await this.database;
+    final kind=reportType=='receipt'?'receipt':'issue';
+    final clauses=<String>['d.kind=?',"d.status='approved'",'d.approved_at>=?','d.approved_at<?'];
+    final args=<Object?>[kind,from.toIso8601String(),untilExclusive.toIso8601String()];
+    if(reportType=='sale')clauses.add("d.document_type='sale'");
+    if(reportType=='issue')clauses.add("d.document_type='standard'");
+    if(partyName!=null && partyName.isNotEmpty){clauses.add('d.party_name_snapshot=?');args.add(partyName);}
+    return database.rawQuery("""
+      SELECT d.document_no,d.party_name_snapshot,d.approved_at,
+        l.product_name_snapshot,l.entered_quantity,l.unit_name_snapshot,
+        l.unit_price_minor,(l.entered_quantity*l.unit_price_minor) line_total_minor
+      FROM documents d JOIN document_lines l ON l.document_id=d.id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY d.approved_at,d.id,l.id
+    """,args);
+  }
+
+  Future<List<Map<String,Object?>>> periodDocumentReport({
+    required DateTime from,
+    required DateTime untilExclusive,
+    required String reportType,
+    String? partyName,
+  }) async {
+    if(!['issue','sale','receipt'].contains(reportType)) {
+      throw ArgumentError('Unsupported report type');
+    }
+    final database=await this.database;
+    final kind=reportType=='receipt'?'receipt':'issue';
+    final clauses=<String>[
+      'd.kind=?','d.status=\'approved\'','d.approved_at>=?','d.approved_at<?'
+    ];
+    final args=<Object?>[kind,from.toIso8601String(),untilExclusive.toIso8601String()];
+    if(reportType=='sale') clauses.add("d.document_type='sale'");
+    if(reportType=='issue') clauses.add("d.document_type='standard'");
+    if(partyName!=null && partyName.isNotEmpty){
+      clauses.add('d.party_name_snapshot=?');
+      args.add(partyName);
+    }
+    return database.rawQuery("""
+      SELECT d.id,d.document_no,d.kind,d.document_type,d.party_name_snapshot,
+        d.approved_at,d.created_at,
+        COALESCE(SUM(l.entered_quantity*l.unit_price_minor),0) total_minor,
+        COALESCE(SUM(l.base_quantity),0) total_base,
+        COUNT(l.id) line_count,
+        COALESCE((SELECT SUM(rl.entered_quantity*rl.unit_price_minor)
+          FROM documents rd JOIN document_lines rl ON rl.document_id=rd.id
+          WHERE rd.reference_document_id=d.id AND rd.status='approved'
+            AND rd.kind IN ('return_in','return_out')),0) returned_minor,
+        COALESCE((SELECT COUNT(*) FROM documents rd
+          WHERE rd.reference_document_id=d.id AND rd.status='approved'
+            AND rd.kind IN ('return_in','return_out')),0) return_count
+      FROM documents d
+      LEFT JOIN document_lines l ON l.document_id=d.id
+      WHERE ${clauses.join(' AND ')}
+      GROUP BY d.id
+      ORDER BY d.approved_at,d.id
+    """,args);
+  }
+
+  Future<List<Map<String,Object?>>> dailyDocumentReport({
+    required DateTime day,
+    required String reportType,
+  }) async {
+    if (!['issue','sale','receipt'].contains(reportType)) {
+      throw ArgumentError('Unsupported daily report type');
+    }
+    final db=await database;
+    final start=DateTime(day.year,day.month,day.day).toIso8601String();
+    final end=DateTime(day.year,day.month,day.day+1).toIso8601String();
+    final kind=reportType=='receipt'?'receipt':'issue';
+    final clauses=<String>["d.kind=?","d.status='approved'","d.approved_at>=?","d.approved_at<?"];
+    final args=<Object?>[kind,start,end];
+    if(reportType=='sale'){
+      clauses.add("d.document_type='sale'");
+    }else if(reportType=='issue'){
+      clauses.add("d.document_type='standard'");
+    }
+    return db.rawQuery("""
+      SELECT d.id,d.document_no,d.kind,d.document_type,d.party_name_snapshot,
+        d.approved_at,d.created_at,
+        COALESCE(SUM(l.entered_quantity*l.unit_price_minor),0) total_minor,
+        COALESCE(SUM(l.base_quantity),0) total_base,
+        COUNT(l.id) line_count
+      FROM documents d
+      LEFT JOIN document_lines l ON l.document_id=d.id
+      WHERE ${clauses.join(' AND ')}
+      GROUP BY d.id
+      ORDER BY d.approved_at,d.id
+    """,args);
+  }
+
+  Future<void> cancelApprovedDocument({
+    required int documentId,
+    required int userId,
+    String? reason,
+  }) async {
+    final db=await database;
+    await db.transaction((txn) async {
+      final docs=await txn.query('documents',where:'id=?',whereArgs:[documentId],limit:1);
+      if(docs.isEmpty) throw StateError('Document not found');
+      final source=docs.first;
+      final kind=source['kind'] as String;
+      if(source['status']!='approved' || !['receipt','issue'].contains(kind)){
+        throw StateError('Only approved receipt, issue or sales invoices can be cancelled');
+      }
+      final sourceLines=await txn.query('document_lines',where:'document_id=?',whereArgs:[documentId],orderBy:'id');
+      if(sourceLines.isEmpty) throw StateError('Invoice has no lines');
+      for(final sourceLine in sourceLines){
+        final linkedReturns=await txn.rawQuery("""
+          SELECT COUNT(*) AS count FROM document_lines rl
+          JOIN documents rd ON rd.id=rl.document_id
+          WHERE rl.reference_document_line_id=?
+            AND rd.kind IN ('return_in','return_out')
+            AND rd.status IN ('pending_approval','approved')
+        """,[sourceLine['id']]);
+        if((linkedReturns.first['count'] as num).toInt()>0){
+          throw StateError('Cancel or reject linked return documents before cancelling this invoice');
+        }
+      }
+      final now=DateTime.now().toIso8601String();
+      final reversalId=await txn.insert('documents',{
+        'document_no':'REV-${source['document_no']}-${DateTime.now().microsecondsSinceEpoch}',
+        'kind':'adjustment','document_type':source['document_type']??'standard',
+        'status':'approved','party_type':source['party_type'],
+        'party_id':source['party_id'],'party_name_snapshot':source['party_name_snapshot'],
+        'notes':'Automatic stock reversal for cancelled invoice ${source['document_no']}. ${(reason??'').trim()}',
+        'reference_document_id':documentId,'created_by':userId,
+        'created_at':now,'submitted_at':now,'approved_by':userId,'approved_at':now,
+      });
+      for(final line in sourceLines){
+        final originalMovements=await txn.query('stock_movements',
+          where:'document_line_id=?',whereArgs:[line['id']],limit:1);
+        if(originalMovements.isEmpty) throw StateError('Original stock movement is missing for invoice line ${line['id']}');
+        final originalMovement=originalMovements.first;
+        final allocations=await txn.query('stock_movement_allocations',
+          where:'stock_movement_id=?',whereArgs:[originalMovement['id']],orderBy:'id');
+        if(allocations.isEmpty) throw StateError('Original stock batch allocations are missing');
+        final direction=kind=='issue'?'IN':'OUT';
+        if(kind=='receipt'){
+          var availableTotal=0.0;
+          for(final allocation in allocations){
+            final rows=await txn.rawQuery("""
+              SELECT b.received_quantity_base-COALESCE((
+                SELECT SUM(CASE
+                  WHEN sm.direction='OUT' THEN a.quantity_base
+                  WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
+                  ELSE 0 END)
+                FROM stock_movement_allocations a
+                JOIN stock_movements sm ON sm.id=a.stock_movement_id
+                JOIN documents sd ON sd.id=sm.document_id
+                WHERE a.batch_id=b.id
+              ),0) available_base
+              FROM stock_batches b WHERE b.id=?
+            """,[allocation['batch_id']]);
+            if(rows.isNotEmpty) availableTotal+=(rows.first['available_base'] as num).toDouble();
+          }
+          final required=(line['base_quantity'] as num).toDouble();
+          if(availableTotal+0.000001<required){
+            throw StateError('Cannot cancel receipt: some received goods have already been issued or returned to supplier');
+          }
+        }
+        final reversalLineId=await txn.insert('document_lines',{
+          'document_id':reversalId,'product_id':line['product_id'],
+          'product_name_snapshot':line['product_name_snapshot'],
+          'unit_name_snapshot':line['unit_name_snapshot'],
+          'entered_quantity':line['entered_quantity'],
+          'factor_to_base_snapshot':line['factor_to_base_snapshot'],
+          'base_quantity':line['base_quantity'],
+          'unit_price_minor':line['unit_price_minor'],
+          'packaging_note':'Cancellation reversal',
+          'created_at':now,'reference_document_line_id':line['id'],
+        });
+        final movementId=await txn.insert('stock_movements',{
+          'document_id':reversalId,'document_line_id':reversalLineId,
+          'product_id':line['product_id'],'direction':direction,
+          'quantity_base':line['base_quantity'],'created_by':userId,'created_at':now,
+        });
+        for(final allocation in allocations){
+          await txn.insert('stock_movement_allocations',{
+            'stock_movement_id':movementId,'batch_id':allocation['batch_id'],
+            'quantity_base':allocation['quantity_base'],
+            'entered_quantity':allocation['entered_quantity'],
+            'unit_name_snapshot':allocation['unit_name_snapshot'],
+            'factor_to_base_snapshot':allocation['factor_to_base_snapshot'],
+          });
+        }
+      }
+      await txn.update('documents',{
+        'status':'cancelled','rejection_reason':(reason??'').trim().isEmpty?'Cancelled by user':reason!.trim(),
+      },where:'id=?',whereArgs:[documentId]);
+      await txn.insert('approval_history',{
+        'document_id':documentId,'action':'cancelled','actor_id':userId,
+        'actor_name_snapshot':'User #$userId',
+        'notes':(reason??'').trim().isEmpty?'Invoice cancelled; stock reversed in document #$reversalId':reason!.trim(),
+        'created_at':now,
+      });
+      await txn.insert('audit_log',{
+        'entity_type':'document','entity_id':documentId,'action':'cancelled',
+        'actor_id':userId,'details':'Stock reversal document #$reversalId created',
+        'created_at':now,
+      });
+    });
+  }
+}
+
 extension WmsStockTraceability on WmsDatabase {
   Future<List<Map<String,Object?>>> productBatchBalances(int productId) async {
     final db=await database;
     return db.rawQuery("""
       SELECT b.*,b.received_quantity_base-COALESCE((
-        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind='return_in' THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
+        SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base WHEN m.direction='IN' AND d.kind IN ('return_in','adjustment') THEN -a.quantity_base ELSE 0 END) FROM stock_movement_allocations a
         JOIN stock_movements m ON m.id=a.stock_movement_id
         JOIN documents d ON d.id=m.document_id
         WHERE a.batch_id=b.id
@@ -1001,6 +1340,8 @@ extension WmsProductMaintenance on WmsDatabase {
     required String name,
     required int purchasePriceMinor,
     required int issuePriceMinor,
+    String? code,
+    List<String> aliases = const [],
   }) async {
     if (name.trim().isEmpty) throw ArgumentError('Product name is required');
     final db = await database;
@@ -1010,10 +1351,20 @@ extension WmsProductMaintenance on WmsDatabase {
       final now = DateTime.now().toIso8601String();
       await txn.update('products', {
         'name':name.trim(),
+        'code':code?.trim().isEmpty == true ? null : code?.trim(),
         'purchase_price_minor':purchasePriceMinor,
         'issue_price_minor':issuePriceMinor,
         'updated_at':now,
       }, where:'id=?', whereArgs:[productId]);
+      await txn.delete('product_aliases', where:'product_id=?', whereArgs:[productId]);
+      final seenAliases = <String>{name.trim().toLowerCase()};
+      for (final rawAlias in aliases) {
+        final alias = rawAlias.trim();
+        if (alias.isEmpty || !seenAliases.add(alias.toLowerCase())) continue;
+        await txn.insert('product_aliases', {
+          'product_id':productId, 'alias':alias, 'created_at':now,
+        }, conflictAlgorithm:ConflictAlgorithm.ignore);
+      }
       await txn.insert('audit_log', {
         'entity_type':'product','entity_id':productId,'action':'updated',
         'actor_id':1,
@@ -1293,3 +1644,199 @@ extension WmsCompanyProfile on WmsDatabase {
 
 }
 
+
+
+extension WmsCurrencySettings on WmsDatabase {
+  /// Currency becomes immutable after the first approved financial document
+  /// or recorded supplier/customer payment.
+  Future<bool> isCurrencyConfigurationLocked() async {
+    final db = await database;
+    final rows = await db.rawQuery("""
+      SELECT
+        (SELECT COUNT(*) FROM documents
+          WHERE status='approved' AND kind IN ('receipt','issue','return_in','return_out')) +
+        (SELECT COUNT(*) FROM customer_payments) +
+        (SELECT COUNT(*) FROM supplier_payments) AS activity_count
+    """);
+    return ((rows.first['activity_count'] as num?)?.toInt() ?? 0) > 0;
+  }
+
+  Future<Map<String, String>> currencyConfiguration() async {
+    final db = await database;
+    final rows = await db.query('app_settings',
+      where: "setting_key IN ('currency','currency_country','currency_minor_digits')");
+    final values = <String, String>{
+      for (final row in rows)
+        row['setting_key'] as String: row['setting_value'] as String,
+    };
+    return {
+      'currency': values['currency'] ?? '',
+      'country': values['currency_country'] ?? '',
+      'minor_digits': values['currency_minor_digits'] ?? '2',
+    };
+  }
+
+  Future<void> saveCurrencyConfiguration({
+    required String country,
+    required String currencyCode,
+    required int minorDigits,
+  }) async {
+    final normalizedCode = currencyCode.trim().toUpperCase();
+    if (country.trim().isEmpty ||
+        !RegExp(r'^[A-Z]{3}$').hasMatch(normalizedCode) ||
+        minorDigits < 0 || minorDigits > 3) {
+      throw ArgumentError('Invalid country or currency configuration');
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      final existing = await txn.query('app_settings',
+        where: "setting_key IN ('currency','currency_country','currency_minor_digits')");
+      final values = <String, String>{
+        for (final row in existing)
+          row['setting_key'] as String: row['setting_value'] as String,
+      };
+      final oldCode = values['currency'] ?? '';
+      final oldDigits = int.tryParse(values['currency_minor_digits'] ?? '2') ?? 2;
+      final lockedRows = await txn.rawQuery("""
+        SELECT
+          (SELECT COUNT(*) FROM documents
+            WHERE status='approved' AND kind IN ('receipt','issue','return_in','return_out')) +
+          (SELECT COUNT(*) FROM customer_payments) +
+          (SELECT COUNT(*) FROM supplier_payments) AS activity_count
+      """);
+      final locked = ((lockedRows.first['activity_count'] as num?)?.toInt() ?? 0) > 0;
+      if (locked && (oldCode != normalizedCode || oldDigits != minorDigits)) {
+        throw StateError('Currency is locked after the first approved invoice or payment');
+      }
+      for (final entry in <String, String>{
+        'currency': normalizedCode,
+        'currency_country': country.trim(),
+        'currency_minor_digits': minorDigits.toString(),
+      }.entries) {
+        await txn.insert('app_settings', {
+          'setting_key': entry.key,
+          'setting_value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+}
+
+
+extension WmsInitialSetup on WmsDatabase {
+  Future<bool> isInitialSetupComplete() async {
+    final db = await database;
+    final rows = await db.query('app_settings',
+      columns: ['setting_value'],
+      where: "setting_key='organization_setup_complete'",
+      limit: 1);
+    if (rows.isNotEmpty && rows.first['setting_value'] == '1') return true;
+
+    // Preserve existing installations: if the organization and currency were
+    // already configured before this first-run wizard was introduced, do not
+    // force the user through setup again after updating the APK.
+    final legacy = await db.query('app_settings',
+      columns: ['setting_key', 'setting_value'],
+      where: "setting_key IN ('company_name','currency')",
+    );
+    final values = <String, String>{
+      for (final row in legacy)
+        row['setting_key'] as String: row['setting_value'] as String,
+    };
+    if ((values['company_name'] ?? '').trim().isNotEmpty &&
+        (values['currency'] ?? '').trim().isNotEmpty) {
+      await db.insert('app_settings', {
+        'setting_key': 'organization_setup_complete',
+        'setting_value': '1',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> completeInitialSetup({
+    required String language,
+    required String countryName,
+    required String countryCode,
+    required String currencyCode,
+    required int minorDigits,
+    required Map<String, String> companyProfile,
+  }) async {
+    final normalizedCurrency = currencyCode.trim().toUpperCase();
+    final normalizedCountryCode = countryCode.trim().toUpperCase();
+    if (!{'ar', 'en', 'fr'}.contains(language) ||
+        countryName.trim().isEmpty ||
+        !RegExp(r'^[A-Z]{2}$').hasMatch(normalizedCountryCode) ||
+        !RegExp(r'^[A-Z]{3}$').hasMatch(normalizedCurrency) ||
+        minorDigits < 0 || minorDigits > 3 ||
+        (companyProfile['company_name'] ?? '').trim().isEmpty) {
+      throw ArgumentError('Complete all required organization and currency settings');
+    }
+    const allowedCompanyKeys = {
+      'company_name', 'company_phone', 'company_email', 'company_country',
+      'company_city', 'company_area', 'company_address', 'company_website',
+      'company_registration', 'company_logo_base64',
+    };
+    final db = await database;
+    await db.transaction((txn) async {
+      final completed = await txn.query('app_settings',
+        columns: ['setting_value'],
+        where: "setting_key='organization_setup_complete'",
+        limit: 1);
+      if (completed.isNotEmpty && completed.first['setting_value'] == '1') {
+        throw StateError('Initial organization setup has already been completed');
+      }
+      final values = <String, String>{
+        'language': language,
+        'currency': normalizedCurrency,
+        'currency_country': countryName.trim(),
+        'currency_minor_digits': minorDigits.toString(),
+        'money_storage_scale': '1000',
+        'country_iso2': normalizedCountryCode,
+        'company_country': countryName.trim(),
+        'organization_setup_complete': '1',
+      };
+      for (final entry in companyProfile.entries) {
+        if (allowedCompanyKeys.contains(entry.key)) {
+          values[entry.key] = entry.value.trim();
+        }
+      }
+      for (final entry in values.entries) {
+        await txn.insert('app_settings', {
+          'setting_key': entry.key,
+          'setting_value': entry.value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+}
+
+
+extension WmsBulkReceiptApproval on WmsDatabase {
+  /// Approves selected pending receipt invoices one by one. Each invoice is
+  /// posted atomically by approveDocument; failures are returned per invoice
+  /// so the user can see partial success without losing the remaining queue.
+  Future<Map<int,String?>> approvePendingReceiptDocuments({
+    required List<int> documentIds,
+    required int approverId,
+  }) async {
+    final results = <int,String?>{};
+    final uniqueIds = documentIds.toSet().toList();
+    for (final id in uniqueIds) {
+      try {
+        final db = await database;
+        final rows = await db.query('documents',
+          columns: ['id','kind','status'],
+          where: 'id=?', whereArgs: [id], limit: 1);
+        if (rows.isEmpty || rows.first['kind'] != 'receipt' || rows.first['status'] != 'pending_approval') {
+          throw StateError('Only pending receipt invoices can be approved in this batch');
+        }
+        await approveDocument(documentId: id, approverId: approverId);
+        results[id] = null;
+      } catch (error) {
+        results[id] = error.toString();
+      }
+    }
+    return results;
+  }
+}

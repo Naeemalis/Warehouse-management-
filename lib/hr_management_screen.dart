@@ -1,0 +1,509 @@
+import 'package:flutter/material.dart';
+import 'data/hr_operations.dart';
+import 'data/wms_database.dart';
+
+class HrManagementScreen extends StatefulWidget {
+  const HrManagementScreen({
+    super.key,
+    required this.language,
+    required this.currentUser,
+    required this.currencyCode,
+    required this.minorDigits,
+  });
+
+  final String language;
+  final Map<String,Object?> currentUser;
+  final String currencyCode;
+  final int minorDigits;
+
+  @override
+  State<HrManagementScreen> createState() => _HrManagementScreenState();
+}
+
+class _HrManagementScreenState extends State<HrManagementScreen> {
+  final db = WmsDatabase.instance;
+  final employeeNo = TextEditingController();
+  final pin = TextEditingController();
+  final deviceKey = TextEditingController(text: 'institution-device-01');
+  final deviceLabel = TextEditingController(text: 'Institution attendance device');
+  final payrollStart = TextEditingController(text: DateTime(DateTime.now().year,DateTime.now().month,1).toIso8601String().substring(0,10));
+  final payrollEnd = TextEditingController(text: DateTime.now().toIso8601String().substring(0,10));
+  final scheduledDays = TextEditingController(text: '26');
+  List<Map<String,Object?>> payrollPeriods = [];
+  List<Map<String,Object?>> payrollRecords = [];
+  List<Map<String,Object?>> pendingAdvances = [];
+  List<Map<String,Object?>> pendingLeaves = [];
+  List<Map<String,Object?>> pendingDiscipline = [];
+  int? selectedPayrollPeriodId;
+  List<Map<String,Object?>> employees = [];
+  List<Map<String,Object?>> devices = [];
+  List<Map<String,Object?>> attendance = [];
+  bool loading = true;
+
+  bool get ar => widget.language == 'ar';
+  String tr(String a,String e,String f) => ar ? a : (widget.language == 'fr' ? f : e);
+  int get _scale => 1000;
+  int _moneyMinor(String raw) {
+    final value = double.tryParse(raw.trim().replaceAll(',', '.')) ?? 0;
+    return (value * _scale).round();
+  }
+  String _money(Object? raw) {
+    final value = ((raw as num?)?.toDouble() ?? 0) / 1000;
+    return '${value.toStringAsFixed(widget.minorDigits)} ${widget.currencyCode}';
+  }
+
+  @override
+  void initState() { super.initState(); _loadDeviceIdentity(); refresh(); }
+
+  Future<void> _loadDeviceIdentity() async {
+    final identity = await db.hrDeviceIdentity();
+    if (mounted) setState(() => deviceKey.text = identity);
+  }
+
+  @override
+  void dispose() {
+    employeeNo.dispose(); pin.dispose(); deviceKey.dispose(); deviceLabel.dispose(); payrollStart.dispose(); payrollEnd.dispose(); scheduledDays.dispose();
+    super.dispose();
+  }
+
+  Future<void> refresh() async {
+    setState(() => loading = true);
+    final values = await Future.wait([
+      db.hrEmployees(),
+      db.pendingHrDevices(),
+      db.hrAttendanceEvents(),
+      db.hrPayrollPeriods(),
+      db.pendingHrAdvances(),
+      db.pendingHrLeaves(),
+      db.pendingHrDisciplinaryActions(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      employees = values[0];
+      devices = values[1];
+      attendance = values[2];
+      payrollPeriods = values[3];
+      pendingAdvances = values[4];
+      pendingLeaves = values[5];
+      pendingDiscipline = values[6];
+      if(selectedPayrollPeriodId==null && payrollPeriods.isNotEmpty) selectedPayrollPeriodId=payrollPeriods.first['id'] as int;
+      loading = false;
+    });
+    if(selectedPayrollPeriodId!=null) await _loadPayrollRecords(selectedPayrollPeriodId!);
+  }
+
+  Future<void> _loadPayrollRecords(int periodId) async {
+    final result=await db.hrPayrollRecords(periodId);
+    if(mounted)setState(()=>payrollRecords=result);
+  }
+
+  void _message(String value) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  Future<void> _addEmployee() async {
+    final no = TextEditingController();
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final address = TextEditingController();
+    final hireDate = TextEditingController(text:DateTime.now().toIso8601String().substring(0,10));
+    final job = TextEditingController();
+    final rawDb=await db.database;
+    final departments=await rawDb.query('departments',orderBy:'name');
+    int? departmentId;
+    final salary = TextEditingController();
+    final newPin = TextEditingController();
+    String payType = 'monthly';
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx,setDialog) => AlertDialog(
+        title: Text(tr('إضافة موظف','Add employee','Ajouter un employé')),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller:no,decoration:InputDecoration(labelText:tr('رقم الموظف','Employee number','Numéro employé'))),
+          TextField(controller:name,decoration:InputDecoration(labelText:tr('اسم الموظف','Full name','Nom complet'))),
+          TextField(controller:phone,keyboardType:TextInputType.phone,decoration:InputDecoration(labelText:tr('الهاتف','Phone','Téléphone'))),
+          TextField(controller:address,decoration:InputDecoration(labelText:tr('العنوان','Address','Adresse'))),
+          TextField(controller:job,decoration:InputDecoration(labelText:tr('الوظيفة','Job title','Poste'))),
+          TextField(controller:hireDate,decoration:InputDecoration(labelText:tr('تاريخ التعيين YYYY-MM-DD','Hire date YYYY-MM-DD','Date d’embauche'))),
+          DropdownButtonFormField<int?>(
+            value:departmentId,
+            decoration:InputDecoration(labelText:tr('القسم','Department','Département')),
+            items:[DropdownMenuItem<int?>(value:null,child:Text(tr('بدون قسم','No department','Sans département'))),...departments.map((d)=>DropdownMenuItem<int?>(value:d['id'] as int,child:Text('${d['name']}')))],
+            onChanged:(v){departmentId=v;},
+          ),
+          DropdownButtonFormField<String>(
+            value:payType,
+            decoration:InputDecoration(labelText:tr('نوع الراتب','Pay type','Type de rémunération')),
+            items:[DropdownMenuItem(value:'monthly',child:Text(tr('شهري','Monthly','Mensuel'))),DropdownMenuItem(value:'daily',child:Text(tr('يومي','Daily','Journalier')))],
+            onChanged:(v){if(v!=null)setDialog(()=>payType=v);},
+          ),
+          TextField(controller:salary,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة الراتب','Salary amount','Montant du salaire'))),
+          TextField(controller:newPin,keyboardType:TextInputType.number,obscureText:true,decoration:InputDecoration(labelText:tr('رمز الحضور (4 أرقام على الأقل)','Attendance PIN (4+ digits)','Code de présence (4 chiffres min.)'))),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ','Save','Enregistrer'))),
+        ],
+      ),
+    ));
+    if(ok==true){
+      try {
+        await db.addHrEmployee(
+          employeeNo:no.text,fullName:name.text,attendancePin:newPin.text,
+          payType:payType,baseSalaryMinor:_moneyMinor(salary.text),
+          phone:phone.text,address:address.text,jobTitle:job.text,departmentId:departmentId,hireDate:hireDate.text.trim(),
+        );
+        _message(tr('تمت إضافة الموظف','Employee added','Employé ajouté'));
+        await refresh();
+      } catch(e) { _message(e.toString()); }
+    }
+    no.dispose(); name.dispose(); phone.dispose(); address.dispose(); hireDate.dispose(); job.dispose(); salary.dispose(); newPin.dispose();
+  }
+
+  Future<void> _generatePayroll() async {
+    try {
+      final id=await db.generateHrPayroll(
+        periodStart:payrollStart.text.trim(),
+        periodEnd:payrollEnd.text.trim(),
+        scheduledWorkdays:int.parse(scheduledDays.text),
+        createdBy:(widget.currentUser['id'] as num?)?.toInt()??1,
+      );
+      setState(()=>selectedPayrollPeriodId=id);
+      await refresh();
+      _message(tr('تم إنشاء مسودة كشف الرواتب','Payroll draft generated','Brouillon de paie créé'));
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _approvePayroll() async {
+    if(selectedPayrollPeriodId==null)return;
+    try {
+      await db.approveHrPayrollPeriod(periodId:selectedPayrollPeriodId!,approverId:(widget.currentUser['id'] as num?)?.toInt()??1);
+      await refresh();
+      _message(tr('تم اعتماد كشف الرواتب وإنشاء القيود المحاسبية','Payroll approved and accounting journals posted','Paie approuvée et écritures comptables enregistrées'));
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _paySalary(Map<String,Object?> record) async {
+    final due=(record['net_minor'] as int)-(record['paid_minor'] as int);
+    if(due<=0)return;
+    final amount=TextEditingController(text:(due/1000).toStringAsFixed(widget.minorDigits));
+    final reference=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('دفع راتب الموظف','Pay employee salary','Payer le salaire')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('${record['full_name']} · ${_money(due)}'),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('المبلغ المدفوع','Payment amount','Montant payé'))),
+        TextField(controller:reference,decoration:InputDecoration(labelText:tr('رقم المرجع (اختياري)','Reference (optional)','Référence (facultatif)'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('تأكيد الدفع','Confirm payment','Confirmer le paiement')))],
+    ));
+    if(ok==true){
+      try {
+        await db.payHrPayrollRecord(
+          payrollRecordId:record['id'] as int,
+          amountMinor:_moneyMinor(amount.text),
+          paidBy:(widget.currentUser['id'] as num?)?.toInt()??1,
+          referenceNo:reference.text.trim().isEmpty?null:reference.text.trim(),
+        );
+        await refresh();
+      } catch(e) { _message(e.toString()); }
+    }
+    amount.dispose();reference.dispose();
+  }
+
+  Future<void> _addAdvance() async {
+    if(employees.isEmpty){_message(tr('أضف موظفاً أولاً','Add an employee first','Ajoutez d’abord un employé'));return;}
+    int employeeId=employees.first['id'] as int;
+    final amount=TextEditingController();
+    final reason=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+      title:Text(tr('تسجيل سلفة موظف','Record employee advance','Enregistrer une avance')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<int>(
+          value:employeeId,
+          items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),
+          onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);},
+        ),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة السلفة','Advance amount','Montant de l’avance'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب السلفة','Reason','Motif'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إرسال للاعتماد','Submit for approval','Soumettre')))],
+    )));
+    if(ok==true){
+      try {
+        await db.createHrAdvance(employeeId:employeeId,amountMinor:_moneyMinor(amount.text),reason:reason.text,createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);
+        await refresh();
+      } catch(e) { _message(e.toString()); }
+    }
+    amount.dispose();reason.dispose();
+  }
+
+  Future<void> _addLeave() async {
+    if(employees.isEmpty)return;
+    int employeeId=employees.first['id'] as int;
+    final start=TextEditingController(text:DateTime.now().toIso8601String().substring(0,10));
+    final end=TextEditingController(text:DateTime.now().toIso8601String().substring(0,10));
+    final reason=TextEditingController();
+    String type='annual';
+    bool paid=true;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+      title:Text(tr('تسجيل إجازة','Record leave','Enregistrer un congé')),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<int>(value:employeeId,items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);}),
+        DropdownButtonFormField<String>(value:type,items:['annual','sick','unpaid','emergency'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v){if(v!=null)setDialog(()=>type=v);}),
+        TextField(controller:start,decoration:InputDecoration(labelText:tr('من تاريخ YYYY-MM-DD','Start date YYYY-MM-DD','Date de début'))),
+        TextField(controller:end,decoration:InputDecoration(labelText:tr('إلى تاريخ YYYY-MM-DD','End date YYYY-MM-DD','Date de fin'))),
+        CheckboxListTile(value:paid,onChanged:(v)=>setDialog(()=>paid=v??false),title:Text(tr('إجازة مدفوعة','Paid leave','Congé payé'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('السبب','Reason','Motif'))),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ للإعتماد','Submit','Soumettre')))],
+    )));
+    if(ok==true){try{await db.createHrLeave(employeeId:employeeId,leaveType:type,startDate:start.text,endDate:end.text,paid:paid,reason:reason.text,createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);await refresh();}catch(e){_message(e.toString());}}
+    start.dispose();end.dispose();reason.dispose();
+  }
+
+  Future<void> _addDisciplinary() async {
+    if(employees.isEmpty)return;
+    int employeeId=employees.first['id'] as int;
+    String type='warning';
+    final reason=TextEditingController();
+    final amount=TextEditingController();
+    final date=TextEditingController(text:DateTime.now().toIso8601String().substring(0,10));
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+      title:Text(tr('تسجيل مخالفة أو إنذار','Record disciplinary action','Enregistrer une sanction')),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<int>(value:employeeId,items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);}),
+        DropdownButtonFormField<String>(value:type,items:['warning','penalty','other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v){if(v!=null)setDialog(()=>type=v);}),
+        TextField(controller:date,decoration:InputDecoration(labelText:tr('التاريخ YYYY-MM-DD','Date YYYY-MM-DD','Date'))),
+        if(type=='penalty')TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة الجزاء','Penalty amount','Montant de la pénalité'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب المخالفة','Reason','Motif'))),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إرسال للاعتماد','Submit','Soumettre')))],
+    )));
+    if(ok==true){try{await db.createHrDisciplinaryAction(employeeId:employeeId,actionType:type,reason:reason.text,actionDate:date.text,penaltyMinor:type=='penalty'?_moneyMinor(amount.text):0,createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);await refresh();}catch(e){_message(e.toString());}}
+    reason.dispose();amount.dispose();date.dispose();
+  }
+
+  Future<void> _addSalaryComponent() async {
+    if(employees.isEmpty)return;
+    int employeeId=employees.first['id'] as int;
+    String type='allowance';
+    bool recurring=true;
+    final label=TextEditingController();
+    final amount=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+      title:Text(tr('إضافة بدل أو خصم راتب','Add salary allowance or deduction','Ajouter une prime ou retenue')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<int>(value:employeeId,items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);}),
+        DropdownButtonFormField<String>(value:type,items:[DropdownMenuItem(value:'allowance',child:Text(tr('بدل / إضافة','Allowance','Prime'))),DropdownMenuItem(value:'deduction',child:Text(tr('خصم','Deduction','Retenue')))],onChanged:(v){if(v!=null)setDialog(()=>type=v);}),
+        TextField(controller:label,decoration:InputDecoration(labelText:tr('البيان','Description','Libellé'))),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('المبلغ','Amount','Montant'))),
+        CheckboxListTile(value:recurring,onChanged:(v)=>setDialog(()=>recurring=v??false),title:Text(tr('يتكرر كل فترة رواتب','Recurring each payroll','Récurrent à chaque paie'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ','Save','Enregistrer')))],
+    )));
+    if(ok==true){try{await db.addHrSalaryComponent(employeeId:employeeId,componentType:type,label:label.text,amountMinor:_moneyMinor(amount.text),recurring:recurring);_message(tr('تم حفظ عنصر الراتب','Salary component saved','Élément de paie enregistré'));}catch(e){_message(e.toString());}}
+    label.dispose();amount.dispose();
+  }
+
+  Future<void> _decideLeave(Map<String,Object?> leave,bool approve) async {
+    try{await db.decideHrLeave(leaveId:leave['id'] as int,approverId:(widget.currentUser['id'] as num?)?.toInt()??1,approve:approve);await refresh();}catch(e){_message(e.toString());}
+  }
+
+  Future<void> _decideDiscipline(Map<String,Object?> action,bool approve) async {
+    try{await db.decideHrDisciplinaryAction(actionId:action['id'] as int,approverId:(widget.currentUser['id'] as num?)?.toInt()??1,approve:approve);await refresh();}catch(e){_message(e.toString());}
+  }
+
+  Future<void> _showEmployeeLedger(Map<String,Object?> employee) async {
+    final rows=await db.hrEmployeeLedger(employee['id'] as int);
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('${tr('كشف حساب الموظف','Employee ledger','Grand livre employé')}: ${employee['full_name']}'),
+      content:SizedBox(width:480,height:420,child:rows.isEmpty?Center(child:Text(tr('لا توجد حركات','No ledger entries','Aucune écriture'))):ListView(children:rows.map((r)=>ListTile(
+        dense:true,title:Text('${r['description']}'),
+        subtitle:Text('${r['created_at']} · ${r['entry_type']}'),
+        trailing:Text('${_money(r['debit_minor'])} / ${_money(r['credit_minor'])}'),
+      )).toList())),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer')))],
+    ));
+  }
+
+  Future<void> _approveAdvance(Map<String,Object?> advance) async {
+    try {
+      await db.approveHrAdvance(advanceId:advance['id'] as int,approverId:(widget.currentUser['id'] as num?)?.toInt()??1);
+      await refresh();
+      _message(tr('اعتمدت السلفة وسجلت خروجاً من الصندوق','Advance approved and cashbox outflow recorded','Avance approuvée et sortie de caisse enregistrée'));
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _closePayroll() async {
+    if(selectedPayrollPeriodId==null)return;
+    try {
+      await db.closeHrPayrollPeriod(periodId:selectedPayrollPeriodId!,closedBy:(widget.currentUser['id'] as num?)?.toInt()??1);
+      await refresh();
+      _message(tr('أغلقت فترة الرواتب','Payroll period closed','Période de paie clôturée'));
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _registerDevice() async {
+    try {
+      await db.registerHrDevice(deviceKey:deviceKey.text,label:deviceLabel.text);
+      _message(tr('أرسل الجهاز للاعتماد الإداري قبل استخدامه','Device submitted; administrator approval is required','Appareil soumis : approbation administrateur requise'));
+      await refresh();
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _approveDevice(Map<String,Object?> device) async {
+    try {
+      await db.approveHrDevice(deviceId:device['id'] as int,approverId:(widget.currentUser['id'] as num?)?.toInt()??1);
+      _message(tr('تم اعتماد الجهاز','Device approved','Appareil approuvé'));
+      await refresh();
+    } catch(e) { _message(e.toString()); }
+  }
+
+  Future<void> _punch(String type) async {
+    try {
+      final result = await db.recordHrAttendance(
+        employeeNo:employeeNo.text,pin:pin.text,deviceKey:deviceKey.text,eventType:type,
+      );
+      pin.clear();
+      _message('${result['employee_name']} · ${type=='check_in'?tr('تم تسجيل الحضور','Check-in recorded','Arrivée enregistrée'):tr('تم تسجيل الانصراف','Check-out recorded','Départ enregistré')}');
+      await refresh();
+    } catch(e) { _message(e.toString()); }
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: ar ? TextDirection.rtl : TextDirection.ltr,
+    child: Scaffold(
+      appBar: AppBar(title:Text(tr('إدارة الموظفين والموارد البشرية','Human Resources','Ressources humaines'))),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed:_addEmployee,icon:const Icon(Icons.person_add),label:Text(tr('إضافة موظف','Add employee','Ajouter')),
+      ),
+      body: loading ? const Center(child:CircularProgressIndicator()) : RefreshIndicator(
+        onRefresh:refresh,
+        child: ListView(padding:const EdgeInsets.all(12),children:[
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('تسجيل الحضور والانصراف من جهاز المؤسسة','Attendance from an institution device','Présence depuis un appareil de l’organisation'),style:Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height:8),
+            TextField(controller:deviceKey,readOnly:true,decoration:InputDecoration(labelText:tr('معرّف تثبيت التطبيق لهذا الجهاز','This installation device ID','Identifiant de cette installation'))),
+            TextField(controller:deviceLabel,decoration:InputDecoration(labelText:tr('اسم الجهاز','Device label','Nom de l’appareil'))),
+            Align(alignment:AlignmentDirectional.centerEnd,child:TextButton.icon(onPressed:_registerDevice,icon:const Icon(Icons.phonelink_setup),label:Text(tr('تسجيل هذا الجهاز','Register this device','Enregistrer cet appareil')))),
+            if(devices.isNotEmpty)...[
+              Text(tr('أجهزة بانتظار اعتماد الإدارة','Devices awaiting approval','Appareils en attente d’approbation'),style:Theme.of(context).textTheme.titleSmall),
+              ...devices.map((d)=>ListTile(
+                contentPadding:EdgeInsets.zero,title:Text('${d['device_label']}'),
+                subtitle:Text('${d['device_key']}'),
+                trailing:TextButton(onPressed:()=>_approveDevice(d),child:Text(tr('اعتماد','Approve','Approuver'))),
+              )),
+            ],
+            const Divider(),
+            TextField(controller:employeeNo,decoration:InputDecoration(labelText:tr('رقم الموظف','Employee number','Numéro employé'))),
+            TextField(controller:pin,keyboardType:TextInputType.number,obscureText:true,decoration:InputDecoration(labelText:tr('رمز الموظف السري','Employee PIN','Code PIN'))),
+            const SizedBox(height:10),
+            Row(children:[
+              Expanded(child:FilledButton.icon(onPressed:()=>_punch('check_in'),icon:const Icon(Icons.login),label:Text(tr('تسجيل الحضور','Check in','Arrivée')))),
+              const SizedBox(width:8),
+              Expanded(child:OutlinedButton.icon(onPressed:()=>_punch('check_out'),icon:const Icon(Icons.logout),label:Text(tr('تسجيل الانصراف','Check out','Départ')))),
+            ]),
+            const SizedBox(height:4),
+            Text(tr('لا يعمل التسجيل إلا بعد اعتماد الجهاز من الإدارة. يحتفظ النظام بوقت العملية والجهاز والموظف.','Punching is enabled only after administrator approval. Each event stores its timestamp, device and employee.','Le pointage est activé après approbation. Chaque opération conserve l’heure, l’appareil et l’employé.'),style:Theme.of(context).textTheme.bodySmall),
+          ]))),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('الرواتب وكشوف المستحقات','Payroll and employee dues','Paie et soldes des employés'),style:Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:TextField(controller:payrollStart,decoration:InputDecoration(labelText:tr('من تاريخ','From','Du')))),
+              const SizedBox(width:8),
+              Expanded(child:TextField(controller:payrollEnd,decoration:InputDecoration(labelText:tr('إلى تاريخ','To','Au')))),
+            ]),
+            TextField(controller:scheduledDays,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('أيام العمل المجدولة في الفترة','Scheduled working days in period','Jours ouvrés prévus'))),
+            const SizedBox(height:8),
+            Wrap(spacing:8,runSpacing:8,children:[
+              OutlinedButton.icon(onPressed:_addLeave,icon:const Icon(Icons.event_available),label:Text(tr('إضافة إجازة','Add leave','Ajouter congé'))),
+              OutlinedButton.icon(onPressed:_addDisciplinary,icon:const Icon(Icons.gavel),label:Text(tr('مخالفة / إنذار','Discipline','Discipline'))),
+              OutlinedButton.icon(onPressed:_addSalaryComponent,icon:const Icon(Icons.add_card),label:Text(tr('بدل / خصم راتب','Allowance / deduction','Prime / retenue'))),
+            ]),
+            Wrap(spacing:8,runSpacing:8,children:[
+              FilledButton.icon(onPressed:_generatePayroll,icon:const Icon(Icons.calculate),label:Text(tr('إنشاء كشف الرواتب','Generate payroll','Générer la paie'))),
+              OutlinedButton.icon(onPressed:_addAdvance,icon:const Icon(Icons.payments_outlined),label:Text(tr('تسجيل سلفة','Record advance','Enregistrer avance'))),
+            ]),
+            if(payrollPeriods.isNotEmpty)...[
+              const Divider(),
+              DropdownButtonFormField<int>(
+                value:selectedPayrollPeriodId,
+                decoration:InputDecoration(labelText:tr('فترة الرواتب','Payroll period','Période de paie')),
+                items:payrollPeriods.map((p)=>DropdownMenuItem(value:p['id'] as int,child:Text('${p['period_start']} — ${p['period_end']} · ${p['status']}'))).toList(),
+                onChanged:(v)async{if(v!=null){setState(()=>selectedPayrollPeriodId=v);await _loadPayrollRecords(v);}},
+              ),
+              const SizedBox(height:8),
+              Wrap(spacing:8,children:[
+                FilledButton(onPressed:payrollPeriods.firstWhere((p)=>p['id']==selectedPayrollPeriodId)['status']=='draft'?_approvePayroll:null,child:Text(tr('اعتماد الكشف','Approve payroll','Approuver la paie'))),
+                OutlinedButton(onPressed:payrollPeriods.firstWhere((p)=>p['id']==selectedPayrollPeriodId)['status']=='approved'?_closePayroll:null,child:Text(tr('إغلاق الفترة بعد السداد','Close paid period','Clôturer la période payée'))),
+              ]),
+              ...payrollRecords.map((r){
+                final due=(r['net_minor'] as int)-(r['paid_minor'] as int);
+                return ListTile(
+                  contentPadding:EdgeInsets.zero,
+                  title:Text('${r['full_name']} · ${r['employee_no']}'),
+                  subtitle:Text('${tr('الصافي','Net','Net')}: ${_money(r['net_minor'])} · ${tr('المدفوع','Paid','Payé')}: ${_money(r['paid_minor'])} · ${tr('المتبقي','Remaining','Restant')}: ${_money(due)}'),
+                  trailing:due>0&&['approved','paid'].contains(r['status'])?IconButton(icon:const Icon(Icons.payments),tooltip:tr('دفع الراتب','Pay salary','Payer'),onPressed:()=>_paySalary(r)):Text(r['status'].toString()),
+                );
+              }),
+            ] else Text(tr('لا توجد كشوف رواتب بعد','No payroll periods yet','Aucune période de paie')),
+          ]))),
+          if(pendingLeaves.isNotEmpty) Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('طلبات إجازة بانتظار الاعتماد','Leave requests awaiting approval','Congés en attente'),style:Theme.of(context).textTheme.titleMedium),
+            ...pendingLeaves.map((l)=>ListTile(
+              contentPadding:EdgeInsets.zero,title:Text('${l['full_name']} · ${l['leave_type']}'),
+              subtitle:Text('${l['start_date']} — ${l['end_date']} · ${(l['paid'] as int)==1?tr('مدفوعة','Paid','Payé'):tr('غير مدفوعة','Unpaid','Non payé')}'),
+              trailing:Wrap(children:[
+                IconButton(icon:const Icon(Icons.check,color:Colors.green),onPressed:()=>_decideLeave(l,true)),
+                IconButton(icon:const Icon(Icons.close,color:Colors.red),onPressed:()=>_decideLeave(l,false)),
+              ]),
+            )),
+          ]))),
+          if(pendingDiscipline.isNotEmpty) Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('مخالفات بانتظار الاعتماد','Disciplinary actions awaiting approval','Sanctions en attente'),style:Theme.of(context).textTheme.titleMedium),
+            ...pendingDiscipline.map((a)=>ListTile(
+              contentPadding:EdgeInsets.zero,title:Text('${a['full_name']} · ${a['action_type']}'),
+              subtitle:Text('${a['reason']} · ${_money(a['penalty_minor'])}'),
+              trailing:Wrap(children:[
+                IconButton(icon:const Icon(Icons.check,color:Colors.green),onPressed:()=>_decideDiscipline(a,true)),
+                IconButton(icon:const Icon(Icons.close,color:Colors.red),onPressed:()=>_decideDiscipline(a,false)),
+              ]),
+            )),
+          ]))),
+          if(pendingAdvances.isNotEmpty) Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('سلف بانتظار الاعتماد','Advances awaiting approval','Avances en attente'),style:Theme.of(context).textTheme.titleMedium),
+            ...pendingAdvances.map((a)=>ListTile(
+              contentPadding:EdgeInsets.zero,
+              title:Text('${a['full_name']} · ${_money(a['amount_minor'])}'),
+              subtitle:Text('${a['reason']} · ${a['advance_date']}'),
+              trailing:TextButton(onPressed:()=>_approveAdvance(a),child:Text(tr('اعتماد وصرف','Approve & pay','Approuver et payer'))),
+            )),
+          ]))),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('${tr('الموظفون','Employees','Employés')} (${employees.length})',style:Theme.of(context).textTheme.titleMedium),
+            if(employees.isEmpty) Text(tr('لا يوجد موظفون بعد','No employees yet','Aucun employé')),
+            ...employees.map((e)=>ListTile(
+              contentPadding:EdgeInsets.zero,
+              leading:const CircleAvatar(child:Icon(Icons.person)),
+              title:Text('${e['full_name']}'),
+              subtitle:Text('${e['employee_no']} · ${e['job_title']??''} · ${e['pay_type']=='daily'?tr('يومي','Daily','Journalier'):tr('شهري','Monthly','Mensuel')}'),
+              trailing:Wrap(children:[Text(_money(e['base_salary_minor']),style:const TextStyle(fontWeight:FontWeight.w600)),IconButton(tooltip:tr('كشف الحساب','Employee ledger','Grand livre'),icon:const Icon(Icons.receipt_long),onPressed:()=>_showEmployeeLedger(e))]),
+            )),
+          ]))),
+          Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(tr('سجل الحضور الأخير','Recent attendance','Présences récentes'),style:Theme.of(context).textTheme.titleMedium),
+            if(attendance.isEmpty) Text(tr('لا توجد حركات حضور','No attendance events','Aucun pointage')),
+            ...attendance.take(30).map((a)=>ListTile(
+              dense:true,contentPadding:EdgeInsets.zero,
+              title:Text('${a['full_name']} · ${a['event_type']=='check_in'?tr('حضور','Check-in','Arrivée'):tr('انصراف','Check-out','Départ')}'),
+              subtitle:Text('${a['event_at']} · ${a['device_label']??a['device_key']}'),
+            )),
+          ]))),
+        ]),
+      ),
+    ),
+  );
+}

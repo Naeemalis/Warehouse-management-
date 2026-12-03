@@ -54,7 +54,7 @@ List<Map<String, Object?>> buildHierarchicalUnitDefinitions({
   }
   final rows = <Map<String, Object?>>[
     {'unit_name': baseUnitName.trim(), 'factor_to_base': 1.0,
-      'sale_price_minor': (baseSalePrice * 100).round(), 'is_purchase_unit': false}
+      'sale_price_minor': (baseSalePrice * 1000).round(), 'is_purchase_unit': false}
   ];
   var cumulative = 1.0;
   final factors = List<double>.filled(parsed.length, 1.0);
@@ -67,7 +67,7 @@ List<Map<String, Object?>> buildHierarchicalUnitDefinitions({
     rows.add({
       'unit_name': parsed[i].name,
       'factor_to_base': factors[i],
-      'sale_price_minor': (price * 100).round(),
+      'sale_price_minor': (price * 1000).round(),
       'is_purchase_unit': i == 0,
     });
   }

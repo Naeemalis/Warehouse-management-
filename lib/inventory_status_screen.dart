@@ -1,0 +1,217 @@
+import 'package:flutter/material.dart';
+import 'data/hr_operations.dart';
+import 'data/stocktake_operations.dart';
+import 'data/wms_database.dart';
+
+class InventoryStatusScreen extends StatefulWidget {
+  const InventoryStatusScreen({super.key,required this.language,required this.user});
+  final String language;
+  final Map<String,Object?> user;
+  @override
+  State<InventoryStatusScreen> createState()=>_InventoryStatusScreenState();
+}
+
+class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
+  final db=WmsDatabase.instance;
+  List<Map<String,Object?>> rows=[];
+  List<Map<String,Object?>> sessions=[];
+  List<Map<String,Object?>> stocktakeLines=[];
+  int? selectedSessionId;
+  bool loading=true;
+  String filter='all';
+  bool get ar=>widget.language=='ar';
+  String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
+  @override void initState(){super.initState();refresh();}
+  Future<void> refresh()async{
+    setState(()=>loading=true);
+    final values=await Future.wait([db.inventoryConditionSummary(),db.stocktakeSessions()]);
+    if(!mounted)return;
+    setState(() {
+      rows=values[0];
+      sessions=values[1];
+      if(selectedSessionId==null && sessions.isNotEmpty) selectedSessionId=sessions.first['id'] as int;
+      loading=false;
+    });
+    if(selectedSessionId!=null) await _loadStocktakeLines(selectedSessionId!);
+  }
+  String status(Map<String,Object?> p){
+    final qty=(p['stock_base'] as num?)?.toDouble()??0;
+    final min=(p['min_stock_base'] as num?)?.toDouble()??0;
+    final damaged=(p['damaged_flagged_base'] as num?)?.toDouble()??0;
+    final expiry=DateTime.tryParse(p['nearest_expiry_date']?.toString()??'');
+    final now=DateTime.now();
+    if(expiry!=null && !expiry.isAfter(DateTime(now.year,now.month,now.day)))return 'expired';
+    if(expiry!=null && expiry.difference(DateTime(now.year,now.month,now.day)).inDays<=30)return 'near';
+    if(qty<=0)return 'empty';
+    if(damaged>0)return 'damaged';
+    if(min>0 && qty<=min)return 'low';
+    final last=DateTime.tryParse(p['last_activity_at']?.toString()??'');
+    if(last!=null && now.difference(last).inDays>=30)return 'stagnant';
+    return 'good';
+  }
+  String label(String s)=>switch(s){
+    'expired'=>tr('منتهي الصلاحية','Expired','Expiré'),
+    'near'=>tr('قريب الانتهاء','Near expiry','Bientôt périmé'),
+    'empty'=>tr('نافد','Out of stock','Épuisé'),
+    'low'=>tr('قريب من النفاد','Low stock','Stock faible'),
+    'damaged'=>tr('به كمية تالفة مسجلة','Damaged quantity flagged','Quantité endommagée signalée'),
+    'stagnant'=>tr('راكد (30 يوماً بلا حركة)','Stagnant (30 days without movement)','Dormant (30 jours sans mouvement)'),
+    _=>tr('طبيعي','Normal','Normal'),
+  };
+  Future<void> _loadStocktakeLines(int sessionId)async{
+    final result=await db.stocktakeLines(sessionId);
+    if(mounted)setState(()=>stocktakeLines=result);
+  }
+
+  Future<void> _startStocktake()async{
+    try{
+      final id=await db.createStocktakeSession(createdBy:(widget.user['id'] as num?)?.toInt()??1);
+      setState(()=>selectedSessionId=id);
+      await refresh();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('بدأت جلسة جرد جديدة. أدخل الكمية الفعلية لكل صنف.','New stocktake started. Enter the physical count for each item.','Nouvel inventaire commencé. Saisissez le comptage physique de chaque article.'))));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+
+  Future<void> _countStocktakeLine(Map<String,Object?> line)async{
+    final controller=TextEditingController(text:line['counted_quantity_base']?.toString()??line['expected_quantity_base'].toString());
+    final notes=TextEditingController(text:line['notes']?.toString()??'');
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('${line['name']} · ${line['base_unit_name']}'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('${tr('الرصيد الدفتري','Book quantity','Quantité théorique')}: ${line['expected_quantity_base']}'),
+        TextField(controller:controller,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية الفعلية المعدودة','Physical counted quantity','Quantité réellement comptée'))),
+        TextField(controller:notes,decoration:InputDecoration(labelText:tr('ملاحظات','Notes','Remarques'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ العد','Save count','Enregistrer')))],
+    ));
+    if(ok==true){
+      try{
+        await db.recordStocktakeCount(lineId:line['id'] as int,countedQuantityBase:double.parse(controller.text),countedBy:(widget.user['id'] as num?)?.toInt()??1,notes:notes.text);
+        await _loadStocktakeLines(selectedSessionId!);
+        await refresh();
+      }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }
+    controller.dispose();notes.dispose();
+  }
+
+  Future<void> _approveStocktake()async{
+    if(selectedSessionId==null)return;
+    try{
+      await db.approveStocktakeSession(sessionId:selectedSessionId!,approvedBy:(widget.user['id'] as num?)?.toInt()??1);
+      await refresh();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم اعتماد الجرد وتسوية فروقات المخزون','Stocktake approved and inventory variances adjusted','Inventaire approuvé et écarts régularisés'))));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+
+  Future<void> flagDamaged(Map<String,Object?> p)async{
+    final qty=TextEditingController();
+    final reason=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('تسجيل كمية تالفة','Flag damaged quantity','Signaler une quantité endommagée')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('${p['name']} · ${p['base_unit_name']}'),
+        TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية التالفة','Damaged quantity','Quantité endommagée'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب التلف','Reason','Motif'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('تسجيل','Record','Enregistrer')))],
+    ));
+    if(ok==true){
+      try{
+        await db.flagInventoryCondition(productId:p['id'] as int,conditionType:'damaged',quantityBase:double.parse(qty.text),reason:reason.text,createdBy:(widget.user['id'] as num?)?.toInt()??1);
+        await refresh();
+      }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }
+    qty.dispose();reason.dispose();
+  }
+  Future<void> writeOffDamaged(Map<String,Object?> p)async{
+    final qty=TextEditingController();
+    final reason=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('اعتماد إتلاف كمية تالفة','Approve damaged stock write-off','Approuver la sortie du stock endommagé')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('${p['name']} · ${p['base_unit_name']}'),
+        Text('${tr('التالف المسجل','Flagged damaged','Endommagé signalé')}: ${p['damaged_flagged_base']}'),
+        TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية المراد استبعادها','Quantity to write off','Quantité à sortir'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب الإتلاف','Write-off reason','Motif de sortie'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد الإتلاف','Approve write-off','Approuver')))],
+    ));
+    if(ok==true){
+      try{
+        await db.writeOffDamagedInventory(
+          productId:p['id'] as int,
+          quantityBase:double.parse(qty.text),
+          approvedBy:(widget.user['id'] as num?)?.toInt()??1,
+          reason:reason.text,
+        );
+        await refresh();
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم استبعاد التالف من المخزون','Damaged stock written off','Stock endommagé sorti du stock'))));
+      }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }
+    qty.dispose();reason.dispose();
+  }
+
+  @override Widget build(BuildContext context)=>Directionality(
+    textDirection:ar?TextDirection.rtl:TextDirection.ltr,
+    child:Scaffold(
+      appBar:AppBar(title:Text(tr('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
+      body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(
+        onRefresh:refresh,
+        child:ListView(padding:const EdgeInsets.all(12),children:[
+          Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[
+              Expanded(child:Text(tr('الجرد الفعلي للمخزون','Physical stocktake','Inventaire physique'),style:Theme.of(context).textTheme.titleMedium)),
+              FilledButton.icon(onPressed:_startStocktake,icon:const Icon(Icons.playlist_add_check),label:Text(tr('بدء جرد','Start count','Démarrer'))),
+            ]),
+            if(sessions.isNotEmpty)...[
+              DropdownButtonFormField<int>(
+                value:selectedSessionId,
+                decoration:InputDecoration(labelText:tr('جلسة الجرد','Stocktake session','Session d’inventaire')),
+                items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${s['status']} · ${s['counted_count']}/${s['line_count']}'))).toList(),
+                onChanged:(v)async{if(v!=null){setState(()=>selectedSessionId=v);await _loadStocktakeLines(v);}},
+              ),
+              if(sessions.firstWhere((s)=>s['id']==selectedSessionId)['status']=='draft')
+                Align(alignment:AlignmentDirectional.centerEnd,child:FilledButton.icon(onPressed:_approveStocktake,icon:const Icon(Icons.verified),label:Text(tr('اعتماد الجرد وتسوية الفروقات','Approve count & adjust stock','Approuver et régulariser')))),
+              ...stocktakeLines.map((line){
+                final counted=line['counted_quantity_base'];
+                final variance=(line['variance_quantity_base'] as num?)?.toDouble();
+                return ListTile(
+                  dense:true,contentPadding:EdgeInsets.zero,
+                  title:Text('${line['name']}'),
+                  subtitle:Text('${tr('الدفتري','Expected','Théorique')}: ${line['expected_quantity_base']} · ${tr('المعدود','Counted','Compté')}: ${counted??'—'} · ${tr('الفرق','Variance','Écart')}: ${variance?.toStringAsFixed(3)??'—'} ${line['base_unit_name']}'),
+                  trailing:sessions.firstWhere((s)=>s['id']==selectedSessionId)['status']=='draft'?IconButton(icon:const Icon(Icons.edit_note),onPressed:()=>_countStocktakeLine(line)):null,
+                );
+              }),
+            ] else Text(tr('لا توجد جلسات جرد بعد','No stocktake sessions yet','Aucune session d’inventaire')),
+          ]))),
+          Wrap(spacing:8,runSpacing:8,children:[
+            for(final item in <String>['all','low','empty','near','expired','stagnant','damaged'])
+              ChoiceChip(label:Text(item=='all'?tr('الكل','All','Tout'):label(item)),selected:filter==item,onSelected:(_)=>setState(()=>filter=item)),
+          ]),
+          const SizedBox(height:8),
+          ...rows.where((p)=>filter=='all'||status(p)==filter).map((p){
+            final state=status(p);
+            final qty=(p['stock_base'] as num?)?.toDouble()??0;
+            final damaged=(p['damaged_flagged_base'] as num?)?.toDouble()??0;
+            final available=qty-damaged;
+            return Card(child:ListTile(
+              title:Text('${p['name']}'),
+              subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text('${tr('الرصيد الفعلي','Physical balance','Stock physique')}: $qty ${p['base_unit_name']}'),
+                Text('${tr('الصالح للصرف','Available to issue','Disponible à sortir')}: $available ${p['base_unit_name']}'),
+                if(damaged>0)Text('${tr('التالف المسجل','Flagged damaged','Endommagé signalé')}: $damaged ${p['base_unit_name']}'),
+                if(p['nearest_expiry_date']!=null)Text('${tr('أقرب صلاحية','Nearest expiry','Expiration la plus proche')}: ${p['nearest_expiry_date']}'),
+                Text(label(state),style:TextStyle(fontWeight:FontWeight.w600,color:state=='good'?Colors.green:Colors.deepOrange)),
+              ]),
+              isThreeLine:true,
+              trailing:Wrap(spacing:2,children:[
+                IconButton(tooltip:tr('تسجيل تالف','Flag damaged','Signaler endommagé'),icon:const Icon(Icons.report_problem_outlined),onPressed:()=>flagDamaged(p)),
+                if(damaged>0)IconButton(tooltip:tr('اعتماد استبعاد التالف','Approve write-off','Approuver la sortie'),icon:const Icon(Icons.delete_sweep_outlined),onPressed:()=>writeOffDamaged(p)),
+              ]),
+            ));
+          }),
+        ]),
+      ),
+    ),
+  );
+}

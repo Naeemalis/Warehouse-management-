@@ -27,6 +27,9 @@ class _ProductMarketAnalyticsScreenState
   bool canManageDemand = false;
   bool canManageDecisions = false;
   bool canViewConfidential = false;
+  int minorDigits = 2;
+  int get _currencyScale => minorDigits == 0 ? 1 : (minorDigits == 1 ? 10 : (minorDigits == 2 ? 100 : 1000));
+  int moneyToMinor(double value) => (value * _currencyScale).round() * (1000 ~/ _currencyScale);
   DateTime start = DateTime.now().subtract(const Duration(days: 29));
   DateTime end = DateTime.now();
   List<Map<String, Object?>> performance = [];
@@ -56,7 +59,7 @@ class _ProductMarketAnalyticsScreenState
 
   String money(Object? value) {
     if (value == null) return '—';
-    return ((value as num).toDouble() / 100).toStringAsFixed(2);
+    return ((value as num).toDouble() / 1000).toStringAsFixed(minorDigits);
   }
 
   String quantity(Object? value) =>
@@ -65,7 +68,13 @@ class _ProductMarketAnalyticsScreenState
   @override
   void initState() {
     super.initState();
+    loadCurrencyPrecision();
     refresh();
+  }
+
+  Future<void> loadCurrencyPrecision() async {
+    final config = await db.currencyConfiguration();
+    if (mounted) setState(() => minorDigits = (int.tryParse(config['minor_digits'] ?? '2') ?? 2).clamp(0,3).toInt());
   }
 
   Future<void> refresh() async {
@@ -273,7 +282,7 @@ class _ProductMarketAnalyticsScreenState
             quantityInInternalBase:parsedQuantity);
           await db.recordCompetitorPrice(
             userId:userId,competitorProductId:competitorProductId,branchId:branchId,
-            priceMinor:(parsedPrice*100).round(),currencyCode:currency.text.trim().toUpperCase(),
+            priceMinor:moneyToMinor(parsedPrice),currencyCode:currency.text.trim().toUpperCase(),
             observedQuantityInInternalBase:parsedQuantity,
             observedAt:DateTime.now().toIso8601String());
           await refresh();
@@ -630,7 +639,7 @@ class _ProductMarketAnalyticsScreenState
             userId:userId,productId:productId,areaId:areaId,
             periodStart:dateText(start),periodEnd:dateText(end),
             totalMarketQuantityBase:q,baseUnitName:product['base_unit_name'].toString(),
-            totalMarketSalesValueMinor:value==null?null:value*100,
+            totalMarketSalesValueMinor:value==null?null:moneyToMinor(value).toDouble(),
             currencyCode:currency.text.trim().isEmpty?null:currency.text.trim().toUpperCase(),
             estimationMethod:method,confidenceScore:confidenceValue);
           final result=await db.productMarketShare(
@@ -751,14 +760,14 @@ class _ProductMarketAnalyticsScreenState
             throw ArgumentError(tr('تحقق من الكمية وسعر المورد والوزن والحجم.','Check quantity, supplier cost, weight and volume.','Vérifiez quantité, coût fournisseur, poids et volume.'));
           }
           lines.add({'product_id':row['product_id'],'quantity_base':qty,
-            'supplier_unit_cost_minor':(cost*100).round(),'weight_grams_per_base':weight,'volume_cm3_per_base':volume});
+            'supplier_unit_cost_minor':moneyToMinor(cost),'weight_grams_per_base':weight,'volume_cm3_per_base':volume});
         }
         final chargeData=<Map<String,Object?>>[];
         for(final row in chargeRows){
           final amount=parse(row['amount'] as TextEditingController);
           if(amount==null||amount<0)throw ArgumentError(tr('أدخل قيمة صحيحة لكل مصروف.','Enter a valid amount for every charge.','Saisissez un montant valide pour chaque frais.'));
           chargeData.add({'charge_type':row['type'],'allocation_method':row['method'],
-            'amount_minor':(amount*100).round(),'description':(row['description'] as TextEditingController).text});
+            'amount_minor':moneyToMinor(amount),'description':(row['description'] as TextEditingController).text});
         }
         await db.saveLandedCostScenario(userId:userId,scenarioName:scenarioName.text,
           supplierId:supplierId,currencyCode:currency.text,items:lines,charges:chargeData,notes:notes.text);
@@ -830,7 +839,7 @@ class _ProductMarketAnalyticsScreenState
         try{
           await db.saveSupplierProductTerms(userId:userId,supplierId:supplierId,productId:productId,
             leadTimeDays:days,minimumOrderQuantityBase:min,
-            quotedUnitCostMinor:cost==null?null:(cost*100).round(),
+            quotedUnitCostMinor:cost==null?null:moneyToMinor(cost),
             currencyCode:currency.text.trim().isEmpty?null:currency.text.trim().toUpperCase(),
             quoteValidUntil:valid,notes:notes.text);
           await refresh();

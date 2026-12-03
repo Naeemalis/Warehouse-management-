@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_globe_picker/flutter_globe_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -13,15 +16,426 @@ import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
+import 'hr_management_screen.dart';
+import 'inventory_status_screen.dart';
+import 'cashbox_screen.dart';
+import 'attendance_kiosk_screen.dart';
 import 'auth_gate.dart';
 import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
 import 'data/master_data_transfer.dart';
 import 'domain/unit_conversion.dart';
-import 'license_gate.dart';
+
+
+/// Camera-based continuous barcode scanner.
+/// Confirms each newly detected code with a short system click only.
+/// No vibration or haptic feedback is used.
+class BarcodeCameraScanner extends StatefulWidget {
+  const BarcodeCameraScanner({super.key, required this.onBarcode});
+
+  final ValueChanged<String> onBarcode;
+
+  static Future<void> open(
+    BuildContext context, {
+    required ValueChanged<String> onBarcode,
+  }) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => BarcodeCameraScanner(onBarcode: onBarcode),
+    );
+  }
+
+  @override
+  State<BarcodeCameraScanner> createState() => _BarcodeCameraScannerState();
+}
+
+class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
+  String? _lastCode;
+  DateTime? _lastAcceptedAt;
+  final MobileScannerController _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.normal,
+    detectionTimeoutMs: 700,
+    autoStart: true,
+  );
+
+  void _onDetect(BarcodeCapture capture) {
+    for (final barcode in capture.barcodes) {
+      final code = barcode.rawValue?.trim();
+      if (code == null || code.isEmpty) continue;
+      final now = DateTime.now();
+      if (code == _lastCode &&
+          _lastAcceptedAt != null &&
+          now.difference(_lastAcceptedAt!) < const Duration(milliseconds: 1100)) {
+        continue;
+      }
+      _lastCode = code;
+      _lastAcceptedAt = now;
+      SystemSound.play(SystemSoundType.click);
+      widget.onBarcode(code);
+      return;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      child: SafeArea(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: MobileScanner(
+                controller: _controller,
+                onDetect: _onDetect,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error) => Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Camera unavailable: ${error.errorCode.name}',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: IconButton.filledTonal(
+                tooltip: 'Close scanner',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+            const Positioned(
+              left: 24,
+              right: 24,
+              bottom: 36,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'Point the camera at a barcode',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class FirstRunSetupGate extends StatefulWidget {
+  const FirstRunSetupGate({
+    super.key,
+    required this.language,
+    required this.onLanguage,
+    required this.child,
+  });
+
+  final String language;
+  final ValueChanged<String> onLanguage;
+  final Widget child;
+
+  @override
+  State<FirstRunSetupGate> createState() => _FirstRunSetupGateState();
+}
+
+class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
+  final WmsDatabase db = WmsDatabase.instance;
+  final companyName = TextEditingController();
+  final phone = TextEditingController();
+  final email = TextEditingController();
+  final city = TextEditingController();
+  final area = TextEditingController();
+  final address = TextEditingController();
+  GlobeCountry? country;
+  GlobeCurrency? currency;
+  String logoBase64 = '';
+  bool checking = true;
+  bool completed = false;
+  bool saving = false;
+  String? error;
+
+  String tr(String ar, String en, String fr) =>
+      widget.language == 'ar' ? ar : (widget.language == 'fr' ? fr : en);
+
+  @override
+  void initState() {
+    super.initState();
+    _checkSetup();
+  }
+
+  Future<void> _checkSetup() async {
+    final done = await db.isInitialSetupComplete();
+    if (!mounted) return;
+    setState(() {
+      completed = done;
+      checking = false;
+    });
+  }
+
+  Future<void> _pickCountry() async {
+    final selected = await GlobePicker.country(
+      context,
+      search: const GlobeSearchConfig(
+        fields: [GlobeField.countryName, GlobeField.alpha2Code, GlobeField.dialCode],
+        autoFocus: true,
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      country = selected;
+      currency = selected.currency;
+      error = null;
+    });
+  }
+
+  Future<void> _pickCurrency() async {
+    final selected = await GlobePicker.currency(context);
+    if (selected == null || !mounted) return;
+    setState(() {
+      currency = selected;
+      error = null;
+    });
+  }
+
+  Future<void> _pickLogo() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+      withData: true,
+    );
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    final bytes = picked.files.single.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      setState(() => error = tr('تعذر قراءة ملف الشعار المختار','Could not read the selected logo','Impossible de lire le logo sélectionné'));
+      return;
+    }
+    if (bytes.length > 3 * 1024 * 1024) {
+      setState(() => error = tr('يجب ألا يتجاوز حجم الشعار 3 ميجابايت','Logo must be 3 MB or smaller','Le logo ne doit pas dépasser 3 Mo'));
+      return;
+    }
+    setState(() {
+      logoBase64 = base64Encode(bytes);
+      error = null;
+    });
+  }
+
+  Future<void> _completeSetup() async {
+    if (saving) return;
+    if (companyName.text.trim().isEmpty || country == null || currency == null) {
+      setState(() => error = tr(
+        'أدخل اسم المؤسسة واختر الدولة والعملة لإكمال الإعداد.',
+        'Enter the organization name and select a country and currency to continue.',
+        'Saisissez le nom de l’organisation et choisissez le pays et la devise pour continuer.',
+      ));
+      return;
+    }
+    setState(() { saving = true; error = null; });
+    try {
+      final selectedCountry = country!;
+      final selectedCurrency = currency!;
+      await db.completeInitialSetup(
+        language: widget.language,
+        countryName: selectedCountry.localizedName(Locale(widget.language)),
+        countryCode: selectedCountry.alpha2Code,
+        currencyCode: selectedCurrency.code,
+        minorDigits: selectedCurrency.decimalDigits,
+        companyProfile: {
+          'company_name': companyName.text.trim(),
+          'company_phone': phone.text.trim(),
+          'company_email': email.text.trim(),
+          'company_country': selectedCountry.localizedName(Locale(widget.language)),
+          'company_city': city.text.trim(),
+          'company_area': area.text.trim(),
+          'company_address': address.text.trim(),
+          'company_logo_base64': logoBase64,
+        },
+      );
+      if (mounted) setState(() => completed = true);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    companyName.dispose();
+    phone.dispose();
+    email.dispose();
+    city.dispose();
+    area.dispose();
+    address.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (checking) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (completed) return widget.child;
+
+    final selectedCountryName = country?.localizedName(Locale(widget.language));
+    final selectedCurrencyName = currency == null
+        ? null
+        : '${currency!.localizedName(Locale(widget.language))} (${currency!.code})';
+    return Directionality(
+      textDirection: widget.language == 'ar' ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(tr('الإعداد الأول لنظام NaeemSoft WMS','NaeemSoft WMS initial setup','Configuration initiale de NaeemSoft WMS')),
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(18),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Icon(Icons.warehouse_rounded, size: 48),
+                        const SizedBox(height: 8),
+                        Text(
+                          tr('مرحباً بك — لنبدأ بإعداد المؤسسة','Welcome — let’s set up your organization','Bienvenue — configurons votre organisation'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 20),
+                        Text(tr('1. لغة واجهة النظام','1. Application language','1. Langue de l’application'),style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          value: widget.language,
+                          decoration: InputDecoration(labelText: tr('لغة المستخدم','User language','Langue de l’utilisateur')),
+                          items: const [
+                            DropdownMenuItem(value:'ar',child:Text('العربية')),
+                            DropdownMenuItem(value:'en',child:Text('English')),
+                            DropdownMenuItem(value:'fr',child:Text('Français')),
+                          ],
+                          onChanged: saving ? null : (value) {
+                            if (value != null) widget.onLanguage(value);
+                          },
+                        ),
+                        const SizedBox(height: 18),
+                        Text(tr('2. الدولة والعملة','2. Country and currency','2. Pays et devise'),style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: saving ? null : _pickCountry,
+                          icon: const Icon(Icons.public),
+                          label: Text(selectedCountryName ?? tr('اختر الدولة — جميع دول العالم','Choose a country — worldwide list','Choisir un pays — liste mondiale')),
+                        ),
+                        if (country != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text('${country!.flagEmoji}  ${country!.alpha2Code}',textAlign: TextAlign.center),
+                          ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: saving ? null : _pickCurrency,
+                          icon: const Icon(Icons.payments_outlined),
+                          label: Text(selectedCurrencyName ?? tr('اختر العملة','Choose currency','Choisir la devise')),
+                        ),
+                        if (currency != null)
+                          Text(
+                            tr('عدد الخانات العشرية: ${currency!.decimalDigits}','Decimal places: ${currency!.decimalDigits}','Décimales : ${currency!.decimalDigits}'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        const SizedBox(height: 18),
+                        Text(tr('3. بيانات المؤسسة','3. Organization details','3. Informations de l’organisation'),style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 8),
+                        if (logoBase64.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Image.memory(base64Decode(logoBase64),height:90,fit:BoxFit.contain),
+                          )
+                        else
+                          const Icon(Icons.business_outlined,size:42),
+                        OutlinedButton.icon(
+                          onPressed: saving ? null : _pickLogo,
+                          icon: const Icon(Icons.image_outlined),
+                          label: Text(tr('اختيار شعار المؤسسة (اختياري)','Choose organization logo (optional)','Choisir le logo (facultatif)')),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(controller:companyName,decoration:InputDecoration(
+                          labelText:tr('اسم المؤسسة *','Organization name *','Nom de l’organisation *'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:phone,maxLines:2,keyboardType:TextInputType.phone,decoration:InputDecoration(
+                          labelText:tr('أرقام التواصل (يمكن إدخال أكثر من رقم)','Contact phone number(s)','Téléphone(s) de contact'),
+                          hintText:tr('افصل بين الأرقام بفاصلة أو سطر جديد','Separate numbers with commas or new lines','Séparez les numéros par des virgules ou des lignes'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:email,keyboardType:TextInputType.emailAddress,decoration:InputDecoration(
+                          labelText:tr('البريد الإلكتروني (اختياري)','Email (optional)','E-mail (facultatif)'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:city,decoration:InputDecoration(
+                          labelText:tr('المدينة','City','Ville'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:area,decoration:InputDecoration(
+                          labelText:tr('المنطقة / الحي','Area / district','Zone / quartier'))),
+                        const SizedBox(height: 8),
+                        TextField(controller:address,maxLines:2,decoration:InputDecoration(
+                          labelText:tr('العنوان التفصيلي','Detailed address','Adresse détaillée'))),
+                        if (error != null) ...[
+                          const SizedBox(height: 12),
+                          Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+                        ],
+                        const SizedBox(height: 18),
+                        FilledButton.icon(
+                          onPressed:saving ? null : _completeSetup,
+                          icon:saving
+                              ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2))
+                              : const Icon(Icons.check_circle_outline),
+                          label:Text(tr('حفظ الإعدادات والمتابعة','Save setup and continue','Enregistrer et continuer')),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          tr('سيظهر بعد ذلك إنشاء حساب المدير الأول. تبقى الجلسة مفتوحة حتى تسجيل الخروج اليدوي.',
+                             'Next, create the first administrator account. The session stays active until manual logout.',
+                             'Ensuite, créez le premier compte administrateur. La session reste active jusqu’à la déconnexion manuelle.'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await GlobeData.load();
   final database = await WmsDatabase.instance.database;
   final languageRows = await database.query(
     'app_settings',
@@ -34,6 +448,69 @@ void main() async {
       ? 'ar'
       : languageRows.first['setting_value'] as String;
   runApp(NaeemWmsApp(initialLanguage: initialLanguage));
+}
+
+class DeveloperStartupGate extends StatefulWidget {
+  const DeveloperStartupGate({super.key, required this.child, required this.language});
+  final Widget child;
+  final String language;
+
+  @override
+  State<DeveloperStartupGate> createState() => _DeveloperStartupGateState();
+}
+
+class _DeveloperStartupGateState extends State<DeveloperStartupGate> {
+  bool _showDeveloper = true;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _showDeveloper = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_showDeveloper) return widget.child;
+    final language = widget.language;
+    final developerLabel = language == 'fr' ? 'Développeur'
+        : language == 'en' ? 'Developer' : 'المطوّر';
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7F6),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                color: const Color(0xFF176B57),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.warehouse_rounded, color: Colors.white, size: 48),
+            ),
+            const SizedBox(height: 18),
+            const Text('NaeemSoft WMS',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 22),
+            Text(developerLabel, style: const TextStyle(color: Colors.black54, fontSize: 13)),
+            const SizedBox(height: 5),
+            const Text('Naeem Ali Saleh',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 7),
+            const Text('+25377250484',
+              style: TextStyle(fontSize: 13, color: Colors.black87)),
+            const SizedBox(height: 3),
+            const Text('engnaeemsaleh@gmail.com',
+              style: TextStyle(fontSize: 13, color: Colors.black87)),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class NaeemWmsApp extends StatefulWidget {
@@ -81,17 +558,20 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         isDense: true,
       ),
     ),
-    home: LicenseGate(
+    home: DeveloperStartupGate(
       language: locale.languageCode,
-      onLanguage: _changeLanguage,
-      child: AuthGate(
+      child: FirstRunSetupGate(
         language: locale.languageCode,
         onLanguage: _changeLanguage,
-        homeBuilder: (user, onLogout) => WarehouseHome(
+        child: AuthGate(
           language: locale.languageCode,
           onLanguage: _changeLanguage,
-          currentUser: user,
-          onLogout: onLogout,
+          homeBuilder: (user, onLogout) => WarehouseHome(
+            language: locale.languageCode,
+            onLanguage: _changeLanguage,
+            currentUser: user,
+            onLogout: onLogout,
+          ),
         ),
       ),
     ),
@@ -114,6 +594,10 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   List<Map<String, Object?>> pending = [];
   bool loading = true;
   String currencyCode = '';
+  int minorDigits = 2;
+
+  int get _currencyScale => minorDigits == 0 ? 1 : (minorDigits == 1 ? 10 : (minorDigits == 2 ? 100 : 1000));
+  int moneyToMinor(double value) => (value * _currencyScale).round() * (1000 ~/ _currencyScale);
 
   static const Map<String, Map<String, String>> words = {
     'ar': {
@@ -205,8 +689,12 @@ class _WarehouseHomeState extends State<WarehouseHome> {
 
   Future<void> loadCurrency() async {
     final database = await db.database;
-    final rows = await database.query('app_settings', columns: ['setting_value'], where: 'setting_key=?', whereArgs: ['currency'], limit: 1);
-    if (mounted) setState(() => currencyCode = rows.isEmpty ? '' : (rows.first['setting_value'] as String));
+    final rows = await database.query('app_settings', columns: ['setting_key','setting_value'], where: "setting_key IN ('currency','currency_minor_digits')");
+    final values = <String,String>{for (final row in rows) row['setting_key'] as String: row['setting_value'] as String};
+    if (mounted) setState(() {
+      currencyCode = values['currency'] ?? '';
+      minorDigits = (int.tryParse(values['currency_minor_digits'] ?? '2') ?? 2).clamp(0,3).toInt();
+    });
   }
 
   Future<void> refresh() async {
@@ -236,11 +724,16 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='supplierStatement') showSupplierAccounts();
               else if(v=='issues') showDocuments(kind:'issue',documentType:'standard');
               else if(v=='sales') showDocuments(kind:'issue',documentType:'sale');
+              else if(v=='reports') showDailyReports();
               else if(v=='parties') manageParties();
               else if(v=='deliveries') showDeliveries();
               else if(v=='approvals') showApprovals();
               else if(v=='admin') showAccessAdmin();
               else if(v=='market') showMarketAnalytics();
+              else if(v=='hr') showHrManagement();
+              else if(v=='attendance') showAttendanceKiosk();
+              else if(v=='inventoryStatus') showInventoryStatus();
+              else if(v=='cashbox') showCashbox();
               else if(v=='company') showCompanyProfile();
               else if(v=='logout') widget.onLogout();
               else if(v=='ar'||v=='en'||v=='fr') widget.onLanguage(v);
@@ -252,11 +745,16 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'supplierStatement',child:Text(tr3('كشف حساب المورد والدفعات','Supplier statement & payments','Relevé fournisseur et paiements'))),
               PopupMenuItem(value:'issues',child:Text(tr3('سجل الصرف','Issue register','Registre des sorties'))),
               PopupMenuItem(value:'sales',child:Text(tr3('سجل المبيعات','Sales register','Registre des ventes'))),
+              PopupMenuItem(value:'reports',child:Text(tr3('التقارير اليومية','Daily reports','Rapports quotidiens'))),
               PopupMenuItem(value:'parties',child:Text(tr3('الموردون والعملاء','Suppliers and customers','Fournisseurs et clients'))),
               PopupMenuItem(value:'deliveries',child:Text(tr3('التسليمات','Deliveries','Livraisons'))),
               PopupMenuItem(value:'approvals',child:Text(t('approvals'))),
               PopupMenuItem(value:'admin',child:Text(tr3('المستخدمون والأقسام والصلاحيات','Users, Departments & Permissions','Utilisateurs, services et autorisations'))),
               PopupMenuItem(value:'market',child:Text(tr3('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché'))),
+              PopupMenuItem(value:'hr',child:Text(tr3('إدارة الموظفين والموارد البشرية','Employee & Human Resources','Gestion des ressources humaines'))),
+              PopupMenuItem(value:'attendance',child:Text(tr3('تسجيل حضور الموظفين','Employee Attendance','Pointage des employés'))),
+              PopupMenuItem(value:'inventoryStatus',child:Text(tr3('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
+              PopupMenuItem(value:'cashbox',child:Text(tr3('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
               PopupMenuItem(value:'logout',child:Text(tr3('تسجيل الخروج','Sign out','Déconnexion'))),
               const PopupMenuDivider(),
@@ -353,8 +851,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical:14)),
     onPressed: onTap, icon: Icon(icon), label: Text(label, maxLines:1, overflow:TextOverflow.ellipsis));
 
-  Future<void> addProduct() async {
+  Future<void> addProduct({String? initialBarcode}) async {
     final name = TextEditingController();
+    final barcode = TextEditingController(text:initialBarcode ?? '');
+    final aliases = TextEditingController();
     final base = TextEditingController(text: lang == 'ar' ? 'حبة' : 'piece');
     final units = TextEditingController();
     final baseSalePrice = TextEditingController();
@@ -365,6 +865,15 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         title:Text(t('add')),
         content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min, children:[
           TextField(controller:name, decoration:InputDecoration(labelText:t('name'))),
+          const SizedBox(height:8),
+          TextField(controller:barcode,decoration:InputDecoration(
+            labelText:tr3('الباركود / رمز الصنف','Barcode / Product code','Code-barres / Référence'),
+            hintText:tr3('امسح الرمز أو أدخله يدوياً','Scan or enter the code','Scanner ou saisir le code'))),
+          const SizedBox(height:8),
+          TextField(controller:aliases, maxLines:2, decoration:InputDecoration(
+            labelText:tr3('أسماء بديلة للصنف (اختياري)','Alternative product names (optional)','Noms alternatifs du produit (facultatif)'),
+            hintText:tr3('افصل بين الأسماء بفاصلة أو سطر جديد','Separate names with commas or new lines','Séparez les noms par des virgules ou des retours à la ligne'),
+          )),
           const SizedBox(height:10),
           TextField(controller:base, decoration:InputDecoration(labelText:t('base'))),
           const SizedBox(height:10),
@@ -400,7 +909,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       final unitRows=buildHierarchicalUnitDefinitions(
         baseUnitName:base.text.trim(), baseSalePrice:parsedBasePrice,
         supplySalePrice:parsedSupplyPrice, definitions:units.text);
-      await db.saveProduct(name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows);
+      final alternativeNames = aliases.text.split(RegExp(r'[,،;\n]+'))
+          .map((value) => value.trim()).where((value) => value.isNotEmpty).toSet().toList();
+      await db.saveProduct(name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows,aliases:alternativeNames,code:barcode.text.trim().isEmpty?null:barcode.text.trim());
       await refresh(); message(t('created'));
     } catch (_) { message(t('badUnits')); }
   }
@@ -448,24 +959,64 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     bool continuousSelection=false;
     bool continuousBarcode=false;
     Future<void> handleBarcode(String raw,StateSetter setLocal) async {
-      final code=raw.trim().toLowerCase();
+      final code=raw.trim();
       if(code.isEmpty)return;
-      Map<String,Object?>? found;
-      for(final candidate in available){
-        if((candidate['code']??'').toString().trim().toLowerCase()==code){found=candidate;break;}
-      }
       productSearch.clear();
+      Map<String,Object?>? found;
+      try {
+        final allProducts=await db.listProducts();
+        for(final candidate in allProducts){
+          if((candidate['code']??'').toString().trim().toLowerCase()==code.toLowerCase()){
+            found=candidate;
+            break;
+          }
+        }
+      } catch (_) {
+        message(tr3('تعذر البحث عن الباركود في قاعدة البيانات','Could not search the barcode database','Impossible de rechercher le code-barres'));
+        return;
+      }
       if(found==null){
-        setLocal(()=>visibleAvailable=List.of(available));
-        message(tr3('الباركود غير مسجل لهذا الصنف','Barcode not found for a product','Code-barres introuvable'));
-        if(continuousBarcode)barcodeFocus.requestFocus();
+        final add=await showDialog<bool>(
+          context:context,
+          builder:(dialogContext)=>AlertDialog(
+            title:Text(tr3('باركود جديد','New barcode','Nouveau code-barres')),
+            content:Text(tr3(
+              'هذا الباركود غير مسجل. هل تريد إضافة صنف جديد بهذا الباركود؟',
+              'This barcode is not registered. Do you want to add a new product with this barcode?',
+              'Ce code-barres n’est pas enregistré. Voulez-vous ajouter un nouveau produit avec ce code ?')),
+            actions:[
+              TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:Text(t('cancel'))),
+              FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:Text(tr3('إضافة الصنف','Add product','Ajouter le produit'))),
+            ],
+          ),
+        );
+        if(add==true){
+          await addProduct(initialBarcode:code);
+          if(mounted){
+            setLocal(()=>visibleAvailable=List.of(available));
+            message(tr3('تم تسجيل الصنف. أضف رصيده من شاشة التوريد قبل صرفه.','Product saved. Add stock through Receiving before issuing it.','Produit enregistré. Ajoutez du stock via Réception avant la sortie.'));
+          }
+        }
+        if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
         return;
       }
       final scannedProduct=found;
+      Map<String,Object?>? availableProduct;
+      for(final candidate in available){
+        if(candidate['id']==scannedProduct['id']){availableProduct=candidate;break;}
+      }
+      if(availableProduct==null){
+        message(tr3(
+          'الصنف مسجل في قاعدة البيانات ولكن رصيده غير متاح للصرف. راجع المخزون أو التوريد.',
+          'This product exists, but it has no available stock to issue. Check inventory or receive stock.',
+          'Ce produit existe, mais son stock disponible est insuffisant. Vérifiez le stock ou la réception.'));
+        if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
+        return;
+      }
       final scannedUnits=await db.listUnits(scannedProduct['id'] as int);
       if(scannedUnits.isEmpty){
         message(tr3('لا توجد وحدات معرفة لهذا الصنف','No units are configured for this product','Aucune unité définie pour ce produit'));
-        if(continuousBarcode)barcodeFocus.requestFocus();
+        if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
         return;
       }
       final selectedUnit=scannedUnits.first;
@@ -491,7 +1042,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         }
         if(continuousBarcode){productId=null;units=[];unit=null;}
       });
-      if(continuousBarcode)barcodeFocus.requestFocus();
+      if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
     }
     Future<void> selectProduct(Map<String,Object?> p,StateSetter setLocal) async {
       final loaded=await db.listUnits(p['id'] as int);
@@ -548,10 +1099,27 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               labelText:continuousBarcode
                 ?tr3('امسح باركود الصنف','Scan product barcode','Scanner le code-barres')
                 :tr3('بحث عن صنف بالاسم أو الرمز','Search products by name or code','Rechercher par nom ou code'),
-              suffixIcon:productSearch.text.isEmpty?null:IconButton(
-                icon:const Icon(Icons.close,size:18),
-                tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
-                onPressed:()=>setLocal((){productSearch.clear();visibleAvailable=List.of(available);}),
+              suffixIcon:Row(
+                mainAxisSize:MainAxisSize.min,
+                children:[
+                  IconButton(
+                    tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
+                    icon:const Icon(Icons.camera_alt_outlined,size:20),
+                    onPressed:() async {
+                      await BarcodeCameraScanner.open(
+                        ctx,
+                        onBarcode:(scanned) async {
+                          if(ctx.mounted) await handleBarcode(scanned,setLocal);
+                        },
+                      );
+                    },
+                  ),
+                  if(productSearch.text.isNotEmpty) IconButton(
+                    icon:const Icon(Icons.close,size:18),
+                    tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
+                    onPressed:()=>setLocal((){productSearch.clear();visibleAvailable=List.of(available);}),
+                  ),
+                ],
               ),
             ),
             onChanged:(value){
@@ -560,7 +1128,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 visibleAvailable=query.isEmpty?List.of(available):available.where((p){
                   final name=(p['name']??'').toString().toLowerCase();
                   final code=(p['code']??'').toString().toLowerCase();
-                  return name.contains(query)||code.contains(query);
+                  final aliases=(p['search_aliases']??'').toString().toLowerCase();
+                  return name.contains(query)||code.contains(query)||aliases.contains(query);
                 }).toList();
               });
             },
@@ -610,7 +1179,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 itemCount:units.length,
                 itemBuilder:(ctx,i){
                   final u=units[i];final active=unit?['id']==u['id'];
-                  final price=((u['sale_price_minor'] as num?)?.toDouble()??0)/100;
+                  final price=((u['sale_price_minor'] as num?)?.toDouble()??0)/1000;
                   return OutlinedButton(
                     style:OutlinedButton.styleFrom(
                       padding:const EdgeInsets.all(3),
@@ -619,7 +1188,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                       Text(u['unit_name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis,
                         style:const TextStyle(fontWeight:FontWeight.bold,fontSize:12)),
-                      Text(price.toStringAsFixed(2),style:Theme.of(ctx).textTheme.labelSmall),
+                      Text(price.toStringAsFixed(minorDigits),style:Theme.of(ctx).textTheme.labelSmall),
                     ]));
                 })),
           ])),
@@ -639,10 +1208,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           const Divider(height:10),
           Align(alignment:AlignmentDirectional.centerStart,child:Text(t('cart')+' ('+basket.length.toString()+')')),
           Expanded(flex:2,child:ListView.builder(itemCount:basket.length,itemBuilder:(ctx,i){
-            final l=basket[i];final total=(l['quantity'] as num)*(l['unit_price_minor'] as num)/100;
+            final l=basket[i];final total=(l['quantity'] as num)*(l['unit_price_minor'] as num)/1000;
             return ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(l['product_name'].toString()),
               subtitle:Text(l['quantity'].toString()+' × '+l['unit_name'].toString()),
-              trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(total.toStringAsFixed(2)),
+              trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(total.toStringAsFixed(minorDigits)),
                 IconButton(icon:const Icon(Icons.close),onPressed:()=>setLocal(()=>basket.removeAt(i)))]));
           })),
           SizedBox(width:double.infinity,child:FilledButton(onPressed:basket.isEmpty?null:()async{
@@ -712,10 +1281,46 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           decoration:InputDecoration(
             prefixIcon:const Icon(Icons.search),
             labelText:tr3('بحث عن صنف بالاسم أو الرمز','Search by product name or code','Rechercher par nom ou code'),
-            suffixIcon:productSearch.text.isEmpty?null:IconButton(
-              tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
-              icon:const Icon(Icons.close),
-              onPressed:()=>setLocal((){productSearch.clear();visibleProductRows=List.of(productRows);}),
+            suffixIcon:Row(
+              mainAxisSize:MainAxisSize.min,
+              children:[
+                IconButton(
+                  tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
+                  icon:const Icon(Icons.camera_alt_outlined),
+                  onPressed:() async {
+                    await BarcodeCameraScanner.open(
+                      ctx,
+                      onBarcode:(scanned) async {
+                        if(!ctx.mounted)return;
+                        final match=productRows.where((p)=>
+                          (p['code']??'').toString().trim().toLowerCase()==scanned.trim().toLowerCase()).toList();
+                        if(match.isEmpty){
+                          message(tr3('الباركود غير مسجل. عرّف الصنف أولاً.','Barcode not registered. Create the product first.','Code-barres non enregistré. Créez d’abord le produit.'));
+                          return;
+                        }
+                        final selected=match.first;
+                        final selectedId=selected['id'] as int;
+                        final selectedUnits=await db.listPurchaseUnits(selectedId);
+                        setLocal(() {
+                          productSearch.text=scanned;
+                          visibleProductRows=[selected];
+                          productId=selectedId;
+                          units=selectedUnits;
+                          unitId=selectedUnits.isEmpty?null:selectedUnits.first['id'] as int;
+                          quantity.clear();
+                          price.clear();
+                          expirySplits.clear();
+                        });
+                      },
+                    );
+                  },
+                ),
+                if(productSearch.text.isNotEmpty) IconButton(
+                  tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
+                  icon:const Icon(Icons.close),
+                  onPressed:()=>setLocal((){productSearch.clear();visibleProductRows=List.of(productRows);}),
+                ),
+              ],
             ),
           ),
           onChanged:(value){
@@ -894,7 +1499,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             'product_id':productId,'product_name':product['name'],
             'unit_name':unit['unit_name'],'factor_to_base':lineFactor,
             'expiry_splits':receiving?expirySplits.map((s)=>Map<String,Object?>.from(s)).toList():null,
-            'quantity':q,'unit_price_minor':((double.tryParse(price.text.replaceAll(',','.'))??0)*100).round(),
+            'quantity':q,'unit_price_minor':moneyToMinor(double.tryParse(price.text.replaceAll(',','.'))??0),
           });
           quantity.clear();
           expirySplits.clear(); expiryQty.text='1';
@@ -985,12 +1590,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> editProduct(Map<String,Object?> product) async {
     final name=TextEditingController(text:'${product['name']}');
-    final purchase=TextEditingController(text:'${((product['purchase_price_minor'] as num?)??0)/100}');
-    final issue=TextEditingController(text:'${((product['issue_price_minor'] as num?)??0)/100}');
+    final barcode=TextEditingController(text:'${product['code']??''}');
+    final aliases=TextEditingController(text:'${product['search_aliases']??''}'.replaceAll(' | ', ', '));
+    final purchase=TextEditingController(text:'${(((product['purchase_price_minor'] as num?) ?? 0) / 1000).toStringAsFixed(minorDigits)}');
+    final issue=TextEditingController(text:'${(((product['issue_price_minor'] as num?) ?? 0) / 1000).toStringAsFixed(minorDigits)}');
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(tr3('تعديل المنتج','Edit product','Modifier le produit')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(controller:name,decoration:InputDecoration(labelText:t('name'))),
+        const SizedBox(height:8),
+        TextField(controller:barcode,decoration:InputDecoration(labelText:tr3('الباركود / رمز الصنف','Barcode / Product code','Code-barres / Référence'))),
+        const SizedBox(height:8),
+        TextField(controller:aliases,maxLines:2,decoration:InputDecoration(
+          labelText:tr3('أسماء بديلة للصنف','Alternative product names','Noms alternatifs'),
+          hintText:tr3('افصل بينها بفاصلة','Separate with commas','Séparez par des virgules'))),
         const SizedBox(height:8),
         TextField(controller:purchase,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr3('سعر الشراء','Purchase price','Prix d’achat'))),
         const SizedBox(height:8),
@@ -1003,8 +1616,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if(ok==true){
       try{
         await db.updateProduct(productId:product['id'] as int,name:name.text,
-          purchasePriceMinor:((double.tryParse(purchase.text)??0)*100).round(),
-          issuePriceMinor:((double.tryParse(issue.text)??0)*100).round());
+          purchasePriceMinor:moneyToMinor(double.tryParse(purchase.text)??0),
+          issuePriceMinor:moneyToMinor(double.tryParse(issue.text)??0),
+          code:barcode.text.trim().isEmpty?null:barcode.text.trim(),
+          aliases:aliases.text.split(RegExp(r'[,،;\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
         await refresh();
       }catch(e){message(e.toString());}
     }
@@ -1171,7 +1786,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             final next=i+1<nested.length?(nested[i+1]['factor_to_base'] as num).toDouble():1.0;
             definitions.add(nested[i]['unit_name'].toString()+'='+(current/next).toString());
           }
-          rows.add({'code':(p['code']??'').toString(),'name':(p['name']??'').toString(),'category':(p['category']??'').toString(),'base_unit_name':baseName,'tracking_mode':(p['tracking_mode']??'count').toString(),'base_sale_price':base.isEmpty?'0':(((base.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'supply_sale_price':purchase.isEmpty?'0':(((purchase.first['sale_price_minor'] as num?)??0)/100).toStringAsFixed(2),'unit_definitions':definitions.join(',')});
+          rows.add({'code':(p['code']??'').toString(),'name':(p['name']??'').toString(),'category':(p['category']??'').toString(),'base_unit_name':baseName,'tracking_mode':(p['tracking_mode']??'count').toString(),'base_sale_price':base.isEmpty?'0':(((base.first['sale_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits),'supply_sale_price':purchase.isEmpty?'0':(((purchase.first['sale_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits),'unit_definitions':definitions.join(',')});
         }
       }
       final bytes=MasterDataTransfer.encodeRows(headers,rows,csv:csv);
@@ -1235,45 +1850,92 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   Future<void> showApprovals() async {
     await refresh();
     if(!mounted)return;
+    var sheetPending=List<Map<String,Object?>>.from(pending);
+    final selectedReceipts=<int>{};
     await showModalBottomSheet<void>(
       context:context,isScrollControlled:true,
-      builder:(ctx)=>Directionality(textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
-        child:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(
-          height:MediaQuery.of(ctx).size.height*.72,
-          child:Column(children:[
-            Text(t('approvals'),style:Theme.of(ctx).textTheme.titleLarge),
-            const SizedBox(height:12),
-            Expanded(child:pending.isEmpty?Center(child:Text(t('noPending'))):ListView.builder(
-              itemCount:pending.length,
-              itemBuilder:(ctx,i){
-                final doc=pending[i];
-                return Card(child:ListTile(
-                  title:Text('${doc['document_no']} · ${doc['party_name_snapshot']}'),
-                  subtitle:Text(doc['document_type']=='sale'?tr3('مبيعات','Sales','Ventes'):doc['kind']=='receipt'?t('receipt')
-                    :doc['kind']=='issue'?t('issue')
-                    :doc['kind']=='return_in'?tr3('مرتجع عميل','Customer return','Retour client')
-                    :tr3('مرتجع مورد','Supplier return','Retour fournisseur')),
-                  isThreeLine:false,
-                  trailing:Wrap(spacing:4,children:[
-                    IconButton(tooltip:t('approve'),icon:const Icon(Icons.check_circle,color:Colors.green),onPressed:() async {
-                      try { await db.approveDocument(documentId:doc['id'] as int,approverId:1); await refresh(); if(ctx.mounted)Navigator.pop(ctx); message(t('approved')); }
-                      catch(e){message(e.toString());}
-                    }),
-                    IconButton(tooltip:t('reject'),icon:const Icon(Icons.cancel,color:Colors.red),onPressed:() async {
-                      final reason=TextEditingController();
-                      final ok=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(
-                        title:Text(t('rejection')),content:TextField(controller:reason),
-                        actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(t('cancel'))),FilledButton(onPressed:()=>Navigator.pop(d,true),child:Text(t('confirm')))]));
-                      if(ok==true&&reason.text.trim().isNotEmpty){
-                        await db.rejectDocument(documentId:doc['id'] as int,userId:1,reason:reason.text);
-                        await refresh(); if(ctx.mounted)Navigator.pop(ctx);
-                      }
-                    }),
-                  ]),
-                ));
-              })),
-          ]),
-        )))),
+      builder:(ctx)=>StatefulBuilder(builder:(ctx,setSheet){
+        return Directionality(textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
+          child:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(
+            height:MediaQuery.of(ctx).size.height*.78,
+            child:Column(children:[
+              Text(t('approvals'),style:Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height:8),
+              if(sheetPending.any((d)=>d['kind']=='receipt'))
+                Row(children:[
+                  Expanded(child:Text(tr3('حدد عدة فواتير استلام ثم اعتمدها دفعة واحدة','Select multiple receipt invoices and approve them together','Sélectionnez plusieurs réceptions pour les approuver ensemble'))),
+                  FilledButton.icon(
+                    onPressed:selectedReceipts.isEmpty?null:() async {
+                      final result=await db.approvePendingReceiptDocuments(
+                        documentIds:selectedReceipts.toList(),
+                        approverId:(widget.currentUser['id'] as num?)?.toInt()??1,
+                      );
+                      final success=result.values.where((v)=>v==null).length;
+                      final failed=result.values.where((v)=>v!=null).length;
+                      await refresh();
+                      setSheet((){
+                        sheetPending=List<Map<String,Object?>>.from(pending);
+                        selectedReceipts.clear();
+                      });
+                      message(tr3('تم اعتماد $success فاتورة، وتعذر اعتماد $failed','Approved $success invoices; $failed failed',' $success factures approuvées ; $failed échecs'));
+                    },
+                    icon:const Icon(Icons.done_all),
+                    label:Text(tr3('اعتماد المحدد','Approve selected','Approuver la sélection')),
+                  ),
+                ]),
+              if(sheetPending.any((d)=>d['kind']=='receipt'))
+                Align(alignment:AlignmentDirectional.centerStart,child:TextButton(
+                  onPressed:(){
+                    setSheet((){
+                      final ids=sheetPending.where((d)=>d['kind']=='receipt').map((d)=>d['id'] as int);
+                      if(selectedReceipts.length==ids.length){selectedReceipts.clear();}else{selectedReceipts.addAll(ids);}
+                    });
+                  },
+                  child:Text(tr3('تحديد / إلغاء تحديد فواتير الاستلام','Select / clear receipt invoices','Sélectionner / désélectionner les réceptions')),
+                )),
+              Expanded(child:sheetPending.isEmpty?Center(child:Text(t('noPending'))):ListView.builder(
+                itemCount:sheetPending.length,
+                itemBuilder:(ctx,i){
+                  final doc=sheetPending[i];
+                  final isReceipt=doc['kind']=='receipt';
+                  final id=doc['id'] as int;
+                  return Card(child:ListTile(
+                    leading:isReceipt?Checkbox(
+                      value:selectedReceipts.contains(id),
+                      onChanged:(v)=>setSheet(()=>v==true?selectedReceipts.add(id):selectedReceipts.remove(id)),
+                    ):const Icon(Icons.description_outlined),
+                    title:Text('${doc['document_no']} · ${doc['party_name_snapshot']}'),
+                    subtitle:Text(doc['document_type']=='sale'?tr3('مبيعات','Sales','Ventes'):isReceipt?t('receipt')
+                      :doc['kind']=='issue'?t('issue')
+                      :doc['kind']=='return_in'?tr3('مرتجع عميل','Customer return','Retour client')
+                      :tr3('مرتجع مورد','Supplier return','Retour fournisseur')),
+                    trailing:Wrap(spacing:4,children:[
+                      IconButton(tooltip:t('approve'),icon:const Icon(Icons.check_circle,color:Colors.green),onPressed:() async {
+                        try {
+                          await db.approveDocument(documentId:id,approverId:(widget.currentUser['id'] as num?)?.toInt()??1);
+                          await refresh();
+                          setSheet(()=>sheetPending=List<Map<String,Object?>>.from(pending));
+                          message(t('approved'));
+                        } catch(e){message(e.toString());}
+                      }),
+                      IconButton(tooltip:t('reject'),icon:const Icon(Icons.cancel,color:Colors.red),onPressed:() async {
+                        final reason=TextEditingController();
+                        final ok=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(
+                          title:Text(t('rejection')),content:TextField(controller:reason),
+                          actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(t('cancel'))),FilledButton(onPressed:()=>Navigator.pop(d,true),child:Text(t('confirm')))]));
+                        if(ok==true&&reason.text.trim().isNotEmpty){
+                          await db.rejectDocument(documentId:id,userId:(widget.currentUser['id'] as num?)?.toInt()??1,reason:reason.text);
+                          await refresh();
+                          setSheet(()=>sheetPending=List<Map<String,Object?>>.from(pending));
+                        }
+                        reason.dispose();
+                      }),
+                    ]),
+                  ));
+                })),
+            ]),
+          ))));
+      }),
     );
   }
 
@@ -1302,13 +1964,14 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
   String money(Object? minor) {
-    final value = (((minor as num?)?.toDouble() ?? 0) / 100).toStringAsFixed(2);
+    final value = (((minor as num?)?.toDouble() ?? 0) / 1000).toStringAsFixed(minorDigits);
     return currencyCode.isEmpty ? value : '$value $currencyCode';
   }
 
   String pdfMoney(Object? minor) {
-    final value = ((minor as num?)?.toDouble() ?? 0) / 100;
-    final formatted = NumberFormat('#,##0.00', lang).format(value);
+    final value = ((minor as num?)?.toDouble() ?? 0) / 1000;
+    final pattern = '#,##0' + (minorDigits == 0 ? '' : '.${List.filled(minorDigits, '0').join()}');
+    final formatted = NumberFormat(pattern, lang).format(value);
     return currencyCode.isEmpty ? formatted : '$formatted $currencyCode';
   }
 
@@ -1363,6 +2026,145 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     );
   }
 
+  pw.Widget developerPdfFooter(pw.Context context) {
+    final developerLabel = lang == 'fr' ? 'Développeur'
+        : lang == 'en' ? 'Developer' : 'المطوّر';
+    final pageLabel = lang == 'fr' ? 'Page' : lang == 'en' ? 'Page' : 'صفحة';
+    return pw.Container(
+      margin: const pw.EdgeInsets.only(top: 8),
+      padding: const pw.EdgeInsets.only(top: 5),
+      decoration: const pw.BoxDecoration(
+        border: pw.Border(top: pw.BorderSide(color: PdfColors.grey500, width: 0.5)),
+      ),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: pw.CrossAxisAlignment.end,
+        children: [
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            mainAxisSize: pw.MainAxisSize.min,
+            children: [
+              pw.Text('$developerLabel: Naeem Ali Saleh',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+              pw.Text('+25377250484  |  engnaeemsaleh@gmail.com',
+                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+            ],
+          ),
+          pw.Text('$pageLabel ${context.pageNumber} / ${context.pagesCount}',
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+        ],
+      ),
+    );
+  }
+
+  Future<Uint8List> buildPeriodReportPdf({
+    required List<Map<String,Object?>> rows,
+    required List<Map<String,Object?>> detailRows,
+    required String reportType,
+    required DateTime from,
+    required DateTime until,
+    String? partyName,
+  }) async {
+    await SragFonts.load();
+    final companyProfile=await db.companyProfile();
+    final title=reportType=='receipt'
+      ?tr3('تقرير التوريد حسب المورد','Receiving report by supplier','Rapport des réceptions par fournisseur')
+      :reportType=='sale'
+        ?tr3('تقرير المبيعات حسب العميل','Sales report by customer','Rapport des ventes par client')
+        :tr3('تقرير المنصرف حسب جهة الصرف','Issue report by recipient','Rapport des sorties par destinataire');
+    final gross=rows.fold<num>(0,(sum,row)=>sum+(row['total_minor'] as num? ?? 0));
+    final returned=rows.fold<num>(0,(sum,row)=>sum+(row['returned_minor'] as num? ?? 0));
+    final net=gross-returned;
+    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:SragFonts.regular!,bold:SragFonts.bold!));
+    pdf.addPage(pw.MultiPage(
+      pageFormat:PdfPageFormat.a4,
+      footer: developerPdfFooter,
+      build:(context)=>[
+        pw.Directionality(
+          textDirection:pdfTextDirection,
+          child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
+            companyPdfHeader(companyProfile),
+            pw.Center(child:pw.Text(title,style:pw.TextStyle(font:SragFonts.bold!,fontSize:16))),
+            pw.SizedBox(height:6),
+            pw.Text('${tr3('الفترة','Period','Période')}: ${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
+            if(partyName!=null)pw.Text('${tr3('الطرف','Party','Tiers')}: $partyName'),
+            pw.Text('${tr3('تاريخ الطباعة','Print date','Date d’impression')}: ${pdfDate(DateTime.now().toIso8601String())}'),
+            pw.SizedBox(height:10),
+            pw.Table(
+              border:pw.TableBorder.all(),
+              columnWidths:{0:const pw.FlexColumnWidth(1.1),1:const pw.FlexColumnWidth(1.2),2:const pw.FlexColumnWidth(2),3:const pw.FlexColumnWidth(1),4:const pw.FlexColumnWidth(1.2),5:const pw.FlexColumnWidth(1.2)},
+              children:[
+                pw.TableRow(children:[
+                  tr3('رقم الفاتورة','Invoice','Facture'),
+                  tr3('التاريخ','Date','Date'),
+                  tr3('المورد / العميل / الجهة','Supplier / Customer / Recipient','Fournisseur / Client / Destinataire'),
+                  tr3('البنود','Lines','Lignes'),
+                  tr3('الإجمالي','Gross','Brut'),
+                  tr3('الصافي','Net','Net'),
+                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:pw.TextStyle(font:SragFonts.bold!,fontSize:7)))).toList()),
+                ...rows.map((row){
+                  final amount=(row['total_minor'] as num? ?? 0);
+                  final returns=(row['returned_minor'] as num? ?? 0);
+                  return pw.TableRow(children:[
+                    '${row['document_no']}',
+                    pdfDate(row['approved_at']),
+                    '${row['party_name_snapshot']??''}',
+                    '${row['line_count']??0}',
+                    pdfMoney(amount),
+                    pdfMoney(amount-returns),
+                  ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:const pw.TextStyle(fontSize:7)))).toList());
+                }),
+              ],
+            ),
+            pw.SizedBox(height:12),
+            pw.Text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
+              style:pw.TextStyle(font:SragFonts.bold!,fontSize:12)),
+            pw.Table(
+              border:pw.TableBorder.all(),
+              children:[
+                pw.TableRow(children:[
+                  tr3('رقم الفاتورة','Invoice','Facture'),
+                  tr3('الصنف','Product','Produit'),
+                  tr3('الكمية','Quantity','Quantité'),
+                  tr3('الوحدة','Unit','Unité'),
+                  tr3('سعر الوحدة','Unit price','Prix unitaire'),
+                  tr3('الإجمالي','Line total','Total ligne'),
+                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),
+                  child:pw.Text(v,style:pw.TextStyle(font:SragFonts.bold!,fontSize:7)))).toList()),
+                ...detailRows.map((line)=>pw.TableRow(children:[
+                  '${line['document_no']}','${line['product_name_snapshot']}',
+                  '${line['entered_quantity']}','${line['unit_name_snapshot']}',
+                  pdfMoney(line['unit_price_minor']),pdfMoney(line['line_total_minor']),
+                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),
+                  child:pw.Text(v,style:const pw.TextStyle(fontSize:7)))).toList())),
+              ],
+            ),
+            pw.SizedBox(height:12),
+            pw.Text('${tr3('عدد الفواتير','Invoice count','Nombre de factures')}: ${rows.length}'),
+            pw.Text('${tr3('إجمالي الفواتير','Gross invoices','Total brut')}: ${pdfMoney(gross)}'),
+            pw.Text('${tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés')}: ${pdfMoney(returned)}'),
+            pw.Text('${tr3('الصافي بعد المرتجعات','Net after returns','Net après retours')}: ${pdfMoney(net)}',
+              style:pw.TextStyle(font:SragFonts.bold!,fontSize:13)),
+          ]),
+        ),
+      ],
+    ));
+    return pdf.save();
+  }
+
+  Future<void> printPeriodReportPdf({
+    required List<Map<String,Object?>> rows,
+    required List<Map<String,Object?>> detailRows,
+    required String reportType,
+    required DateTime from,
+    required DateTime until,
+    String? partyName,
+  }) async {
+    final bytes=await buildPeriodReportPdf(rows:rows,detailRows:detailRows,reportType:reportType,
+      from:from,until:until,partyName:partyName);
+    await Printing.layoutPdf(name:'naeemsoft-$reportType-report.pdf',onLayout:(_)=>bytes);
+  }
+
   Future<Uint8List> buildDocumentPdf(int documentId) async {
     await SragFonts.load();
     final companyProfile=await db.companyProfile();
@@ -1376,6 +2178,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final isSupplierDocument = documentKind == 'receipt' || documentKind == 'return_out';
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
+      footer: developerPdfFooter,
       build: (context) => [
         pw.Directionality(
           textDirection: pdfTextDirection,
@@ -1454,6 +2257,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     );
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
+      footer: developerPdfFooter,
       build: (context) => [
         pw.Directionality(
           textDirection: pdfTextDirection,
@@ -1687,6 +2491,58 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       ProductMarketAnalyticsScreen(language: lang, user: widget.currentUser)));
   }
 
+  Future<void> showAttendanceKiosk() async {
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>AttendanceKioskScreen(language:lang)));
+    await refresh();
+  }
+
+  Future<void> showHrManagement() async {
+    final userId = (widget.currentUser['id'] as num?)?.toInt() ?? 1;
+    final allowed = await db.userHasPermission(userId, 'hr.manage');
+    if (!mounted) return;
+    if (!allowed) {
+      message(tr3('ليس لديك صلاحية إدارة الموارد البشرية. يجب منح صلاحية HR بشكل صريح.',
+        'You do not have explicit permission to manage HR.',
+        'Vous ne disposez pas de l’autorisation explicite pour gérer les RH.'));
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => HrManagementScreen(
+      language: lang,
+      currentUser: widget.currentUser,
+      currencyCode: currencyCode,
+      minorDigits: minorDigits,
+    )));
+    await refresh();
+  }
+
+  Future<void> showCashbox() async {
+    final userId=(widget.currentUser['id'] as num?)?.toInt()??1;
+    final allowed=await db.userHasPermission(userId,'cashbox.manage');
+    if(!mounted)return;
+    if(!allowed){
+      message(tr3('ليس لديك صلاحية إدارة الصندوق والتقارير المالية.','You do not have permission to manage the cashbox and financial reports.','Vous n’avez pas l’autorisation de gérer la caisse et les rapports financiers.'));
+      return;
+    }
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>CashboxScreen(
+      language:lang,currencyCode:currencyCode,
+    )));
+    await refresh();
+  }
+
+  Future<void> showInventoryStatus() async {
+    final userId=(widget.currentUser['id'] as num?)?.toInt()??1;
+    final allowed=await db.userHasPermission(userId,'stock.count');
+    if(!mounted)return;
+    if(!allowed){
+      message(tr3('ليس لديك صلاحية الجرد ومتابعة حالة المخزون.','You do not have permission to view stocktake and inventory status.','Vous n’avez pas l’autorisation de consulter l’inventaire.'));
+      return;
+    }
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>InventoryStatusScreen(
+      language:lang,user:widget.currentUser,
+    )));
+    await refresh();
+  }
+
   Future<void> showAccessAdmin() async {
     await Navigator.push(context,MaterialPageRoute(builder:(_)=>AccessAdminScreen(language: lang)));
   }
@@ -1814,6 +2670,186 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     for(final c in quantities.values){c.dispose();}
   }
 
+
+  Future<void> showDailyReports() async {
+    DateTime selectedDay=DateTime.now();
+    DateTimeRange? customRange;
+    String selectedType='issue';
+    String selectedPeriod='day';
+    String? selectedPartyName;
+    bool reportLoading=false;
+    List<Map<String,Object?>> parties=await db.reportPartyOptions(selectedType);
+    DateTimeRange getRange(){
+      if(selectedPeriod=='custom' && customRange!=null) {
+        return DateTimeRange(start:DateTime(customRange!.start.year,customRange!.start.month,customRange!.start.day),
+          end:DateTime(customRange!.end.year,customRange!.end.month,customRange!.end.day));
+      }
+      final day=DateTime(selectedDay.year,selectedDay.month,selectedDay.day);
+      if(selectedPeriod=='week'){
+        final start=day.subtract(Duration(days:day.weekday-1));
+        return DateTimeRange(start:start,end:start.add(const Duration(days:6)));
+      }
+      if(selectedPeriod=='month') return DateTimeRange(start:DateTime(day.year,day.month,1),end:DateTime(day.year,day.month+1,0));
+      if(selectedPeriod=='year') return DateTimeRange(start:DateTime(day.year,1,1),end:DateTime(day.year,12,31));
+      return DateTimeRange(start:day,end:day);
+    }
+    Future<List<Map<String,Object?>>> loadRows() async {
+      final range=getRange();
+      return db.periodDocumentReport(from:range.start,
+        untilExclusive:DateTime(range.end.year,range.end.month,range.end.day+1),
+        reportType:selectedType,partyName:selectedPartyName);
+    }
+    List<Map<String,Object?>> rows=await loadRows();
+    if(!mounted)return;
+    await showModalBottomSheet<void>(
+      context:context,isScrollControlled:true,
+      builder:(sheetContext)=>StatefulBuilder(builder:(sheetContext,setSheet)=>Directionality(
+        textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
+        child:SafeArea(child:Padding(padding:const EdgeInsets.all(14),child:SizedBox(
+          height:MediaQuery.of(sheetContext).size.height*.88,
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text(tr3('تقارير التوريد والمبيعات والمنصرف','Receiving, sales and issue reports','Rapports des réceptions, ventes et sorties'),
+              style:Theme.of(sheetContext).textTheme.titleLarge,textAlign:TextAlign.center),
+            const SizedBox(height:10),
+            DropdownButtonFormField<String>(
+              value:selectedType,
+              decoration:InputDecoration(labelText:tr3('نوع التقرير','Report type','Type de rapport')),
+              items:[
+                DropdownMenuItem(value:'receipt',child:Text(tr3('التوريد والمشتريات','Receiving / purchases','Réceptions / achats'))),
+                DropdownMenuItem(value:'sale',child:Text(tr3('المبيعات','Sales','Ventes'))),
+                DropdownMenuItem(value:'issue',child:Text(tr3('المنصرف','Goods issued','Sorties de stock'))),
+              ],
+              onChanged:(value) async {
+                if(value==null)return;
+                setSheet(()=>reportLoading=true);
+                selectedType=value;selectedPartyName=null;
+                parties=await db.reportPartyOptions(value);
+                rows=await loadRows();
+                if(sheetContext.mounted)setSheet(()=>reportLoading=false);
+              },
+            ),
+            const SizedBox(height:8),
+            DropdownButtonFormField<String>(
+              value:selectedPeriod,
+              decoration:InputDecoration(labelText:tr3('الفترة الزمنية','Period','Période')),
+              items:[
+                DropdownMenuItem(value:'day',child:Text(tr3('يومي','Daily','Quotidien'))),
+                DropdownMenuItem(value:'week',child:Text(tr3('أسبوعي','Weekly','Hebdomadaire'))),
+                DropdownMenuItem(value:'month',child:Text(tr3('شهري','Monthly','Mensuel'))),
+                DropdownMenuItem(value:'year',child:Text(tr3('سنوي','Yearly','Annuel'))),
+                DropdownMenuItem(value:'custom',child:Text(tr3('فترة مخصصة','Custom range','Période personnalisée'))),
+              ],
+              onChanged:(value) async {
+                if(value==null)return;
+                selectedPeriod=value;
+                if(value=='custom'){
+                  final picked=await showDateRangePicker(context:sheetContext,
+                    firstDate:DateTime(2000),lastDate:DateTime(2100),
+                    initialDateRange:customRange??DateTimeRange(start:selectedDay,end:selectedDay),
+                    locale:Locale(lang));
+                  if(picked!=null)customRange=picked;
+                  else {selectedPeriod='day';}
+                }
+                setSheet(()=>reportLoading=true);
+                rows=await loadRows();
+                if(sheetContext.mounted)setSheet(()=>reportLoading=false);
+              },
+            ),
+            const SizedBox(height:8),
+            DropdownButtonFormField<String?>(
+              value:selectedPartyName,
+              decoration:InputDecoration(labelText:selectedType=='receipt'
+                ?tr3('المورد','Supplier','Fournisseur')
+                :selectedType=='sale'?tr3('العميل','Customer','Client')
+                :tr3('جهة الصرف','Issue recipient','Destinataire')),
+              items:[
+                DropdownMenuItem<String?>(value:null,child:Text(tr3('الكل','All','Tous'))),
+                ...parties.map((p)=>DropdownMenuItem<String?>(
+                  value:p['name']?.toString(),child:Text(p['name']?.toString()??''))),
+              ],
+              onChanged:(value) async {
+                selectedPartyName=value;
+                setSheet(()=>reportLoading=true);
+                rows=await loadRows();
+                if(sheetContext.mounted)setSheet(()=>reportLoading=false);
+              },
+            ),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:OutlinedButton.icon(
+                onPressed:() async {
+                  final picked=await showDatePicker(context:sheetContext,
+                    initialDate:selectedDay,firstDate:DateTime(2000),lastDate:DateTime(2100),locale:Locale(lang));
+                  if(picked==null)return;
+                  selectedDay=picked;
+                  if(selectedPeriod=='custom')customRange=null;
+                  setSheet(()=>reportLoading=true);
+                  rows=await loadRows();
+                  if(sheetContext.mounted)setSheet(()=>reportLoading=false);
+                },
+                icon:const Icon(Icons.calendar_month),
+                label:Text(DateFormat('yyyy-MM-dd').format(selectedDay)))),
+              const SizedBox(width:8),
+              Expanded(child:FilledButton.icon(
+                onPressed:reportLoading?null:() async {
+                  final range=getRange();
+                  final detailRows=await db.periodDocumentReportLines(
+                    from:range.start,untilExclusive:DateTime(range.end.year,range.end.month,range.end.day+1),
+                    reportType:selectedType,partyName:selectedPartyName);
+                  await printPeriodReportPdf(rows:rows,detailRows:detailRows,reportType:selectedType,
+                    from:range.start,until:range.end,partyName:selectedPartyName);
+                },
+                icon:const Icon(Icons.print),
+                label:Text(tr3('طباعة التقرير','Print report','Imprimer le rapport')))),
+            ]),
+            const SizedBox(height:6),
+            Builder(builder:(ctx){
+              final range=getRange();
+              return Text('${DateFormat('yyyy-MM-dd').format(range.start)} — ${DateFormat('yyyy-MM-dd').format(range.end)}',
+                textAlign:TextAlign.center,style:Theme.of(ctx).textTheme.labelMedium);
+            }),
+            Card(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(tr3('عدد الفواتير','Invoices','Factures')),
+                Text('${rows.length}',style:Theme.of(sheetContext).textTheme.titleLarge),
+              ])),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(tr3('الإجمالي','Gross total','Total brut')),
+                Text(money(rows.fold<num>(0,(sum,row)=>sum+(row['total_minor'] as num? ?? 0))),
+                  style:Theme.of(sheetContext).textTheme.titleLarge),
+              ])),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(tr3('المرتجعات','Returns','Retours')),
+                Text(money(rows.fold<num>(0,(sum,row)=>sum+(row['returned_minor'] as num? ?? 0))),
+                  style:Theme.of(sheetContext).textTheme.titleLarge),
+              ])),
+            ]))),
+            Expanded(child:reportLoading?const Center(child:CircularProgressIndicator())
+              :rows.isEmpty?Center(child:Text(tr3('لا توجد فواتير معتمدة في الفترة المحددة','No approved invoices in this period','Aucune facture approuvée pour cette période')))
+              :ListView.separated(
+                itemCount:rows.length,separatorBuilder:(_,__)=>const Divider(height:1),
+                itemBuilder:(ctx,index){
+                  final row=rows[index];
+                  final gross=(row['total_minor'] as num? ?? 0);
+                  final returned=(row['returned_minor'] as num? ?? 0);
+                  return ListTile(
+                    leading:Icon(selectedType=='sale'?Icons.point_of_sale:selectedType=='receipt'?Icons.move_to_inbox:Icons.outbox),
+                    title:Text('${row['document_no']} · ${row['party_name_snapshot']??''}'),
+                    subtitle:Text('${pdfDate(row['approved_at'])} · ${row['line_count']} ${tr3('بنود','lines','lignes')} · ${row['total_base']}'),
+                    trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[
+                      Text(money(gross-returned)),
+                      if(returned>0)Text(tr3('مرتجع: ','Returned: ','Retourné : ')+money(returned),style:Theme.of(ctx).textTheme.labelSmall),
+                    ]),
+                    onTap:()=>showDocumentDetails(row['id'] as int),
+                  );
+                },
+              )),
+          ]),
+        ))),
+      )),
+    );
+  }
+
   Future<void> showDocuments({String? kind,String? documentType}) async {
     final docs=await db.listDocuments(kind:kind,documentType:documentType);
     if(!mounted)return;
@@ -1874,6 +2910,45 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('cancel'))),
         IconButton(tooltip:tr3('طباعة','Print','Imprimer'),onPressed:()=>printDocumentPdf(id),icon:const Icon(Icons.print)),
         IconButton(tooltip:tr3('مشاركة PDF','Share PDF','Partager PDF'),onPressed:()=>shareDocumentPdf(id),icon:const Icon(Icons.share)),
+        if(doc['status']=='approved' && ['receipt','issue'].contains(doc['kind']))
+          IconButton(
+            tooltip:tr3('إلغاء الفاتورة وعكس المخزون','Cancel invoice and reverse stock','Annuler la facture et inverser le stock'),
+            color:Theme.of(ctx).colorScheme.error,
+            onPressed:() async {
+              final reasonController=TextEditingController();
+              final confirmed=await showDialog<bool>(context:ctx,builder:(confirmContext)=>AlertDialog(
+                title:Text(tr3('تأكيد إلغاء الفاتورة','Confirm invoice cancellation','Confirmer l’annulation')),
+                content:Column(mainAxisSize:MainAxisSize.min,children:[
+                  Text(tr3('سيتم إنشاء حركة عكسية للمخزون وإلغاء أثر الفاتورة من الأرصدة والتقارير. لا يمكن التراجع عن هذه العملية.','A stock reversal will be posted and this invoice will be excluded from balances and reports. This cannot be undone.','Une écriture inverse sera créée et la facture sera exclue des soldes et rapports. Cette opération est irréversible.')),
+                  const SizedBox(height:8),
+                  TextField(controller:reasonController,decoration:InputDecoration(labelText:tr3('سبب الإلغاء (اختياري)','Cancellation reason (optional)','Motif (facultatif)'))),
+                ]),
+                actions:[
+                  TextButton(onPressed:()=>Navigator.pop(confirmContext,false),child:Text(t('cancel'))),
+                  FilledButton(onPressed:()=>Navigator.pop(confirmContext,true),child:Text(tr3('إلغاء الفاتورة','Cancel invoice','Annuler la facture'))),
+                ],
+              ));
+              if(confirmed!=true){reasonController.dispose();return;}
+              try{
+                await db.cancelApprovedDocument(
+                  documentId:id,
+                  userId:(widget.currentUser['id'] as num?)?.toInt()??1,
+                  reason:reasonController.text,
+                );
+                reasonController.dispose();
+                if(ctx.mounted)Navigator.pop(ctx);
+                if(mounted){
+                  Navigator.pop(context);
+                  await refresh();
+                  message(tr3('تم إلغاء الفاتورة وإرجاع الكمية إلى المخزون','Invoice cancelled and quantity returned to stock','Facture annulée et quantité remise en stock'));
+                }
+              }catch(e){
+                reasonController.dispose();
+                if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content:Text(e.toString())));
+              }
+            },
+            icon:const Icon(Icons.cancel_outlined),
+          ),
       ],
     ));
   }
@@ -2043,7 +3118,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if(ok==true){
       final value=double.tryParse(amount.text.replaceAll(',','.'))??0;
       if(value<=0){message(tr3('أدخل مبلغاً صحيحاً','Enter a valid amount','Saisissez un montant valide'));return;}
-      await db.addSupplierPayment(supplierId:supplierId,amountMinor:(value*100).round(),
+      await db.addSupplierPayment(supplierId:supplierId,amountMinor:moneyToMinor(value),
         paymentDate:DateTime.now().toIso8601String(),method:method,
         referenceNo:reference.text,notes:notes.text);
       if(sheetContext.mounted){message(tr3('تم تسجيل الدفعة','Payment recorded','Paiement enregistré'));}
@@ -2073,7 +3148,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if(ok==true){
       final value=double.tryParse(amount.text.replaceAll(',','.'))??0;
       if(value<=0){message(tr3('أدخل مبلغاً صحيحاً','Enter a valid amount','Saisissez un montant valide'));return;}
-      await db.addCustomerPayment(customerId:customerId,amountMinor:(value*100).round(),
+      await db.addCustomerPayment(customerId:customerId,amountMinor:moneyToMinor(value),
         paymentDate:DateTime.now().toIso8601String(),method:method,
         referenceNo:reference.text,notes:notes.text);
       if(sheetContext.mounted){ message(tr3('تم تسجيل الدفعة','Payment recorded','Paiement enregistré')); }
