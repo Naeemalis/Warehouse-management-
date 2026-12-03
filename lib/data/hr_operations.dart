@@ -8,6 +8,22 @@ String _hrPinHash(String salt, String value) => sha256.convert(utf8.encode('$sal
 String _hrPinSalt() => List<int>.generate(16, (_) => Random.secure().nextInt(256)).map((v) => v.toRadixString(16).padLeft(2,'0')).join();
 
 extension WmsHrOperations on WmsDatabase {
+  Future<String> hrDeviceIdentity() async {
+    final db = await database;
+    final rows = await db.query('app_settings', columns:['setting_value'],
+      where:'setting_key=?', whereArgs:['hr_device_identity'], limit:1);
+    if (rows.isNotEmpty) return rows.first['setting_value'] as String;
+    final token = List<int>.generate(24, (_) => Random.secure().nextInt(256))
+      .map((v) => v.toRadixString(16).padLeft(2,'0')).join();
+    final identity = 'hr-$token';
+    await db.insert('app_settings', {
+      'setting_key':'hr_device_identity','setting_value':identity,
+    }, conflictAlgorithm:ConflictAlgorithm.ignore);
+    final saved = await db.query('app_settings', columns:['setting_value'],
+      where:'setting_key=?', whereArgs:['hr_device_identity'], limit:1);
+    return saved.first['setting_value'] as String;
+  }
+
   Future<List<Map<String,Object?>>> hrEmployees({bool activeOnly = true}) async {
     final db = await database;
     return db.rawQuery('''
