@@ -57,7 +57,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
         AND substr(COALESCE(d.approved_at,d.created_at),1,10)=?
     """,[today]);
     final costRows=await database.rawQuery("""
-      SELECT COALESCE(SUM(a.quantity_base * rl.unit_price_minor / NULLIF(rl.factor_to_base_snapshot,0)),0) total
+      SELECT COALESCE(SUM(CASE WHEN m.direction='OUT' THEN 1 ELSE -1 END * a.quantity_base * rl.unit_price_minor / NULLIF(rl.factor_to_base_snapshot,0)),0) total
       FROM stock_movement_allocations a
       JOIN stock_movements m ON m.id=a.stock_movement_id
       JOIN documents d ON d.id=m.document_id
