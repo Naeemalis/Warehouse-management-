@@ -68,6 +68,34 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     }
     qty.dispose();reason.dispose();
   }
+  Future<void> writeOffDamaged(Map<String,Object?> p)async{
+    final qty=TextEditingController();
+    final reason=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('اعتماد إتلاف كمية تالفة','Approve damaged stock write-off','Approuver la sortie du stock endommagé')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('${p['name']} · ${p['base_unit_name']}'),
+        Text('${tr('التالف المسجل','Flagged damaged','Endommagé signalé')}: ${p['damaged_flagged_base']}'),
+        TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية المراد استبعادها','Quantity to write off','Quantité à sortir'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب الإتلاف','Write-off reason','Motif de sortie'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد الإتلاف','Approve write-off','Approuver')))],
+    ));
+    if(ok==true){
+      try{
+        await db.writeOffDamagedInventory(
+          productId:p['id'] as int,
+          quantityBase:double.parse(qty.text),
+          approvedBy:(widget.user['id'] as num?)?.toInt()??1,
+          reason:reason.text,
+        );
+        await refresh();
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم استبعاد التالف من المخزون','Damaged stock written off','Stock endommagé sorti du stock'))));
+      }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }
+    qty.dispose();reason.dispose();
+  }
+
   @override Widget build(BuildContext context)=>Directionality(
     textDirection:ar?TextDirection.rtl:TextDirection.ltr,
     child:Scaffold(
@@ -93,7 +121,10 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
                 Text(label(state),style:TextStyle(fontWeight:FontWeight.w600,color:state=='good'?Colors.green:Colors.deepOrange)),
               ]),
               isThreeLine:true,
-              trailing:IconButton(tooltip:tr('تسجيل تالف','Flag damaged','Signaler endommagé'),icon:const Icon(Icons.report_problem_outlined),onPressed:()=>flagDamaged(p)),
+              trailing:Wrap(spacing:2,children:[
+                IconButton(tooltip:tr('تسجيل تالف','Flag damaged','Signaler endommagé'),icon:const Icon(Icons.report_problem_outlined),onPressed:()=>flagDamaged(p)),
+                if(damaged>0)IconButton(tooltip:tr('اعتماد استبعاد التالف','Approve write-off','Approuver la sortie'),icon:const Icon(Icons.delete_sweep_outlined),onPressed:()=>writeOffDamaged(p)),
+              ]),
             ));
           }),
         ]),
