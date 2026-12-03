@@ -410,6 +410,7 @@ class WmsDatabase {
     await db.insert('app_settings', {
       'setting_key':'company_name','setting_value':''
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    await createHrSchema(db);
   }
 
   Future<void> _createExpiryTraceabilitySchema(DatabaseExecutor db) async {
