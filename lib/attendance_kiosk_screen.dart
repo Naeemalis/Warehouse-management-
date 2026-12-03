@@ -22,7 +22,7 @@ class _AttendanceKioskScreenState extends State<AttendanceKioskScreen>{
   @override void initState(){super.initState();_load();}
   Future<void> _load()async{
     final key=await db.hrDeviceIdentity();
-    if(mounted)setState(()=>{deviceKey.text=key,loading=false});
+    if(mounted)setState(() { deviceKey.text=key; loading=false; });
   }
   @override void dispose(){employeeNo.dispose();pin.dispose();deviceKey.dispose();deviceLabel.dispose();super.dispose();}
 
