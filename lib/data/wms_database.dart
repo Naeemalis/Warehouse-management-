@@ -1781,3 +1781,33 @@ extension WmsInitialSetup on WmsDatabase {
     });
   }
 }
+
+
+extension WmsBulkReceiptApproval on WmsDatabase {
+  /// Approves selected pending receipt invoices one by one. Each invoice is
+  /// posted atomically by approveDocument; failures are returned per invoice
+  /// so the user can see partial success without losing the remaining queue.
+  Future<Map<int,String?>> approvePendingReceiptDocuments({
+    required List<int> documentIds,
+    required int approverId,
+  }) async {
+    final results = <int,String?>{};
+    final uniqueIds = documentIds.toSet().toList();
+    for (final id in uniqueIds) {
+      try {
+        final db = await database;
+        final rows = await db.query('documents',
+          columns: ['id','kind','status'],
+          where: 'id=?', whereArgs: [id], limit: 1);
+        if (rows.isEmpty || rows.first['kind'] != 'receipt' || rows.first['status'] != 'pending_approval') {
+          throw StateError('Only pending receipt invoices can be approved in this batch');
+        }
+        await approveDocument(documentId: id, approverId: approverId);
+        results[id] = null;
+      } catch (error) {
+        results[id] = error.toString();
+      }
+    }
+    return results;
+  }
+}
