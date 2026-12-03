@@ -206,6 +206,97 @@ extension WmsHrOperations on WmsDatabase {
     });
   }
 
+  Future<int> createHrLeave({
+    required int employeeId,
+    required String leaveType,
+    required String startDate,
+    required String endDate,
+    required bool paid,
+    required String reason,
+    required int createdBy,
+  }) async {
+    if(endDate.compareTo(startDate)<0) throw ArgumentError('Leave end date precedes start date');
+    final db=await database;
+    return db.insert('hr_leaves',{
+      'employee_id':employeeId,'leave_type':leaveType,
+      'start_date':startDate,'end_date':endDate,
+      'status':'pending','paid':paid?1:0,'reason':reason.trim(),
+      'created_at':DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<List<Map<String,Object?>>> pendingHrLeaves() async {
+    final db=await database;
+    return db.rawQuery("""
+      SELECT l.*,e.full_name,e.employee_no FROM hr_leaves l
+      JOIN hr_employees e ON e.id=l.employee_id
+      WHERE l.status='pending' ORDER BY l.start_date,l.id
+    """);
+  }
+
+  Future<void> decideHrLeave({required int leaveId,required int approverId,required bool approve}) async {
+    final db=await database;
+    final changed=await db.update('hr_leaves',{
+      'status':approve?'approved':'rejected',
+      'approved_by':approverId,'approved_at':DateTime.now().toIso8601String(),
+    },where:"id=? AND status='pending'",whereArgs:[leaveId]);
+    if(changed!=1) throw StateError('Leave request is no longer pending');
+  }
+
+  Future<int> createHrDisciplinaryAction({
+    required int employeeId,
+    required String actionType,
+    required String reason,
+    required String actionDate,
+    int penaltyMinor=0,
+    required int createdBy,
+  }) async {
+    if(!['warning','penalty','other'].contains(actionType) || reason.trim().isEmpty || penaltyMinor<0) throw ArgumentError('Invalid disciplinary action');
+    if(actionType=='penalty' && penaltyMinor<=0) throw ArgumentError('A financial penalty must be greater than zero');
+    final db=await database;
+    final now=DateTime.now().toIso8601String();
+    return db.insert('hr_disciplinary_actions',{
+      'employee_id':employeeId,'action_type':actionType,'reason':reason.trim(),
+      'action_date':actionDate,'penalty_minor':penaltyMinor,
+      'status':'pending','created_by':createdBy,'created_at':now,
+    });
+  }
+
+  Future<List<Map<String,Object?>>> pendingHrDisciplinaryActions() async {
+    final db=await database;
+    return db.rawQuery("""
+      SELECT a.*,e.full_name,e.employee_no FROM hr_disciplinary_actions a
+      JOIN hr_employees e ON e.id=a.employee_id
+      WHERE a.status='pending' ORDER BY a.action_date,a.id
+    """);
+  }
+
+  Future<void> decideHrDisciplinaryAction({required int actionId,required int approverId,required bool approve}) async {
+    final db=await database;
+    final changed=await db.update('hr_disciplinary_actions',{
+      'status':approve?'approved':'rejected',
+      'approved_by':approverId,'approved_at':DateTime.now().toIso8601String(),
+    },where:"id=? AND status='pending'",whereArgs:[actionId]);
+    if(changed!=1) throw StateError('Disciplinary action is no longer pending');
+  }
+
+  Future<int> addHrSalaryComponent({
+    required int employeeId,
+    required String componentType,
+    required String label,
+    required int amountMinor,
+    required bool recurring,
+  }) async {
+    if(!['allowance','deduction'].contains(componentType) || label.trim().isEmpty || amountMinor<0) throw ArgumentError('Invalid salary component');
+    final db=await database;
+    return db.insert('hr_salary_components',{
+      'employee_id':employeeId,'component_type':componentType,
+      'label':label.trim(),'amount_minor':amountMinor,
+      'recurring':recurring?1:0,'is_active':1,
+      'created_at':DateTime.now().toIso8601String(),
+    });
+  }
+
   Future<List<Map<String,Object?>>> pendingHrAdvances() async {
     final db=await database;
     return db.rawQuery("""
