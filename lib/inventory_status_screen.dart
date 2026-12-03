@@ -112,10 +112,12 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
             final state=status(p);
             final qty=(p['stock_base'] as num?)?.toDouble()??0;
             final damaged=(p['damaged_flagged_base'] as num?)?.toDouble()??0;
+            final available=qty-damaged;
             return Card(child:ListTile(
               title:Text('${p['name']}'),
               subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text('${tr('الرصيد الدفتري','Book balance','Solde comptable')}: $qty ${p['base_unit_name']}'),
+                Text('${tr('الرصيد الفعلي','Physical balance','Stock physique')}: $qty ${p['base_unit_name']}'),
+                Text('${tr('الصالح للصرف','Available to issue','Disponible à sortir')}: $available ${p['base_unit_name']}'),
                 if(damaged>0)Text('${tr('التالف المسجل','Flagged damaged','Endommagé signalé')}: $damaged ${p['base_unit_name']}'),
                 if(p['nearest_expiry_date']!=null)Text('${tr('أقرب صلاحية','Nearest expiry','Expiration la plus proche')}: ${p['nearest_expiry_date']}'),
                 Text(label(state),style:TextStyle(fontWeight:FontWeight.w600,color:state=='good'?Colors.green:Colors.deepOrange)),
