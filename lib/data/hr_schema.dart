@@ -56,6 +56,7 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     reason TEXT,
     approved_by INTEGER,
     approved_at TEXT,
+    created_by INTEGER,
     created_at TEXT NOT NULL,
     CHECK(end_date >= start_date)
   )''');
