@@ -156,7 +156,7 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     created_at TEXT NOT NULL
   )''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_hr_employee_ledger ON hr_employee_ledger(employee_id, created_at)');
-  await db.execute('''CREATE TABLE IF NOT EXISTS hr_cashbox_transactions (
+  await db.execute('''CREATE TABLE IF NOT EXISTS cashbox_transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     transaction_type TEXT NOT NULL CHECK(transaction_type IN ('salary_payment','employee_advance','expense_recovery','reversal')),
     employee_id INTEGER REFERENCES hr_employees(id) ON DELETE RESTRICT,
@@ -167,6 +167,32 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     created_by INTEGER,
     created_at TEXT NOT NULL
   )''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_cashbox_date ON cashbox_transactions(created_at, direction)');
+  await db.execute('''CREATE TABLE IF NOT EXISTS accounting_journals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    journal_no TEXT NOT NULL UNIQUE,
+    entry_date TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    source_id INTEGER,
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','posted','reversed')),
+    created_by INTEGER,
+    approved_by INTEGER,
+    posted_at TEXT,
+    created_at TEXT NOT NULL
+  )''');
+  await db.execute('''CREATE TABLE IF NOT EXISTS accounting_journal_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    journal_id INTEGER NOT NULL REFERENCES accounting_journals(id) ON DELETE RESTRICT,
+    account_code TEXT NOT NULL,
+    account_name_snapshot TEXT NOT NULL,
+    debit_minor INTEGER NOT NULL DEFAULT 0 CHECK(debit_minor >= 0),
+    credit_minor INTEGER NOT NULL DEFAULT 0 CHECK(credit_minor >= 0),
+    description TEXT,
+    CHECK((debit_minor > 0 AND credit_minor = 0) OR (credit_minor > 0 AND debit_minor = 0))
+  )''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_journal_lines_journal ON accounting_journal_lines(journal_id)');
+
   await db.execute('''CREATE TABLE IF NOT EXISTS hr_inventory_condition_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
