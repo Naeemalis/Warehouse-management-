@@ -170,6 +170,35 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     created_at TEXT NOT NULL
   )''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_cashbox_date ON cashbox_transactions(created_at, direction)');
+  // Cash customer receipts and supplier settlements flow into the cashbox exactly once.
+  // Non-cash methods remain in party statements but do not change physical cash.
+  await db.execute("""
+    CREATE TRIGGER IF NOT EXISTS trg_customer_payment_cashbox_insert
+    AFTER INSERT ON customer_payments
+    WHEN lower(COALESCE(NEW.payment_method,'cash'))='cash'
+    BEGIN
+      INSERT INTO cashbox_transactions(
+        transaction_type,amount_minor,direction,description,created_by,created_at
+      ) VALUES(
+        'customer_receipt',NEW.amount_minor,'IN',
+        'Customer payment #' || NEW.id,NEW.created_by,COALESCE(NEW.created_at,NEW.payment_date)
+      );
+    END;
+  """);
+  await db.execute("""
+    CREATE TRIGGER IF NOT EXISTS trg_supplier_payment_cashbox_insert
+    AFTER INSERT ON supplier_payments
+    WHEN lower(COALESCE(NEW.payment_method,'cash'))='cash'
+    BEGIN
+      INSERT INTO cashbox_transactions(
+        transaction_type,amount_minor,direction,description,created_by,created_at
+      ) VALUES(
+        'supplier_payment',NEW.amount_minor,'OUT',
+        'Supplier payment #' || NEW.id,NEW.created_by,COALESCE(NEW.created_at,NEW.payment_date)
+      );
+    END;
+  """);
+
   await db.execute('''CREATE TABLE IF NOT EXISTS accounting_journals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     journal_no TEXT NOT NULL UNIQUE,
