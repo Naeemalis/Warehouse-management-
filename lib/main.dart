@@ -18,6 +18,7 @@ import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
 import 'hr_management_screen.dart';
 import 'inventory_status_screen.dart';
+import 'cashbox_screen.dart';
 import 'attendance_kiosk_screen.dart';
 import 'auth_gate.dart';
 import 'access_admin_screen.dart';
@@ -732,6 +733,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='hr') showHrManagement();
               else if(v=='attendance') showAttendanceKiosk();
               else if(v=='inventoryStatus') showInventoryStatus();
+              else if(v=='cashbox') showCashbox();
               else if(v=='company') showCompanyProfile();
               else if(v=='logout') widget.onLogout();
               else if(v=='ar'||v=='en'||v=='fr') widget.onLanguage(v);
@@ -752,6 +754,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'hr',child:Text(tr3('إدارة الموظفين والموارد البشرية','Employee & Human Resources','Gestion des ressources humaines'))),
               PopupMenuItem(value:'attendance',child:Text(tr3('تسجيل حضور الموظفين','Employee Attendance','Pointage des employés'))),
               PopupMenuItem(value:'inventoryStatus',child:Text(tr3('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
+              PopupMenuItem(value:'cashbox',child:Text(tr3('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
               PopupMenuItem(value:'logout',child:Text(tr3('تسجيل الخروج','Sign out','Déconnexion'))),
               const PopupMenuDivider(),
@@ -2508,6 +2511,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       currentUser: widget.currentUser,
       currencyCode: currencyCode,
       minorDigits: minorDigits,
+    )));
+    await refresh();
+  }
+
+  Future<void> showCashbox() async {
+    final userId=(widget.currentUser['id'] as num?)?.toInt()??1;
+    final allowed=await db.userHasPermission(userId,'cashbox.manage');
+    if(!mounted)return;
+    if(!allowed){
+      message(tr3('ليس لديك صلاحية إدارة الصندوق والتقارير المالية.','You do not have permission to manage the cashbox and financial reports.','Vous n’avez pas l’autorisation de gérer la caisse et les rapports financiers.'));
+      return;
+    }
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>CashboxScreen(
+      language:lang,currencyCode:currencyCode,
     )));
     await refresh();
   }
