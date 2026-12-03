@@ -44,7 +44,12 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
   }
 
   @override
-  void initState() { super.initState(); refresh(); }
+  void initState() { super.initState(); _loadDeviceIdentity(); refresh(); }
+
+  Future<void> _loadDeviceIdentity() async {
+    final identity = await db.hrDeviceIdentity();
+    if (mounted) setState(() => deviceKey.text = identity);
+  }
 
   @override
   void dispose() {
