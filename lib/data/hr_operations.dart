@@ -125,10 +125,15 @@ extension WmsHrOperations on WmsDatabase {
       final employeeId = employee['id'] as int;
       final last = await txn.query('hr_attendance_events',
         where: 'employee_id=?', whereArgs: [employeeId], orderBy: 'event_at DESC, id DESC', limit: 1);
-      if (eventType == 'check_in' && last.isNotEmpty && last.first['event_type'] == 'check_in') {
-        throw StateError('You are already checked in; check out first');
-      }
-      if (eventType == 'check_out' && (last.isEmpty || last.first['event_type'] != 'check_in')) {
+      if (last.isNotEmpty && last.first['event_type'] == 'check_in') {
+        final lastAt = DateTime.parse(last.first['event_at'] as String);
+        final nowLocal = DateTime.now();
+        final sameDay = lastAt.year == nowLocal.year && lastAt.month == nowLocal.month && lastAt.day == nowLocal.day;
+        if (!sameDay) {
+          throw StateError('A previous attendance session is still open; contact the administrator to correct it');
+        }
+        if (eventType == 'check_in') throw StateError('You are already checked in; check out first');
+      } else if (eventType == 'check_out') {
         throw StateError('No open attendance session was found');
       }
       final now = DateTime.now().toIso8601String();
@@ -202,16 +207,32 @@ extension WmsHrOperations on WmsDatabase {
     }
     if (quantityBase <= 0) throw ArgumentError('Quantity must be greater than zero');
     final db = await database;
-    final now = DateTime.now().toIso8601String();
-    return db.insert('hr_inventory_condition_events', {
-      'product_id': productId,
-      'batch_id': batchId,
-      'condition_type': conditionType,
-      'quantity_base': quantityBase,
-      'action': 'flag',
-      'reason': reason.trim(),
-      'created_by': createdBy,
-      'created_at': now,
+    return db.transaction((txn) async {
+      final stockRows = await txn.rawQuery('''
+        SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END),0) stock
+        FROM stock_movements WHERE product_id=?
+      ''',[productId]);
+      final flaggedRows = await txn.rawQuery('''
+        SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
+          WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
+        FROM hr_inventory_condition_events WHERE product_id=? AND condition_type='damaged'
+      ''',[productId]);
+      final stock = (stockRows.first['stock'] as num).toDouble();
+      final flagged = (flaggedRows.first['flagged'] as num).toDouble();
+      if (quantityBase + flagged > stock + 0.000001) {
+        throw StateError('Damaged quantity cannot exceed the unclassified stock balance');
+      }
+      final now = DateTime.now().toIso8601String();
+      return txn.insert('hr_inventory_condition_events', {
+        'product_id': productId,
+        'batch_id': batchId,
+        'condition_type': conditionType,
+        'quantity_base': quantityBase,
+        'action': 'flag',
+        'reason': reason.trim(),
+        'created_by': createdBy,
+        'created_at': now,
+      });
     });
   }
 }
