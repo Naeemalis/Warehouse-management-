@@ -16,7 +16,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
   final WmsDatabase db = WmsDatabase.instance;
   bool loading = true;
   List<Map<String,Object?>> transactions = [];
-  int cashIn = 0, cashOut = 0, opening = 0, sales = 0, cost = 0;
+  int cashIn = 0, cashOut = 0, opening = 0, sales = 0, returns = 0, cost = 0;
   bool get ar => widget.language == 'ar';
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String money(num value) => '${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
@@ -50,6 +50,12 @@ class _CashboxScreenState extends State<CashboxScreen> {
       WHERE d.kind='issue' AND d.document_type='sale' AND d.status='approved'
         AND substr(COALESCE(d.approved_at,d.created_at),1,10)=?
     """,[today]);
+    final returnRows=await database.rawQuery("""
+      SELECT COALESCE(SUM(l.entered_quantity*l.unit_price_minor),0) total
+      FROM documents d JOIN document_lines l ON l.document_id=d.id
+      WHERE d.kind='return_in' AND d.status='approved'
+        AND substr(COALESCE(d.approved_at,d.created_at),1,10)=?
+    """,[today]);
     final costRows=await database.rawQuery("""
       SELECT COALESCE(SUM(a.quantity_base * rl.unit_price_minor / NULLIF(rl.factor_to_base_snapshot,0)),0) total
       FROM stock_movement_allocations a
@@ -57,7 +63,8 @@ class _CashboxScreenState extends State<CashboxScreen> {
       JOIN documents d ON d.id=m.document_id
       JOIN stock_batches b ON b.id=a.batch_id
       JOIN document_lines rl ON rl.id=b.receipt_document_line_id
-      WHERE m.direction='OUT' AND d.kind='issue' AND d.document_type='sale'
+      WHERE ((m.direction='OUT' AND d.kind='issue' AND d.document_type='sale')
+          OR (m.direction='IN' AND d.kind='return_in'))
         AND d.status='approved' AND substr(COALESCE(d.approved_at,d.created_at),1,10)=?
     """,[today]);
     if(!mounted)return;
@@ -67,6 +74,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
       cashOut=(rows.first['cash_out'] as num).round();
       transactions=tx;
       sales=(salesRows.first['total'] as num).round();
+      returns=(returnRows.first['total'] as num).round();
       cost=(costRows.first['total'] as num).round();
       loading=false;
     });
@@ -150,11 +158,13 @@ class _CashboxScreenState extends State<CashboxScreen> {
           Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(tr('نتيجة المبيعات المعتمدة اليوم','Approved sales result today','Résultat des ventes approuvées'),style:Theme.of(context).textTheme.titleMedium),
             const SizedBox(height:8),
-            _metric(tr('قيمة فواتير البيع','Approved sales value','Ventes approuvées'),money(sales),Icons.point_of_sale),
+            _metric(tr('إجمالي فواتير البيع','Gross approved sales','Ventes brutes approuvées'),money(sales),Icons.point_of_sale),
+            _metric(tr('مرتجعات المبيعات','Sales returns','Retours clients'),money(returns),Icons.assignment_return),
+            _metric(tr('صافي المبيعات','Net sales','Ventes nettes'),money(sales-returns),Icons.receipt_long),
             _metric(tr('تكلفة البضاعة المباعة (FIFO)','Cost of goods sold (FIFO)','Coût des marchandises vendues (FIFO)'),money(cost),Icons.inventory_2),
             const Divider(),
-            _metric(tr('مجمل ربح المبيعات','Gross sales profit','Marge brute des ventes'),money(sales-cost),Icons.trending_up),
-            Text(tr('هذا مجمل ربح المبيعات قبل المصروفات والمرتجعات؛ لا يمثل رصيد الصندوق ولا صافي الربح النهائي.','This is gross sales profit before expenses and returns; it is not the cash balance or final net profit.','Il s’agit de la marge brute avant dépenses et retours, pas du solde de caisse ni du résultat net.'),style:Theme.of(context).textTheme.bodySmall),
+            _metric(tr('مجمل ربح المبيعات بعد المرتجعات','Gross profit after returns','Marge brute après retours'),money(sales-returns-cost),Icons.trending_up),
+            Text(tr('هذا مجمل الربح بعد مرتجعات البيع المعتمدة وقبل المصروفات التشغيلية؛ لا يمثل رصيد الصندوق ولا صافي الربح النهائي.','This is gross profit after approved sales returns, before operating expenses; it is not the cash balance or final net profit.','Il s’agit de la marge brute après retours approuvés et avant dépenses, pas du solde de caisse ni du résultat net.'),style:Theme.of(context).textTheme.bodySmall),
           ]))),
           Wrap(spacing:8,children:[
             FilledButton.icon(onPressed:()=>addMovement(incoming:true),icon:const Icon(Icons.add),label:Text(tr('تسجيل مقبوض','Record cash in','Enregistrer encaissement'))),
