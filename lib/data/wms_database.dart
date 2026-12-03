@@ -15,7 +15,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 19,
+      version: 20,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -207,6 +207,9 @@ class WmsDatabase {
         }
         if (oldVersion < 19) {
           await createHrSchema(db); // Adds cashbox.manage permission idempotently.
+        }
+        if (oldVersion < 20) {
+          await createHrSchema(db); // Installs cashbox sync triggers for party cash payments.
         }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
