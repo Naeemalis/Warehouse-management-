@@ -169,6 +169,310 @@ extension WmsHrOperations on WmsDatabase {
     ''', args);
   }
 
+
+  Future<List<Map<String,Object?>>> hrPayrollPeriods() async {
+    final db = await database;
+    return db.rawQuery('''
+      SELECT p.*,
+        (SELECT COUNT(*) FROM hr_payroll_records r WHERE r.period_id=p.id) employee_count,
+        (SELECT COALESCE(SUM(r.net_minor),0) FROM hr_payroll_records r WHERE r.period_id=p.id) net_total,
+        (SELECT COALESCE(SUM(r.paid_minor),0) FROM hr_payroll_records r WHERE r.period_id=p.id) paid_total
+      FROM hr_payroll_periods p ORDER BY p.period_start DESC,p.id DESC
+    ''');
+  }
+
+  Future<List<Map<String,Object?>>> hrPayrollRecords(int periodId) async {
+    final db = await database;
+    return db.rawQuery('''
+      SELECT r.*,e.employee_no,e.full_name,e.pay_type AS employee_pay_type
+      FROM hr_payroll_records r JOIN hr_employees e ON e.id=r.employee_id
+      WHERE r.period_id=? ORDER BY e.full_name COLLATE NOCASE
+    ''',[periodId]);
+  }
+
+  Future<int> createHrAdvance({
+    required int employeeId,
+    required int amountMinor,
+    required String reason,
+    required int createdBy,
+  }) async {
+    if (amountMinor <= 0 || reason.trim().isEmpty) throw ArgumentError('A positive amount and reason are required');
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    return db.insert('hr_advances',{
+      'employee_id':employeeId,'amount_minor':amountMinor,
+      'advance_date':now.substring(0,10),'reason':reason.trim(),
+      'status':'pending','created_by':createdBy,'created_at':now,
+    });
+  }
+
+  Future<void> approveHrAdvance({required int advanceId, required int approverId}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('hr_advances',where:'id=?',whereArgs:[advanceId],limit:1);
+      if(rows.isEmpty || rows.first['status']!='pending') throw StateError('Only pending employee advances can be approved');
+      final advance=rows.first;
+      final now=DateTime.now().toIso8601String();
+      await txn.update('hr_advances',{'status':'approved','approved_by':approverId,'approved_at':now},where:'id=?',whereArgs:[advanceId]);
+      await txn.insert('cashbox_transactions',{
+        'transaction_type':'employee_advance','employee_id':advance['employee_id'],
+        'amount_minor':advance['amount_minor'],'direction':'OUT',
+        'description':'Employee advance: ${advance['reason']}',
+        'created_by':approverId,'created_at':now,
+      });
+      await txn.insert('hr_employee_ledger',{
+        'employee_id':advance['employee_id'],'entry_type':'advance_issued',
+        'reference_table':'hr_advances','reference_id':advanceId,
+        'debit_minor':advance['amount_minor'],'credit_minor':0,
+        'description':'Approved employee advance: ${advance['reason']}',
+        'created_by':approverId,'created_at':now,
+      });
+    });
+  }
+
+  Future<int> generateHrPayroll({
+    required String periodStart,
+    required String periodEnd,
+    required int scheduledWorkdays,
+    required int createdBy,
+  }) async {
+    if(periodEnd.compareTo(periodStart)<0 || scheduledWorkdays<=0) throw ArgumentError('Invalid payroll period or working days');
+    final db=await database;
+    return db.transaction((txn) async {
+      final existing=await txn.query('hr_payroll_periods',where:'period_start=? AND period_end=?',whereArgs:[periodStart,periodEnd],limit:1);
+      if(existing.isNotEmpty) throw StateError('A payroll period already exists for these dates');
+      final now=DateTime.now().toIso8601String();
+      final periodId=await txn.insert('hr_payroll_periods',{
+        'period_start':periodStart,'period_end':periodEnd,'status':'draft',
+        'created_by':createdBy,'created_at':now,
+      });
+      final employees=await txn.query('hr_employees',where:'is_active=1 AND hire_date<=?',whereArgs:[periodEnd]);
+      for(final employee in employees){
+        final employeeId=employee['id'] as int;
+        final events=await txn.query('hr_attendance_events',
+          columns:['event_type','event_at'],
+          where:'employee_id=? AND event_at>=? AND event_at<?',
+          whereArgs:[employeeId,'${periodStart}T00:00:00',DateTime.parse(periodEnd).add(const Duration(days:1)).toIso8601String()],
+          orderBy:'event_at,id');
+        final daily=<String,Set<String>>{};
+        for(final event in events){
+          final date=(event['event_at'] as String).substring(0,10);
+          daily.putIfAbsent(date,()=> <String>{}).add(event['event_type'] as String);
+        }
+        final attended=daily.values.where((v)=>v.contains('check_in')&&v.contains('check_out')).length;
+        final leaves=await txn.query('hr_leaves',
+          where:"employee_id=? AND status='approved' AND paid=1 AND start_date<=? AND end_date>=?",
+          whereArgs:[employeeId,periodEnd,periodStart]);
+        var paidLeaveDays=0;
+        for(final leave in leaves){
+          final start=DateTime.parse(leave['start_date'] as String).isBefore(DateTime.parse(periodStart))?DateTime.parse(periodStart):DateTime.parse(leave['start_date'] as String);
+          final end=DateTime.parse(leave['end_date'] as String).isAfter(DateTime.parse(periodEnd))?DateTime.parse(periodEnd):DateTime.parse(leave['end_date'] as String);
+          paidLeaveDays+=end.difference(start).inDays+1;
+        }
+        final absenceDays=(scheduledWorkdays-attended-paidLeaveDays).clamp(0,scheduledWorkdays);
+        final payType=employee['pay_type'] as String;
+        final rate=employee['base_salary_minor'] as int;
+        final base=payType=='daily' ? rate*attended : rate;
+        final absenceDeduction=payType=='monthly' ? ((rate/scheduledWorkdays)*absenceDays).round() : 0;
+        final components=await txn.query('hr_salary_components',
+          where:'employee_id=? AND is_active=1 AND (recurring=1 OR created_at>=?)',
+          whereArgs:[employeeId,'${periodStart}T00:00:00']);
+        var allowances=0,deductions=absenceDeduction;
+        final items=<Map<String,Object?>>[];
+        if(absenceDeduction>0) items.add({'item_type':'absence_deduction','description':'Absence deduction ($absenceDays days)','amount_minor':absenceDeduction,'source_table':null,'source_id':null});
+        for(final component in components){
+          final amount=component['amount_minor'] as int;
+          if(component['component_type']=='allowance'){allowances+=amount;items.add({'item_type':'allowance','description':component['label'],'amount_minor':amount,'source_table':'hr_salary_components','source_id':component['id']});}
+          else{deductions+=amount;items.add({'item_type':'deduction','description':component['label'],'amount_minor':amount,'source_table':'hr_salary_components','source_id':component['id']});}
+        }
+        final penalties=await txn.query('hr_disciplinary_actions',
+          where:"employee_id=? AND status='approved' AND action_type='penalty' AND action_date>=? AND action_date<=?",
+          whereArgs:[employeeId,periodStart,periodEnd]);
+        for(final penalty in penalties){
+          final amount=penalty['penalty_minor'] as int;
+          deductions+=amount;
+          items.add({'item_type':'disciplinary_penalty','description':penalty['reason'],'amount_minor':amount,'source_table':'hr_disciplinary_actions','source_id':penalty['id']});
+        }
+        final outstanding=await txn.rawQuery("SELECT COALESCE(SUM(amount_minor-deducted_minor),0) outstanding FROM hr_advances WHERE employee_id=? AND status='approved'",[employeeId]);
+        final gross=base+allowances;
+        final advanceAvailable=(outstanding.first['outstanding'] as num).toInt();
+        final advances=(gross-deductions).clamp(0,advanceAvailable);
+        final net=(gross-deductions-advances).clamp(0,1<<62);
+        final recordId=await txn.insert('hr_payroll_records',{
+          'period_id':periodId,'employee_id':employeeId,'pay_type':payType,
+          'base_minor':base,'additions_minor':allowances,
+          'deductions_minor':deductions,'advances_minor':advances,
+          'net_minor':net,'paid_minor':0,'status':'draft',
+          'calculation_snapshot':jsonEncode({'scheduled_workdays':scheduledWorkdays,'attended_days':attended,'paid_leave_days':paidLeaveDays,'absence_days':absenceDays}),
+          'created_at':now,
+        });
+        for(final item in items){
+          await txn.insert('hr_payroll_items',{...item,'payroll_record_id':recordId,'created_at':now});
+        }
+        if(advances>0){
+          var remaining=advances;
+          final advancesRows=await txn.query('hr_advances',where:"employee_id=? AND status='approved'",whereArgs:[employeeId],orderBy:'advance_date,id');
+          for(final advance in advancesRows){
+            if(remaining<=0)break;
+            final outstandingAmount=(advance['amount_minor'] as int)-(advance['deducted_minor'] as int);
+            if(outstandingAmount<=0)continue;
+            final take=outstandingAmount<remaining?outstandingAmount:remaining;
+            await txn.insert('hr_payroll_items',{
+              'payroll_record_id':recordId,'item_type':'advance_deduction',
+              'description':'Advance recovery #${advance['id']}',
+              'amount_minor':take,'source_table':'hr_advances','source_id':advance['id'],'created_at':now,
+            });
+            remaining-=take;
+          }
+        }
+      }
+      return periodId;
+    });
+  }
+
+  Future<void> approveHrPayrollPeriod({required int periodId, required int approverId}) async {
+    final db=await database;
+    await db.transaction((txn) async {
+      final periods=await txn.query('hr_payroll_periods',where:'id=?',whereArgs:[periodId],limit:1);
+      if(periods.isEmpty || periods.first['status']!='draft') throw StateError('Only draft payroll periods can be approved');
+      final records=await txn.query('hr_payroll_records',where:'period_id=?',whereArgs:[periodId]);
+      if(records.isEmpty) throw StateError('Payroll period has no employee records');
+      final now=DateTime.now().toIso8601String();
+      for(final record in records){
+        final recordId=record['id'] as int;
+        final items=await txn.query('hr_payroll_items',where:'payroll_record_id=?',whereArgs:[recordId]);
+        final gross=(record['base_minor'] as int)+(record['additions_minor'] as int);
+        final net=record['net_minor'] as int;
+        final advances=record['advances_minor'] as int;
+        final deductions=record['deductions_minor'] as int;
+        final journalId=await txn.insert('accounting_journals',{
+          'journal_no':'HR-PAY-${periodId}-${record['employee_id']}',
+          'entry_date':now.substring(0,10),'source_type':'hr_payroll','source_id':recordId,
+          'description':'Payroll accrual for employee #${record['employee_id']}',
+          'status':'posted','created_by':approverId,'approved_by':approverId,
+          'posted_at':now,'created_at':now,
+        });
+        if(gross>0) await txn.insert('accounting_journal_lines',{
+          'journal_id':journalId,'account_code':'6100','account_name_snapshot':'Employee salary expense',
+          'debit_minor':gross,'credit_minor':0,'description':'Gross payroll',
+        });
+        if(net>0) await txn.insert('accounting_journal_lines',{
+          'journal_id':journalId,'account_code':'2100','account_name_snapshot':'Salaries payable',
+          'debit_minor':0,'credit_minor':net,'description':'Net salary payable',
+        });
+        if(advances>0) await txn.insert('accounting_journal_lines',{
+          'journal_id':journalId,'account_code':'1305','account_name_snapshot':'Employee advances receivable',
+          'debit_minor':0,'credit_minor':advances,'description':'Recovery of employee advances',
+        });
+        if(deductions>0) await txn.insert('accounting_journal_lines',{
+          'journal_id':journalId,'account_code':'4190','account_name_snapshot':'Payroll deductions and recoveries',
+          'debit_minor':0,'credit_minor':deductions,'description':'Absence, penalties and other deductions',
+        });
+        final sumDebits=gross;
+        final sumCredits=net+advances+deductions;
+        if(sumDebits!=sumCredits) throw StateError('Payroll journal is not balanced for employee #${record['employee_id']}');
+        await txn.update('hr_payroll_records',{'status':'approved'},where:'id=?',whereArgs:[recordId]);
+        await txn.insert('hr_employee_ledger',{
+          'employee_id':record['employee_id'],'entry_type':'salary_accrued',
+          'reference_table':'hr_payroll_records','reference_id':recordId,
+          'debit_minor':0,'credit_minor':net,'description':'Approved payroll period #$periodId',
+          'created_by':approverId,'created_at':now,
+        });
+        for(final item in items.where((i)=>i['item_type']=='advance_deduction' && i['source_table']=='hr_advances')){
+          final advanceId=item['source_id'] as int;
+          final take=item['amount_minor'] as int;
+          final advanceRows=await txn.query('hr_advances',where:'id=?',whereArgs:[advanceId],limit:1);
+          if(advanceRows.isEmpty) throw StateError('Referenced employee advance no longer exists');
+          final advance=advanceRows.first;
+          final newDeducted=(advance['deducted_minor'] as int)+take;
+          final total=advance['amount_minor'] as int;
+          if(newDeducted>total) throw StateError('Employee advance would be deducted more than once');
+          await txn.update('hr_advances',{
+            'deducted_minor':newDeducted,'status':newDeducted==total?'deducted':'approved',
+          },where:'id=?',whereArgs:[advanceId]);
+          await txn.insert('hr_employee_ledger',{
+            'employee_id':record['employee_id'],'entry_type':'advance_recovered',
+            'reference_table':'hr_payroll_records','reference_id':recordId,
+            'debit_minor':0,'credit_minor':take,
+            'description':'Advance recovery #$advanceId',
+            'created_by':approverId,'created_at':now,
+          });
+        }
+      }
+      await txn.update('hr_payroll_periods',{
+        'status':'approved','approved_by':approverId,'approved_at':now,
+      },where:'id=?',whereArgs:[periodId]);
+    });
+  }
+
+  Future<int> payHrPayrollRecord({
+    required int payrollRecordId,
+    required int amountMinor,
+    required int paidBy,
+    String paymentMethod='cash',
+    String? referenceNo,
+  }) async {
+    if(amountMinor<=0) throw ArgumentError('Payment must be positive');
+    final db=await database;
+    return db.transaction((txn) async {
+      final rows=await txn.query('hr_payroll_records',where:'id=?',whereArgs:[payrollRecordId],limit:1);
+      if(rows.isEmpty || !['approved','paid'].contains(rows.first['status'])) throw StateError('Payroll must be approved before payment');
+      final record=rows.first;
+      final due=(record['net_minor'] as int)-(record['paid_minor'] as int);
+      if(amountMinor>due) throw StateError('Payment exceeds the remaining salary balance');
+      final now=DateTime.now().toIso8601String();
+      final paymentId=await txn.insert('hr_payroll_payments',{
+        'payroll_record_id':payrollRecordId,'amount_minor':amountMinor,
+        'paid_at':now,'payment_method':paymentMethod,'reference_no':referenceNo,
+        'created_by':paidBy,'created_at':now,
+      });
+      final employeeId=record['employee_id'] as int;
+      await txn.insert('cashbox_transactions',{
+        'transaction_type':'salary_payment','employee_id':employeeId,
+        'payroll_payment_id':paymentId,'amount_minor':amountMinor,'direction':'OUT',
+        'description':'Salary payment for payroll record #$payrollRecordId',
+        'created_by':paidBy,'created_at':now,
+      });
+      final journalId=await txn.insert('accounting_journals',{
+        'journal_no':'HR-PAYMENT-$paymentId','entry_date':now.substring(0,10),
+        'source_type':'hr_payroll_payment','source_id':paymentId,
+        'description':'Salary payment for employee #$employeeId',
+        'status':'posted','created_by':paidBy,'approved_by':paidBy,
+        'posted_at':now,'created_at':now,
+      });
+      await txn.insert('accounting_journal_lines',{
+        'journal_id':journalId,'account_code':'2100','account_name_snapshot':'Salaries payable',
+        'debit_minor':amountMinor,'credit_minor':0,'description':'Settle salary payable',
+      });
+      await txn.insert('accounting_journal_lines',{
+        'journal_id':journalId,'account_code':'1000','account_name_snapshot':'Cash on hand',
+        'debit_minor':0,'credit_minor':amountMinor,'description':'Cash salary payment',
+      });
+      final paid=(record['paid_minor'] as int)+amountMinor;
+      final status=paid==(record['net_minor'] as int)?'paid':'approved';
+      await txn.update('hr_payroll_records',{'paid_minor':paid,'status':status},where:'id=?',whereArgs:[payrollRecordId]);
+      await txn.insert('hr_employee_ledger',{
+        'employee_id':employeeId,'entry_type':'salary_paid',
+        'reference_table':'hr_payroll_payments','reference_id':paymentId,
+        'debit_minor':amountMinor,'credit_minor':0,
+        'description':'Salary payment',
+        'created_by':paidBy,'created_at':now,
+      });
+      return paymentId;
+    });
+  }
+
+  Future<void> closeHrPayrollPeriod({required int periodId, required int closedBy}) async {
+    final db=await database;
+    await db.transaction((txn) async {
+      final rows=await txn.query('hr_payroll_periods',where:'id=?',whereArgs:[periodId],limit:1);
+      if(rows.isEmpty || rows.first['status']!='approved') throw StateError('Only approved payroll periods can be closed');
+      final unpaid=await txn.rawQuery("SELECT COUNT(*) c FROM hr_payroll_records WHERE period_id=? AND paid_minor<net_minor",[periodId]);
+      if((unpaid.first['c'] as int)>0) throw StateError('Cannot close payroll while employee salaries remain unpaid');
+      await txn.update('hr_payroll_periods',{'status':'closed'},where:'id=?',whereArgs:[periodId]);
+    });
+  }
+
   Future<List<Map<String,Object?>>> inventoryConditionSummary() async {
     final db = await database;
     return db.rawQuery('''
