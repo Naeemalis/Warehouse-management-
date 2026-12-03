@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 /// application's canonical thousandths scale (x1000).
 Future<void> createHrSchema(DatabaseExecutor db) async {
   await db.insert('permissions', {'permission_key':'hr.manage','label_ar':'إدارة الموظفين والموارد البشرية','module':'الموارد البشرية'}, conflictAlgorithm: ConflictAlgorithm.ignore);
+  await db.insert('permissions', {'permission_key':'cashbox.manage','label_ar':'إدارة الصندوق والتقارير المالية','module':'الصندوق'}, conflictAlgorithm: ConflictAlgorithm.ignore);
   await db.execute('''CREATE TABLE IF NOT EXISTS hr_employees (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_no TEXT NOT NULL UNIQUE,
