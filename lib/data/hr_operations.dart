@@ -1,0 +1,197 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:sqflite/sqflite.dart';
+import 'wms_database.dart';
+
+String _hrPinHash(String value) => sha256.convert(utf8.encode(value)).toString();
+
+extension WmsHrOperations on WmsDatabase {
+  Future<List<Map<String,Object?>>> hrEmployees({bool activeOnly = true}) async {
+    final db = await database;
+    return db.rawQuery('''
+      SELECT e.*, d.name AS department_name
+      FROM hr_employees e
+      LEFT JOIN departments d ON d.id=e.department_id
+      ${activeOnly ? 'WHERE e.is_active=1' : ''}
+      ORDER BY e.full_name COLLATE NOCASE
+    ''');
+  }
+
+  Future<int> addHrEmployee({
+    required String employeeNo,
+    required String fullName,
+    required String attendancePin,
+    required String payType,
+    required int baseSalaryMinor,
+    String? phone,
+    String? address,
+    String? jobTitle,
+    int? departmentId,
+    String? hireDate,
+    String? notes,
+  }) async {
+    if (employeeNo.trim().isEmpty || fullName.trim().isEmpty) {
+      throw ArgumentError('Employee number and full name are required');
+    }
+    if (attendancePin.length < 4) throw ArgumentError('Attendance PIN must contain at least 4 digits');
+    if (!RegExp(r'^\\d+$').hasMatch(attendancePin)) throw ArgumentError('Attendance PIN must contain digits only');
+    if (!['monthly','daily'].contains(payType)) throw ArgumentError('Unsupported pay type');
+    if (baseSalaryMinor < 0) throw ArgumentError('Salary cannot be negative');
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    return db.insert('hr_employees', {
+      'employee_no': employeeNo.trim(),
+      'full_name': fullName.trim(),
+      'attendance_pin_hash': _hrPinHash(attendancePin),
+      'pay_type': payType,
+      'base_salary_minor': baseSalaryMinor,
+      'phone': phone?.trim(),
+      'address': address?.trim(),
+      'job_title': jobTitle?.trim(),
+      'department_id': departmentId,
+      'hire_date': hireDate ?? now.substring(0,10),
+      'notes': notes?.trim(),
+      'created_at': now,
+      'updated_at': now,
+    });
+  }
+
+  Future<int> registerHrDevice({required String deviceKey, required String label}) async {
+    if (deviceKey.trim().isEmpty || label.trim().isEmpty) {
+      throw ArgumentError('Device key and label are required');
+    }
+    final db = await database;
+    return db.insert('hr_device_registry', {
+      'device_key': deviceKey.trim(),
+      'device_label': label.trim(),
+      'created_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  Future<void> approveHrDevice({required int deviceId, required int approverId}) async {
+    final db = await database;
+    final changed = await db.update('hr_device_registry', {
+      'is_approved': 1,
+      'approved_by': approverId,
+      'approved_at': DateTime.now().toIso8601String(),
+    }, where: 'id=?', whereArgs: [deviceId]);
+    if (changed != 1) throw StateError('Attendance device not found');
+  }
+
+  Future<List<Map<String,Object?>>> pendingHrDevices() async {
+    final db = await database;
+    return db.query('hr_device_registry', where: 'is_approved=0', orderBy: 'created_at');
+  }
+
+  Future<Map<String,Object?>> recordHrAttendance({
+    required String employeeNo,
+    required String pin,
+    required String deviceKey,
+    required String eventType,
+  }) async {
+    if (!['check_in','check_out'].contains(eventType)) throw ArgumentError('Invalid attendance event');
+    final db = await database;
+    return db.transaction((txn) async {
+      final devices = await txn.query('hr_device_registry',
+        where: 'device_key=? AND is_approved=1', whereArgs: [deviceKey], limit: 1);
+      if (devices.isEmpty) throw StateError('This attendance device is not approved by the organization');
+      final employees = await txn.query('hr_employees',
+        where: 'employee_no=? AND is_active=1', whereArgs: [employeeNo.trim()], limit: 1);
+      if (employees.isEmpty) throw StateError('Employee number is invalid or employee is inactive');
+      final employee = employees.first;
+      if (employee['attendance_pin_hash'] != _hrPinHash(pin)) {
+        throw StateError('Incorrect attendance PIN');
+      }
+      final employeeId = employee['id'] as int;
+      final last = await txn.query('hr_attendance_events',
+        where: 'employee_id=?', whereArgs: [employeeId], orderBy: 'event_at DESC, id DESC', limit: 1);
+      if (eventType == 'check_in' && last.isNotEmpty && last.first['event_type'] == 'check_in') {
+        throw StateError('You are already checked in; check out first');
+      }
+      if (eventType == 'check_out' && (last.isEmpty || last.first['event_type'] != 'check_in')) {
+        throw StateError('No open attendance session was found');
+      }
+      final now = DateTime.now().toIso8601String();
+      final id = await txn.insert('hr_attendance_events', {
+        'employee_id': employeeId,
+        'event_type': eventType,
+        'event_at': now,
+        'device_key': deviceKey,
+        'device_label': devices.first['device_label'],
+        'source': 'employee_device',
+        'created_at': now,
+      });
+      return {'id': id, 'employee_name': employee['full_name'], 'employee_no': employeeNo, 'event_type': eventType, 'event_at': now};
+    });
+  }
+
+  Future<List<Map<String,Object?>>> hrAttendanceEvents({
+    DateTime? from,
+    DateTime? untilExclusive,
+    int? employeeId,
+  }) async {
+    final db = await database;
+    final where = <String>[];
+    final args = <Object?>[];
+    if (employeeId != null) { where.add('a.employee_id=?'); args.add(employeeId); }
+    if (from != null) { where.add('a.event_at>=?'); args.add(from.toIso8601String()); }
+    if (untilExclusive != null) { where.add('a.event_at<?'); args.add(untilExclusive.toIso8601String()); }
+    return db.rawQuery('''
+      SELECT a.*,e.employee_no,e.full_name
+      FROM hr_attendance_events a JOIN hr_employees e ON e.id=a.employee_id
+      ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'}
+      ORDER BY a.event_at DESC
+    ''', args);
+  }
+
+  Future<List<Map<String,Object?>>> inventoryConditionSummary() async {
+    final db = await database;
+    return db.rawQuery('''
+      SELECT p.id,p.name,p.base_unit_name,p.min_stock_base,
+        COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity_base ELSE -m.quantity_base END)
+          FROM stock_movements m WHERE m.product_id=p.id),0) AS stock_base,
+        (SELECT MIN(b.expiry_date) FROM stock_batches b
+          WHERE b.product_id=p.id AND b.expiry_date IS NOT NULL
+          AND b.received_quantity_base-COALESCE((SELECT SUM(CASE
+            WHEN sm.direction='OUT' THEN a.quantity_base
+            WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
+            ELSE 0 END)
+            FROM stock_movement_allocations a
+            JOIN stock_movements sm ON sm.id=a.stock_movement_id
+            JOIN documents sd ON sd.id=sm.document_id
+            WHERE a.batch_id=b.id),0)>0) AS nearest_expiry_date,
+        (SELECT MAX(m.created_at) FROM stock_movements m
+          WHERE m.product_id=p.id) AS last_activity_at,
+        COALESCE((SELECT SUM(CASE WHEN action='flag' AND condition_type='damaged' THEN quantity_base
+          WHEN action='write_off' AND condition_type='damaged' THEN -quantity_base ELSE 0 END)
+          FROM hr_inventory_condition_events c WHERE c.product_id=p.id),0) AS damaged_flagged_base
+      FROM products p WHERE p.is_active=1 ORDER BY p.name COLLATE NOCASE
+    ''');
+  }
+
+  Future<int> flagInventoryCondition({
+    required int productId,
+    int? batchId,
+    required String conditionType,
+    required double quantityBase,
+    required String reason,
+    required int createdBy,
+  }) async {
+    if (!['damaged','stagnant','expired','near_expiry','good'].contains(conditionType)) {
+      throw ArgumentError('Invalid inventory condition');
+    }
+    if (quantityBase <= 0) throw ArgumentError('Quantity must be greater than zero');
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    return db.insert('hr_inventory_condition_events', {
+      'product_id': productId,
+      'batch_id': batchId,
+      'condition_type': conditionType,
+      'quantity_base': quantityBase,
+      'action': 'flag',
+      'reason': reason.trim(),
+      'created_by': createdBy,
+      'created_at': now,
+    });
+  }
+}
