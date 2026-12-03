@@ -1,6 +1,7 @@
 import '../domain/unit_conversion.dart';
 import 'market_analytics_schema.dart';
 import 'hr_schema.dart';
+import 'stocktake_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -14,7 +15,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 17,
+      version: 18,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -201,6 +202,9 @@ class WmsDatabase {
             await db.execute('ALTER TABLE hr_leaves ADD COLUMN created_by INTEGER');
           }
         }
+        if (oldVersion < 18) {
+          await createStocktakeSchema(db);
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
@@ -333,6 +337,7 @@ class WmsDatabase {
     await createLandedCostSchema(db);
     await _createUserSessionSchema(db);
     await createHrSchema(db);
+    await createStocktakeSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
