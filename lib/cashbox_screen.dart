@@ -83,7 +83,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
   Future<void> editOpeningBalance() async {
     final database=await db.database;
     final rows=await database.query('app_settings',columns:['setting_value'],where:'setting_key=?',whereArgs:['cashbox_opening_balance_minor'],limit:1);
-    final initial=rows.isEmpty?'0':((int.tryParse(rows.first['setting_value'] as String??'0')??0)/1000).toStringAsFixed(3);
+    final initial=rows.isEmpty?'0':((int.tryParse((rows.first['setting_value'] as String?) ?? '0')??0)/1000).toStringAsFixed(3);
     final controller=TextEditingController(text:initial);
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(tr('الرصيد الافتتاحي للصندوق','Cashbox opening balance','Solde initial de caisse')),
