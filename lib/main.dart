@@ -17,6 +17,7 @@ import 'data/wms_database.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
 import 'hr_management_screen.dart';
+import 'inventory_status_screen.dart';
 import 'auth_gate.dart';
 import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
@@ -728,6 +729,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='admin') showAccessAdmin();
               else if(v=='market') showMarketAnalytics();
               else if(v=='hr') showHrManagement();
+              else if(v=='inventoryStatus') showInventoryStatus();
               else if(v=='company') showCompanyProfile();
               else if(v=='logout') widget.onLogout();
               else if(v=='ar'||v=='en'||v=='fr') widget.onLanguage(v);
@@ -746,6 +748,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'admin',child:Text(tr3('المستخدمون والأقسام والصلاحيات','Users, Departments & Permissions','Utilisateurs, services et autorisations'))),
               PopupMenuItem(value:'market',child:Text(tr3('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché'))),
               PopupMenuItem(value:'hr',child:Text(tr3('إدارة الموظفين والموارد البشرية','Employee & Human Resources','Gestion des ressources humaines'))),
+              PopupMenuItem(value:'inventoryStatus',child:Text(tr3('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
               PopupMenuItem(value:'logout',child:Text(tr3('تسجيل الخروج','Sign out','Déconnexion'))),
               const PopupMenuDivider(),
@@ -2497,6 +2500,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       currentUser: widget.currentUser,
       currencyCode: currencyCode,
       minorDigits: minorDigits,
+    )));
+    await refresh();
+  }
+
+  Future<void> showInventoryStatus() async {
+    final userId=(widget.currentUser['id'] as num?)?.toInt()??1;
+    final allowed=await db.userHasPermission(userId,'stock.count');
+    if(!mounted)return;
+    if(!allowed){
+      message(tr3('ليس لديك صلاحية الجرد ومتابعة حالة المخزون.','You do not have permission to view stocktake and inventory status.','Vous n’avez pas l’autorisation de consulter l’inventaire.'));
+      return;
+    }
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>InventoryStatusScreen(
+      language:lang,user:widget.currentUser,
     )));
     await refresh();
   }
