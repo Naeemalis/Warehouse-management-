@@ -16,6 +16,7 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     pay_type TEXT NOT NULL CHECK(pay_type IN ('monthly','daily')),
     base_salary_minor INTEGER NOT NULL DEFAULT 0 CHECK(base_salary_minor >= 0),
     attendance_pin_hash TEXT NOT NULL,
+    attendance_pin_salt TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
     linked_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     notes TEXT,
