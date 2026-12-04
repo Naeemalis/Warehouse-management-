@@ -169,10 +169,10 @@ class DeviceSyncService {
       }
       await _reply(request, HttpStatus.notFound, {'error': 'Endpoint not found'});
     } catch (error) {
-      if (!request.response.headersSent) {
+      try {
         await _reply(request, HttpStatus.badRequest, {'error': error.toString()});
-      } else {
-        await request.response.close();
+      } catch (_) {
+        try { await request.response.close(); } catch (_) {}
       }
     }
   }
