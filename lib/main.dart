@@ -20,6 +20,7 @@ import 'hr_management_screen.dart';
 import 'inventory_status_screen.dart';
 import 'cashbox_screen.dart';
 import 'attendance_kiosk_screen.dart';
+import 'device_sync_screen.dart';
 import 'auth_gate.dart';
 import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
@@ -734,6 +735,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='attendance') showAttendanceKiosk();
               else if(v=='inventoryStatus') showInventoryStatus();
               else if(v=='cashbox') showCashbox();
+              else if(v=='devices') showDeviceSync();
               else if(v=='company') showCompanyProfile();
               else if(v=='logout') widget.onLogout();
               else if(v=='ar'||v=='en'||v=='fr') widget.onLanguage(v);
@@ -755,6 +757,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'attendance',child:Text(tr3('تسجيل حضور الموظفين','Employee Attendance','Pointage des employés'))),
               PopupMenuItem(value:'inventoryStatus',child:Text(tr3('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
               PopupMenuItem(value:'cashbox',child:Text(tr3('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien'))),
+              PopupMenuItem(value:'devices',child:Text(tr3('ربط الهواتف والمزامنة','Phone connection & sync','Connexion des téléphones et synchronisation'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
               PopupMenuItem(value:'logout',child:Text(tr3('تسجيل الخروج','Sign out','Déconnexion'))),
               const PopupMenuDivider(),
@@ -2527,6 +2530,19 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       language:lang,currencyCode:currencyCode,
     )));
     await refresh();
+  }
+
+  Future<void> showDeviceSync() async {
+    final userId = (widget.currentUser['id'] as num?)?.toInt() ?? 1;
+    final allowed = await db.userHasPermission(userId, 'devices.manage');
+    if (!mounted) return;
+    if (!allowed) {
+      message(tr3('ليس لديك صلاحية إدارة ربط الأجهزة.','You do not have permission to manage device connections.','Vous n’avez pas l’autorisation de gérer les connexions des appareils.'));
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => DeviceSyncScreen(
+      language: lang, userId: userId,
+    )));
   }
 
   Future<void> showInventoryStatus() async {
