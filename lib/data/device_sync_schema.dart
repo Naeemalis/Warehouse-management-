@@ -2,6 +2,11 @@ import 'package:sqflite/sqflite.dart';
 
 /// Approved phones that may connect to the organization's local WMS host.
 Future<void> createDeviceSyncSchema(DatabaseExecutor db) async {
+  await db.insert('permissions', {
+    'permission_key': 'devices.manage',
+    'label_ar': 'إدارة ربط الأجهزة والمزامنة',
+    'module': 'الأجهزة والمزامنة',
+  }, conflictAlgorithm: ConflictAlgorithm.ignore);
   await db.execute('''CREATE TABLE IF NOT EXISTS sync_devices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id TEXT NOT NULL UNIQUE,
