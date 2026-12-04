@@ -184,13 +184,16 @@ class DeviceSyncService {
 
   Future<void> setDeviceStatus({
     required int id, required String status, required int adminId,
+    String? deviceRole,
   }) async {
     if (!{'approved','revoked'}.contains(status)) throw ArgumentError('Invalid device status');
+    if (deviceRole != null && !{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
     final db = await WmsDatabase.instance.database;
     final changed = await db.update('sync_devices', {
       'status': status,
       'approved_by': adminId,
       'approved_at': status == 'approved' ? DateTime.now().toUtc().toIso8601String() : null,
+      if (deviceRole != null) 'device_role': deviceRole,
     }, where: 'id=?', whereArgs: [id]);
     if (changed != 1) throw StateError('Device not found');
   }
