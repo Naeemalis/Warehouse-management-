@@ -1,0 +1,231 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'wms_database.dart';
+
+class DeviceSyncService {
+  DeviceSyncService._();
+  static final DeviceSyncService instance = DeviceSyncService._();
+  static const int port = 8787;
+  static const _storage = FlutterSecureStorage();
+  HttpServer? _server;
+  String? _pairingCode;
+  bool get isHosting => _server != null;
+
+  String _randomHex(int bytes) => List<int>.generate(
+    bytes, (_) => Random.secure().nextInt(256),
+  ).map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+
+  String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
+
+  bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var difference = 0;
+    for (var i = 0; i < a.length; i++) {
+      difference |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return difference == 0;
+  }
+
+  Future<String> startHost() async {
+    if (_server != null) return _pairingCode!;
+    final code = (Random.secure().nextInt(900000) + 100000).toString();
+    await _storage.write(key: 'wms_sync_pairing_code', value: code);
+    _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: false);
+    _server!.listen(_handleRequest, onError: (_) {});
+    _pairingCode = code;
+    return code;
+  }
+
+  Future<void> stopHost() async {
+    await _server?.close(force: true);
+    _server = null;
+    _pairingCode = null;
+    await _storage.delete(key: 'wms_sync_pairing_code');
+  }
+
+  Future<List<String>> localIpv4Addresses() async {
+    final interfaces = await NetworkInterface.list(
+      includeLoopback: false, type: InternetAddressType.IPv4,
+    );
+    final addresses = <String>{};
+    for (final interface in interfaces) {
+      for (final address in interface.addresses) {
+        if (!address.isLoopback && address.address != '0.0.0.0') {
+          addresses.add(address.address);
+        }
+      }
+    }
+    return addresses.toList()..sort();
+  }
+
+  Future<void> _reply(HttpRequest request, int status, Map<String, Object?> body) async {
+    request.response.statusCode = status;
+    request.response.headers.contentType = ContentType.json;
+    request.response.headers.set('Cache-Control', 'no-store');
+    request.response.headers.set('X-Content-Type-Options', 'nosniff');
+    request.response.write(jsonEncode(body));
+    await request.response.close();
+  }
+
+  Future<Map<String, dynamic>> _readBody(HttpRequest request) async {
+    final text = await utf8.decoder.bind(request).join();
+    if (text.length > 8192) throw const FormatException('Request too large');
+    final decoded = jsonDecode(text);
+    if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid request');
+    return decoded;
+  }
+
+  Future<void> _handleRequest(HttpRequest request) async {
+    try {
+      if (request.method == 'GET' && request.uri.path == '/v1/health') {
+        await _reply(request, HttpStatus.ok, {
+          'service': 'NaeemSoft-WMS local device gateway',
+          'protocol': 1, 'status': 'online',
+        });
+        return;
+      }
+      if (request.method == 'POST' && request.uri.path == '/v1/register') {
+        final body = await _readBody(request);
+        final suppliedCode = (body['pairing_code'] ?? '').toString();
+        final expectedCode = await _storage.read(key: 'wms_sync_pairing_code');
+        final deviceId = (body['device_id'] ?? '').toString().trim();
+        final label = (body['device_label'] ?? '').toString().trim();
+        final role = (body['device_role'] ?? '').toString();
+        if (expectedCode == null || suppliedCode.length != 6 ||
+            !_constantTimeEquals(_hash(suppliedCode), _hash(expectedCode))) {
+          await _reply(request, HttpStatus.unauthorized, {'error': 'Invalid or expired pairing code'});
+          return;
+        }
+        if (deviceId.length < 16 || deviceId.length > 96 || label.isEmpty ||
+            label.length > 80 || !{'cashier','inventory'}.contains(role)) {
+          await _reply(request, HttpStatus.badRequest, {'error': 'Invalid device registration details'});
+          return;
+        }
+        final db = await WmsDatabase.instance.database;
+        final token = _randomHex(32);
+        final now = DateTime.now().toUtc().toIso8601String();
+        await db.insert('sync_devices', {
+          'device_id': deviceId, 'device_label': label,
+          'device_role': role, 'token_hash': _hash(token),
+          'status': 'pending', 'created_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await _reply(request, HttpStatus.ok, {
+          'status': 'pending', 'device_id': deviceId,
+          'device_token': token,
+          'message': 'Waiting for administrator approval',
+        });
+        return;
+      }
+      if (request.method == 'GET' && request.uri.path == '/v1/device-status') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ') ? authorization.substring(7) : '';
+        final db = await WmsDatabase.instance.database;
+        final rows = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (rows.isEmpty || !_constantTimeEquals(
+          rows.first['token_hash'] as String, _hash(bearer),
+        )) {
+          await _reply(request, HttpStatus.unauthorized, {'error': 'Device authentication failed'});
+          return;
+        }
+        final row = rows.first;
+        if (row['status'] == 'revoked') {
+          await _reply(request, HttpStatus.forbidden, {'status': 'revoked'});
+          return;
+        }
+        await db.update('sync_devices', {
+          'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+        }, where: 'device_id=?', whereArgs: [deviceId]);
+        await _reply(request, HttpStatus.ok, {
+          'status': row['status'], 'device_role': row['device_role'],
+          'server': 'NaeemSoft-WMS', 'protocol': 1,
+        });
+        return;
+      }
+      await _reply(request, HttpStatus.notFound, {'error': 'Endpoint not found'});
+    } catch (error) {
+      if (!request.response.headersSent) {
+        await _reply(request, HttpStatus.badRequest, {'error': error.toString()});
+      } else {
+        await request.response.close();
+      }
+    }
+  }
+
+  Future<List<Map<String,Object?>>> registeredDevices() async {
+    final db = await WmsDatabase.instance.database;
+    return db.query('sync_devices', orderBy: 'created_at DESC');
+  }
+
+  Future<void> setDeviceStatus({
+    required int id, required String status, required int adminId,
+  }) async {
+    if (!{'approved','revoked'}.contains(status)) throw ArgumentError('Invalid device status');
+    final db = await WmsDatabase.instance.database;
+    final changed = await db.update('sync_devices', {
+      'status': status,
+      'approved_by': adminId,
+      'approved_at': status == 'approved' ? DateTime.now().toUtc().toIso8601String() : null,
+    }, where: 'id=?', whereArgs: [id]);
+    if (changed != 1) throw StateError('Device not found');
+  }
+
+  Future<Map<String,Object?>> registerWithHost({
+    required String host, required String pairingCode,
+    required String deviceLabel, required String deviceRole,
+  }) async {
+    final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty || uri.port != port) {
+      throw ArgumentError('Host must use http://IP:8787');
+    }
+    if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final request = await client.postUrl(uri.replace(path: '/v1/register'));
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'pairing_code': pairingCode.trim(), 'device_id': deviceId,
+        'device_label': deviceLabel.trim(), 'device_role': deviceRole,
+      }));
+      final response = await request.close();
+      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
+      if (response.statusCode != HttpStatus.ok) {
+        throw StateError(payload['error']?.toString() ?? 'Pairing failed');
+      }
+      await _storage.write(key: 'wms_sync_host', value: normalized);
+      await _storage.write(key: 'wms_sync_device_id', value: deviceId);
+      await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
+      return {'status': payload['status'], 'device_id': deviceId};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Map<String,Object?>> checkClientStatus() async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final token = await _storage.read(key: 'wms_sync_device_token');
+    if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
+    final uri = Uri.parse(host).replace(path: '/v1/device-status');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + token);
+      final response = await request.close();
+      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
+      if (response.statusCode != HttpStatus.ok) {
+        throw StateError(payload['error']?.toString() ?? payload['status']?.toString() ?? 'Connection failed');
+      }
+      return payload;
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
