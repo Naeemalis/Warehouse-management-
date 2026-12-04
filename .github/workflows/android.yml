@@ -39,6 +39,30 @@ jobs:
           PY
       - name: Apply NaeemSoft WMS app name and launcher icon
         run: python3 tooling/generate_android_branding.py
+      - name: Configure local hotspot networking permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          text = manifest.read_text()
+          permissions = [
+              'android.permission.INTERNET',
+              'android.permission.ACCESS_NETWORK_STATE',
+          ]
+          for permission in permissions:
+              tag = f'<uses-permission android:name="{permission}" />'
+              if permission not in text:
+                  text = text.replace('<manifest ', '<manifest ', 1)
+                  position = text.find('>', text.find('<manifest')) + 1
+                  text = text[:position] + '\\n    ' + tag + text[position:]
+          if 'android:usesCleartextTraffic=' not in text:
+              text, count = re.subn(r'<application\\b', '<application android:usesCleartextTraffic="true"', text, count=1)
+              if count != 1:
+                  raise SystemExit('Could not configure Android application networking')
+          manifest.write_text(text)
+          print('Configured Android local-network permissions')
+          PY
       - name: Remove generated sample widget test
         run: rm -f test/widget_test.dart
       - name: Install dependencies
