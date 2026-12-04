@@ -14,6 +14,8 @@ class DeviceSyncService {
   HttpServer? _server;
   String? _pairingCode;
   int _pairedDevicesThisSession = 0;
+  DateTime? _pairingExpiresAt;
+  int _failedPairingAttempts = 0;
   bool get isHosting => _server != null;
 
   String _randomHex(int bytes) => List<int>.generate(
@@ -39,6 +41,8 @@ class DeviceSyncService {
     _server!.listen(_handleRequest, onError: (_) {});
     _pairingCode = code;
     _pairedDevicesThisSession = 0;
+    _failedPairingAttempts = 0;
+    _pairingExpiresAt = DateTime.now().add(const Duration(minutes: 5));
     return code;
   }
 
@@ -47,6 +51,8 @@ class DeviceSyncService {
     _server = null;
     _pairingCode = null;
     _pairedDevicesThisSession = 0;
+    _failedPairingAttempts = 0;
+    _pairingExpiresAt = null;
     await _storage.delete(key: 'wms_sync_pairing_code');
   }
 
@@ -98,8 +104,11 @@ class DeviceSyncService {
         final deviceId = (body['device_id'] ?? '').toString().trim();
         final label = (body['device_label'] ?? '').toString().trim();
         final role = (body['device_role'] ?? '').toString();
-        if (expectedCode == null || suppliedCode.length != 6 ||
+        if (expectedCode == null || _pairingExpiresAt == null ||
+            DateTime.now().isAfter(_pairingExpiresAt!) || _failedPairingAttempts >= 10 ||
+            suppliedCode.length != 6 ||
             !_constantTimeEquals(_hash(suppliedCode), _hash(expectedCode))) {
+          _failedPairingAttempts++;
           await _reply(request, HttpStatus.unauthorized, {'error': 'Invalid or expired pairing code'});
           return;
         }
