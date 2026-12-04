@@ -3,6 +3,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'data/access_control.dart';
 import 'data/wms_database.dart';
+import 'roles_permission_gate.dart';
 
 class AccessAdminScreen extends StatefulWidget {
   const AccessAdminScreen({super.key, required this.language});
@@ -291,7 +292,9 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     ],
   );
 
-  Widget rolesTab() => ListView(
+  Widget rolesTab() => RolesPermissionGate(
+    language: widget.language,
+    child: ListView(
     padding:const EdgeInsets.all(12),
     children:[
       Align(alignment:AlignmentDirectional.centerEnd,child:FilledButton.icon(
@@ -321,7 +324,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
         ],
       ))),
     ],
-  );
+  ));
 
   Widget usersTab() => ListView(
     padding:const EdgeInsets.all(12),
