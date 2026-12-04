@@ -90,10 +90,11 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     } finally { if (mounted) setState(() => busy = false); }
   }
 
-  Future<void> _setDevice(Map<String,Object?> device,String next) async {
+  Future<void> _setDevice(Map<String,Object?> device,String next,{String? role}) async {
     try {
       await service.setDeviceStatus(
         id: device['id'] as int, status: next, adminId: widget.userId,
+        deviceRole: role,
       );
       await _loadDevices();
     } catch (e) {
@@ -172,9 +173,10 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             title:Text(d['device_label'].toString()),
             subtitle:Text(d['device_role'].toString() + ' • ' + d['status'].toString()),
             trailing:PopupMenuButton<String>(
-              onSelected:(v)=>_setDevice(d,v),
+              onSelected:(v)=>v=='revoked'?_setDevice(d,'revoked'):_setDevice(d,'approved',role:v),
               itemBuilder:(_)=>[
-                if(d['status']!='approved') PopupMenuItem(value:'approved',child:Text(tr('موافقة','Approve','Approuver'))),
+                if(d['status']!='approved') PopupMenuItem(value:'cashier',child:Text(tr('اعتماد كاشير','Approve as cashier','Approuver comme caissier'))),
+                if(d['status']!='approved') PopupMenuItem(value:'inventory',child:Text(tr('اعتماد مسؤول مخزون','Approve as inventory','Approuver comme magasinier'))),
                 if(d['status']!='revoked') PopupMenuItem(value:'revoked',child:Text(tr('إلغاء الوصول','Revoke access','Révoquer l’accès'))),
               ],
             ),
