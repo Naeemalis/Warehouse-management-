@@ -81,8 +81,13 @@ class DeviceSyncService {
   }
 
   Future<Map<String, dynamic>> _readBody(HttpRequest request) async {
-    final text = await utf8.decoder.bind(request).join();
-    if (text.length > 8192) throw const FormatException('Request too large');
+    if (request.contentLength > 8192) throw const FormatException('Request too large');
+    final bytes = await request.fold<List<int>>(<int>[], (buffer, chunk) {
+      if (buffer.length + chunk.length > 8192) throw const FormatException('Request too large');
+      buffer.addAll(chunk);
+      return buffer;
+    });
+    final text = utf8.decode(bytes);
     final decoded = jsonDecode(text);
     if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid request');
     return decoded;
