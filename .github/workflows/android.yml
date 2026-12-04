@@ -57,7 +57,7 @@ jobs:
                   position = text.find('>', text.find('<manifest')) + 1
                   text = text[:position] + '\\n    ' + tag + text[position:]
           if 'android:usesCleartextTraffic=' not in text:
-              text, count = re.subn(r'<application\\b', '<application android:usesCleartextTraffic="true"', text, count=1)
+              text, count = re.subn(r'<application\b', '<application android:usesCleartextTraffic="true"', text, count=1)
               if count != 1:
                   raise SystemExit('Could not configure Android application networking')
           manifest.write_text(text)
