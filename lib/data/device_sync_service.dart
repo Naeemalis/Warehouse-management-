@@ -12,6 +12,7 @@ class DeviceSyncService {
   static const _storage = FlutterSecureStorage();
   HttpServer? _server;
   String? _pairingCode;
+  int _pairedDevicesThisSession = 0;
   bool get isHosting => _server != null;
 
   String _randomHex(int bytes) => List<int>.generate(
@@ -36,6 +37,7 @@ class DeviceSyncService {
     _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: false);
     _server!.listen(_handleRequest, onError: (_) {});
     _pairingCode = code;
+    _pairedDevicesThisSession = 0;
     return code;
   }
 
@@ -43,6 +45,7 @@ class DeviceSyncService {
     await _server?.close(force: true);
     _server = null;
     _pairingCode = null;
+    _pairedDevicesThisSession = 0;
     await _storage.delete(key: 'wms_sync_pairing_code');
   }
 
@@ -104,6 +107,10 @@ class DeviceSyncService {
           await _reply(request, HttpStatus.badRequest, {'error': 'Invalid device registration details'});
           return;
         }
+        if (_pairedDevicesThisSession >= 2) {
+          await _reply(request, HttpStatus.forbidden, {'error': 'Pairing session has reached its two-device limit'});
+          return;
+        }
         final db = await WmsDatabase.instance.database;
         final token = _randomHex(32);
         final now = DateTime.now().toUtc().toIso8601String();
@@ -111,7 +118,11 @@ class DeviceSyncService {
           'device_id': deviceId, 'device_label': label,
           'device_role': role, 'token_hash': _hash(token),
           'status': 'pending', 'created_at': now,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }, conflictAlgorithm: ConflictAlgorithm.abort);
+        _pairedDevicesThisSession++;
+        if (_pairedDevicesThisSession >= 2) {
+          await _storage.delete(key: 'wms_sync_pairing_code');
+        }
         await _reply(request, HttpStatus.ok, {
           'status': 'pending', 'device_id': deviceId,
           'device_token': token,
