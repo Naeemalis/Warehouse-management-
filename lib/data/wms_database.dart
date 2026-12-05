@@ -3,6 +3,7 @@ import 'market_analytics_schema.dart';
 import 'hr_schema.dart';
 import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
+import 'opening_stock_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -16,7 +17,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 21,
+      version: 22,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -215,6 +216,9 @@ class WmsDatabase {
         if (oldVersion < 21) {
           await createDeviceSyncSchema(db);
         }
+        if (oldVersion < 22) {
+          await createOpeningStockSchema(db);
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
@@ -349,6 +353,7 @@ class WmsDatabase {
     await createHrSchema(db);
     await createStocktakeSchema(db);
     await createDeviceSyncSchema(db);
+    await createOpeningStockSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
