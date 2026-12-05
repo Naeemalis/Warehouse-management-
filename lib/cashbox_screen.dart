@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 import 'data/wms_database.dart';
+import 'daily_financial_report_screen.dart';
 
 /// Cashbox dashboard. Cash movements are append-only and stored in the local SQLite ledger.
 /// Daily sales and COGS are calculated from approved sale invoices and FIFO batch allocations.
@@ -141,7 +142,17 @@ class _CashboxScreenState extends State<CashboxScreen> {
   @override Widget build(BuildContext context)=>Directionality(
     textDirection:ar?TextDirection.rtl:TextDirection.ltr,
     child:Scaffold(
-      appBar:AppBar(title:Text(tr('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien')),actions:[IconButton(onPressed:editOpeningBalance,icon:const Icon(Icons.tune),tooltip:tr('الرصيد الافتتاحي','Opening balance','Solde initial')),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh))]),
+      appBar:AppBar(title:Text(tr('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien')),actions:[
+        IconButton(
+          onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DailyFinancialReportScreen(
+            language:widget.language,currencyCode:widget.currencyCode,
+          ))),
+          icon:const Icon(Icons.assessment_outlined),
+          tooltip:tr('الإقفال المالي اليومي','Daily financial close','Clôture financière quotidienne'),
+        ),
+        IconButton(onPressed:editOpeningBalance,icon:const Icon(Icons.tune),tooltip:tr('الرصيد الافتتاحي','Opening balance','Solde initial')),
+        IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),
+      ]),
       body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(
         onRefresh:refresh,
         child:ListView(padding:const EdgeInsets.all(12),children:[
