@@ -1,0 +1,181 @@
+import 'package:flutter/material.dart';
+import 'data/opening_stock_operations.dart';
+import 'data/wms_database.dart';
+
+class OpeningStockScreen extends StatefulWidget {
+  const OpeningStockScreen({super.key,required this.language,required this.user,required this.currencyCode});
+  final String language;
+  final Map<String,Object?> user;
+  final String currencyCode;
+  @override
+  State<OpeningStockScreen> createState()=>_OpeningStockScreenState();
+}
+
+class _OpeningStockScreenState extends State<OpeningStockScreen>{
+  final db=WmsDatabase.instance;
+  List<Map<String,Object?>> sessions=[];
+  List<Map<String,Object?>> lines=[];
+  int? selectedId;
+  bool loading=true;
+  bool get ar=>widget.language=='ar';
+  String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
+  int get userId=>(widget.user['id'] as num?)?.toInt()??1;
+  String get today=>DateTime.now().toIso8601String().substring(0,10);
+  String money(num value)=>'${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
+
+  @override void initState(){super.initState();refresh();}
+  Future<void> refresh()async{
+    setState(()=>loading=true);
+    final result=await db.openingStockSessions();
+    if(!mounted)return;
+    setState((){
+      sessions=result;
+      if(selectedId==null&&result.isNotEmpty)selectedId=result.first['id'] as int;
+      loading=false;
+    });
+    if(selectedId!=null)await loadLines(selectedId!);
+  }
+  Future<void> loadLines(int id)async{
+    final result=await db.openingStockLines(id);
+    if(mounted)setState(()=>lines=result);
+  }
+
+  Future<void> createSession()async{
+    final now=DateTime.now();
+    final picked=await showDatePicker(context:context,initialDate:now,firstDate:DateTime(2000),lastDate:now);
+    if(picked==null)return;
+    try{
+      final id=await db.createOpeningStockSession(
+        effectiveDate:'${picked.year.toString().padLeft(4,'0')}-${picked.month.toString().padLeft(2,'0')}-${picked.day.toString().padLeft(2,'0')}',
+        createdBy:userId,
+      );
+      if(!mounted)return;
+      setState(()=>selectedId=id);
+      await refresh();
+    }catch(e){if(mounted)message(e.toString());}
+  }
+
+  Future<void> addLine()async{
+    if(selectedId==null)return;
+    final products=await db.listProducts();
+    if(products.isEmpty){message(tr('أضف تعريف المنتجات أولاً.','Create products first.','Créez d’abord les produits.'));return;}
+    int productId=products.first['id'] as int;
+    List<Map<String,Object?>> units=await db.listUnits(productId);
+    if(units.isEmpty){message(tr('المنتج المحدد لا يحتوي على وحدات معرفة.','The selected product has no configured units.','Aucune unité configurée pour ce produit.'));return;}
+    int? unitId=units.first['id'] as int;
+    final qty=TextEditingController();
+    final cost=TextEditingController();
+    String? expiry;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setLocal)=>AlertDialog(
+      title:Text(tr('إضافة دفعة مخزون افتتاحي','Add opening stock batch','Ajouter un lot de stock initial')),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<int>(
+          value:productId,isExpanded:true,
+          decoration:InputDecoration(labelText:tr('المنتج','Product','Produit')),
+          items:products.map((p)=>DropdownMenuItem(value:p['id'] as int,child:Text(p['name'].toString(),overflow:TextOverflow.ellipsis))).toList(),
+          onChanged:(value)async{
+            if(value==null)return;
+            final loaded=await db.listUnits(value);
+            setLocal(()=>{productId=value,units=loaded,unitId=loaded.isEmpty?null:loaded.first['id'] as int});
+          },
+        ),
+        const SizedBox(height:8),
+        DropdownButtonFormField<int>(
+          value:unitId,isExpanded:true,
+          decoration:InputDecoration(labelText:tr('وحدة الإدخال','Entry unit','Unité de saisie')),
+          items:units.map((u)=>DropdownMenuItem(value:u['id'] as int,child:Text('${u['unit_name']} · ×${u['factor_to_base']}'))).toList(),
+          onChanged:(v)=>setLocal(()=>unitId=v),
+        ),
+        const SizedBox(height:8),
+        TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية الافتتاحية','Opening quantity','Quantité initiale'))),
+        const SizedBox(height:8),
+        TextField(controller:cost,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('تكلفة وحدة الإدخال','Cost per entry unit','Coût par unité de saisie'))),
+        const SizedBox(height:8),
+        OutlinedButton.icon(
+          onPressed:()async{
+            final value=await showDatePicker(context:ctx,initialDate:DateTime.now(),firstDate:DateTime(2000),lastDate:DateTime(2100));
+            if(value!=null)setLocal(()=>expiry='${value.year.toString().padLeft(4,'0')}-${value.month.toString().padLeft(2,'0')}-${value.day.toString().padLeft(2,'0')}');
+          },
+          icon:const Icon(Icons.event),label:Text(expiry??tr('تاريخ الصلاحية (اختياري)','Expiry date (optional)','Date d’expiration (facultatif)')),
+        ),
+      ])),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إضافة','Add','Ajouter'))),
+      ],
+    )));
+    if(ok==true){
+      try{
+        final q=double.parse(qty.text.replaceAll(',','.'));
+        final c=double.parse(cost.text.replaceAll(',','.'));
+        final selected=units.firstWhere((u)=>u['id']==unitId);
+        await db.addOpeningStockLine(
+          sessionId:selectedId!,productId:productId,
+          unitName:selected['unit_name'] as String,
+          factorToBase:(selected['factor_to_base'] as num).toDouble(),
+          quantity:q,unitCostMinor:(c*1000).round(),expiryDate:expiry,
+        );
+        await loadLines(selectedId!);
+      }catch(e){message(tr('تحقق من الكمية والتكلفة والوحدة.','Check the quantity, cost and unit.','Vérifiez la quantité, le coût et l’unité.'));if(mounted)message(e.toString());}
+    }
+    qty.dispose();cost.dispose();
+  }
+
+  Future<void> approve()async{
+    if(selectedId==null)return;
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('اعتماد مخزون أول المدة؟','Approve opening inventory?','Approuver le stock initial ?')),
+      content:Text(tr('سيُرحّل المخزون إلى الدفعات وحركات المخزون بتكلفته وتواريخ صلاحيته. لا يمكن اعتماد مخزون افتتاحي ثانٍ بعد ذلك.','This posts opening stock into FIFO batches and stock movements with cost and expiry. A second opening balance cannot be posted.','Le stock sera intégré aux lots FIFO avec coût et expiration. Un second stock initial ne pourra pas être validé.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('رجوع','Back','Retour'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد نهائي','Approve','Approuver')))],
+    ));
+    if(yes!=true)return;
+    try{
+      await db.approveOpeningStockSession(sessionId:selectedId!,approvedBy:userId);
+      await refresh();
+      if(mounted)message(tr('تم اعتماد مخزون أول المدة وترحيله.','Opening inventory posted successfully.','Le stock initial a été comptabilisé.'));
+    }catch(e){message(e.toString());}
+  }
+  void message(String value){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(value)));}
+
+  @override Widget build(BuildContext context)=>Directionality(
+    textDirection:ar?TextDirection.rtl:TextDirection.ltr,
+    child:Scaffold(
+      appBar:AppBar(title:Text(tr('مخزون أول المدة','Opening inventory','Stock initial')),actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh))]),
+      body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(12),children:[
+        if(sessions.isEmpty)
+          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
+            const Icon(Icons.inventory_2_outlined,size:42),
+            const SizedBox(height:8),
+            Text(tr('لم يتم تسجيل مخزون أول المدة. أدخل أرصدة المنتجات قبل بدء الحركات.','No opening inventory has been recorded. Enter product balances before posting stock movements.','Aucun stock initial enregistré. Saisissez les soldes avant les mouvements.')),
+            const SizedBox(height:12),
+            FilledButton.icon(onPressed:createSession,icon:const Icon(Icons.add),label:Text(tr('بدء إدخال المخزون','Start opening inventory','Saisir le stock initial'))),
+          ])))
+        else ...[
+          DropdownButtonFormField<int>(
+            value:selectedId,
+            decoration:InputDecoration(labelText:tr('جلسة المخزون الافتتاحي','Opening inventory session','Session de stock initial')),
+            items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${s['effective_date']} · ${s['status']}'))).toList(),
+            onChanged:(v)async{if(v!=null){setState(()=>selectedId=v);await loadLines(v);}},
+          ),
+          const SizedBox(height:10),
+          if(sessions.firstWhere((s)=>s['id']==selectedId)['status']=='draft')
+            Wrap(spacing:8,children:[
+              FilledButton.icon(onPressed:addLine,icon:const Icon(Icons.add),label:Text(tr('إضافة دفعة','Add batch','Ajouter un lot'))),
+              OutlinedButton.icon(onPressed:approve,icon:const Icon(Icons.verified),label:Text(tr('اعتماد وترحيل','Approve & post','Approuver et comptabiliser'))),
+            ]),
+          const SizedBox(height:8),
+          ...lines.map((line)=>Card(child:ListTile(
+            leading:const Icon(Icons.inventory_2),
+            title:Text('${line['product_name_snapshot']} · ${line['unit_name_snapshot']}'),
+            subtitle:Text('${line['entered_quantity']} × ${money(line['unit_cost_minor'] as num)} · ${tr('الأساس','Base','Base')}: ${line['base_quantity']} · ${line['expiry_date']??tr('بلا صلاحية','No expiry','Sans expiration')}'),
+            trailing:sessions.firstWhere((s)=>s['id']==selectedId)['status']=='draft'
+              ?IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{await db.removeOpeningStockLine(line['id'] as int);await loadLines(selectedId!);})
+              :const Icon(Icons.lock_outline),
+          ))),
+        ],
+        const SizedBox(height:12),
+        Text(tr('ملاحظة رقابية: لا يسمح النظام بترحيل مخزون أول المدة إذا كانت هناك حركات مخزون سابقة؛ لتجنب مضاعفة الرصيد. استخدم الجرد المعتمد لتصحيح المخزون بعد بدء التشغيل.','Control: posting is blocked if stock movements already exist, preventing duplicate opening stock. Use an approved stocktake for later corrections.','Contrôle : le report est bloqué si des mouvements existent déjà afin d’éviter un double comptage. Utilisez un inventaire approuvé pour les corrections.')),
+      ]),
+    ),
+  );
+}
