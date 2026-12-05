@@ -2554,7 +2554,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       return;
     }
     await Navigator.push(context,MaterialPageRoute(builder:(_)=>InventoryStatusScreen(
-      language:lang,user:widget.currentUser,
+      language:lang,user:widget.currentUser,currencyCode:currencyCode,
     )));
     await refresh();
   }
