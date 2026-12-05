@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'data/hr_operations.dart';
 import 'data/stocktake_operations.dart';
+import 'opening_stock_screen.dart';
 import 'data/wms_database.dart';
 
 class InventoryStatusScreen extends StatefulWidget {
-  const InventoryStatusScreen({super.key,required this.language,required this.user});
+  const InventoryStatusScreen({super.key,required this.language,required this.user,required this.currencyCode});
   final String language;
   final Map<String,Object?> user;
+  final String currencyCode;
   @override
   State<InventoryStatusScreen> createState()=>_InventoryStatusScreenState();
 }
@@ -154,7 +156,21 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
   @override Widget build(BuildContext context)=>Directionality(
     textDirection:ar?TextDirection.rtl:TextDirection.ltr,
     child:Scaffold(
-      appBar:AppBar(title:Text(tr('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
+      appBar:AppBar(
+        title:Text(tr('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock')),
+        actions:[
+          IconButton(
+            tooltip:tr('مخزون أول المدة','Opening inventory','Stock initial'),
+            icon:const Icon(Icons.inventory_2_outlined),
+            onPressed:()async{
+              await Navigator.push(context,MaterialPageRoute(builder:(_)=>OpeningStockScreen(
+                language:widget.language,user:widget.user,currencyCode:widget.currencyCode,
+              )));
+              await refresh();
+            },
+          ),
+        ],
+      ),
       body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(
         onRefresh:refresh,
         child:ListView(padding:const EdgeInsets.all(12),children:[
