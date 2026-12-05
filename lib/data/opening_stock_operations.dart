@@ -1,4 +1,3 @@
-import 'package:sqflite/sqflite.dart';
 import 'wms_database.dart';
 
 extension WmsOpeningStockOperations on WmsDatabase {
