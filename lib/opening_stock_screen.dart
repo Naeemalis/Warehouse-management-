@@ -76,7 +76,7 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
           onChanged:(value)async{
             if(value==null)return;
             final loaded=await db.listUnits(value);
-            setLocal(()=>{productId=value,units=loaded,unitId=loaded.isEmpty?null:loaded.first['id'] as int});
+            setLocal(() { productId=value; units=loaded; unitId=loaded.isEmpty?null:loaded.first['id'] as int; });
           },
         ),
         const SizedBox(height:8),
