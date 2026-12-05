@@ -18,6 +18,7 @@ import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
 import 'hr_management_screen.dart';
 import 'inventory_status_screen.dart';
+import 'opening_stock_screen.dart';
 import 'cashbox_screen.dart';
 import 'attendance_kiosk_screen.dart';
 import 'device_sync_screen.dart';
@@ -734,6 +735,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='hr') showHrManagement();
               else if(v=='attendance') showAttendanceKiosk();
               else if(v=='inventoryStatus') showInventoryStatus();
+              else if(v=='openingStock') showOpeningStock();
               else if(v=='cashbox') showCashbox();
               else if(v=='devices') showDeviceSync();
               else if(v=='company') showCompanyProfile();
@@ -756,6 +758,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'hr',child:Text(tr3('إدارة الموظفين والموارد البشرية','Employee & Human Resources','Gestion des ressources humaines'))),
               PopupMenuItem(value:'attendance',child:Text(tr3('تسجيل حضور الموظفين','Employee Attendance','Pointage des employés'))),
               PopupMenuItem(value:'inventoryStatus',child:Text(tr3('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
+              PopupMenuItem(value:'openingStock',child:Text(tr3('مخزون أول المدة','Opening inventory','Stock initial'))),
               PopupMenuItem(value:'cashbox',child:Text(tr3('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien'))),
               PopupMenuItem(value:'devices',child:Text(tr3('ربط الهواتف والمزامنة','Phone connection & sync','Connexion des téléphones et synchronisation'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
@@ -2554,6 +2557,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       return;
     }
     await Navigator.push(context,MaterialPageRoute(builder:(_)=>InventoryStatusScreen(
+      language:lang,user:widget.currentUser,currencyCode:currencyCode,
+    )));
+    await refresh();
+  }
+
+  Future<void> showOpeningStock() async {
+    final userId=(widget.currentUser['id'] as num?)?.toInt()??1;
+    final allowed=await db.userHasPermission(userId,'stock.opening');
+    if(!mounted)return;
+    if(!allowed){
+      message(tr3('ليس لديك صلاحية إدخال واعتماد مخزون أول المدة.','You do not have permission to enter and approve opening inventory.','Vous n’avez pas l’autorisation de saisir et valider le stock initial.'));
+      return;
+    }
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>OpeningStockScreen(
       language:lang,user:widget.currentUser,currencyCode:currencyCode,
     )));
     await refresh();
