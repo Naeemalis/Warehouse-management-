@@ -42,8 +42,8 @@ class _AttendanceSignatureDialogState
       _ar ? ar : (widget.language == 'fr' ? fr : en);
 
   Offset _normalized(Offset point, Size size) => Offset(
-        (point.dx / size.width).clamp(0.0, 1.0),
-        (point.dy / size.height).clamp(0.0, 1.0),
+        (point.dx / size.width).clamp(0.0, 1.0).toDouble(),
+        (point.dy / size.height).clamp(0.0, 1.0).toDouble(),
       );
 
   void _start(DragStartDetails details, Size size) {
