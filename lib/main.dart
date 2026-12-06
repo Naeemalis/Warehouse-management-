@@ -1260,7 +1260,24 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final quantity=TextEditingController();
     final price=TextEditingController();
     final productSearch=TextEditingController();
-    List<Map<String,Object?>> visibleProductRows=List.of(productRows);
+    List<Map<String,Object?>> supplierProductRows=receiving
+      ? await db.listSupplierProductSuggestions(partyId!)
+      : <Map<String,Object?>>[];
+    List<Map<String,Object?>> orderedProducts(String rawQuery) {
+      final query=rawQuery.trim().toLowerCase();
+      bool matches(Map<String,Object?> p) {
+        if(query.isEmpty)return true;
+        final name=(p['name']??'').toString().toLowerCase();
+        final code=(p['code']??'').toString().toLowerCase();
+        return name.contains(query)||code.contains(query);
+      }
+      final suggestedIds=supplierProductRows.map((p)=>p['id']).toSet();
+      return [
+        ...supplierProductRows.where(matches),
+        ...productRows.where((p)=>!suggestedIds.contains(p['id'])&&matches(p)),
+      ];
+    }
+    List<Map<String,Object?>> visibleProductRows=orderedProducts('');
     final basket=<Map<String,Object?>>[];
     final expirySplits=<Map<String,Object?>>[];
     final expiryQty=TextEditingController(text:'1');
@@ -1274,7 +1291,17 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         DropdownButtonFormField<int>(
           value:partyId,decoration:InputDecoration(labelText:receiving?t('supplier'):t('customer')),
           items:partyRows.map((p)=>DropdownMenuItem(value:p['id'] as int,child:Text('${p['name']}'))).toList(),
-          onChanged:(v)=>setLocal(()=>partyId=v)),
+          onChanged:(v) async {
+            final suggestions=receiving&&v!=null
+              ? await db.listSupplierProductSuggestions(v)
+              : <Map<String,Object?>>[];
+            if(!ctx.mounted)return;
+            setLocal((){
+              partyId=v;
+              supplierProductRows=suggestions;
+              visibleProductRows=orderedProducts(productSearch.text);
+            });
+          }),
         const SizedBox(height:10),
         Align(
           alignment:AlignmentDirectional.centerStart,
@@ -1314,7 +1341,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                           units=selectedUnits;
                           unitId=selectedUnits.isEmpty?null:selectedUnits.first['id'] as int;
                           quantity.clear();
-                          price.clear();
+                          final prior=supplierProductRows.where((item)=>item['id']==selectedId).toList();
+                          final previousPrice=prior.isEmpty?null:(prior.first['last_unit_price_minor'] as num?)?.toDouble();
+                          price.text=receiving&&previousPrice!=null
+                            ? (previousPrice/1000).toStringAsFixed(minorDigits)
+                            : '';
                           expirySplits.clear();
                         });
                       },
@@ -1324,22 +1355,28 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 if(productSearch.text.isNotEmpty) IconButton(
                   tooltip:tr3('مسح البحث','Clear search','Effacer la recherche'),
                   icon:const Icon(Icons.close),
-                  onPressed:()=>setLocal((){productSearch.clear();visibleProductRows=List.of(productRows);}),
+                  onPressed:()=>setLocal((){productSearch.clear();visibleProductRows=orderedProducts('');}),
                 ),
               ],
             ),
           ),
           onChanged:(value){
-            final query=value.trim().toLowerCase();
             setLocal((){
-              visibleProductRows=query.isEmpty?List.of(productRows):productRows.where((p){
-                final name=(p['name']??'').toString().toLowerCase();
-                final code=(p['code']??'').toString().toLowerCase();
-                return name.contains(query)||code.contains(query);
-              }).toList();
+              visibleProductRows=orderedProducts(value);
             });
           },
         ),
+        if(receiving&&supplierProductRows.isNotEmpty)
+          Align(
+            alignment:AlignmentDirectional.centerStart,
+            child:Padding(
+              padding:const EdgeInsets.only(top:4,bottom:4),
+              child:Text(
+                tr3('الأصناف التي وردها هذا المورد سابقاً','Previously supplied by this supplier','Déjà fournis par ce fournisseur'),
+                style:Theme.of(ctx).textTheme.labelLarge?.copyWith(fontWeight:FontWeight.bold),
+              ),
+            ),
+          ),
         const SizedBox(height:6),
         SizedBox(
           height:visibleProductRows.isEmpty?58:320,
@@ -1359,10 +1396,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                       onTap:() async {
                         final v=p['id'] as int;
                         final u=await db.listPurchaseUnits(v);
+                        final prior=supplierProductRows.where((item)=>item['id']==v).toList();
+                        final previousPrice=prior.isEmpty?null:(prior.first['last_unit_price_minor'] as num?)?.toDouble();
                         setLocal(() {
                           productId=v; units=u;
                           unitId=u.isEmpty?null:u.first['id'] as int;
-                          quantity.clear(); price.clear(); expirySplits.clear();
+                          quantity.clear();
+                          price.text=receiving&&previousPrice!=null
+                            ? (previousPrice/1000).toStringAsFixed(minorDigits)
+                            : '';
+                          expirySplits.clear();
                         });
                       },
                       child:Padding(padding:const EdgeInsets.all(3),child:Column(
@@ -1392,12 +1435,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               final u=await db.listPurchaseUnits(v);
               setLocal(() {
                 productRows=refreshed;
-                final query=productSearch.text.trim().toLowerCase();
-                visibleProductRows=query.isEmpty?List.of(refreshed):refreshed.where((p){
-                  final name=(p['name']??'').toString().toLowerCase();
-                  final code=(p['code']??'').toString().toLowerCase();
-                  return name.contains(query)||code.contains(query);
-                }).toList();
+                productRows=refreshed;
+                visibleProductRows=orderedProducts(productSearch.text);
                 productId=v; units=u;
                 unitId=u.isEmpty?null:u.first['id'] as int;
               });
