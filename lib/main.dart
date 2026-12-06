@@ -1435,7 +1435,6 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               final u=await db.listPurchaseUnits(v);
               setLocal(() {
                 productRows=refreshed;
-                productRows=refreshed;
                 visibleProductRows=orderedProducts(productSearch.text);
                 productId=v; units=u;
                 unitId=u.isEmpty?null:u.first['id'] as int;
