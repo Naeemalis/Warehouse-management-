@@ -878,6 +878,40 @@ extension WmsCatalogOperations on WmsDatabase {
       whereArgs: [productId], orderBy: 'sort_order, id');
   }
 
+  /// Products previously received from this supplier, ranked by repeat use
+  /// and recency. Pending approvals are included so the next receipt can be
+  /// prepared without waiting for the approval workflow to finish.
+  Future<List<Map<String, Object?>>> listSupplierProductSuggestions(int supplierId) async {
+    final db = await database;
+    return db.rawQuery("""
+      SELECT p.*,
+        COUNT(DISTINCT d.id) AS supplier_receipt_count,
+        MAX(d.created_at) AS last_supplied_at,
+        (
+          SELECT l2.unit_price_minor
+          FROM document_lines l2
+          JOIN documents d2 ON d2.id=l2.document_id
+          WHERE l2.product_id=p.id
+            AND d2.kind='receipt'
+            AND d2.party_type='supplier'
+            AND d2.party_id=?
+            AND d2.status IN ('pending_approval','approved')
+          ORDER BY d2.created_at DESC,d2.id DESC,l2.id DESC
+          LIMIT 1
+        ) AS last_unit_price_minor
+      FROM products p
+      JOIN document_lines l ON l.product_id=p.id
+      JOIN documents d ON d.id=l.document_id
+      WHERE p.is_active=1
+        AND d.kind='receipt'
+        AND d.party_type='supplier'
+        AND d.party_id=?
+        AND d.status IN ('pending_approval','approved')
+      GROUP BY p.id
+      ORDER BY supplier_receipt_count DESC,last_supplied_at DESC,p.name COLLATE NOCASE
+    """, [supplierId,supplierId]);
+  }
+
   Future<int> saveProduct({
     required String name,
     required String baseUnit,
