@@ -1261,7 +1261,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final price=TextEditingController();
     final productSearch=TextEditingController();
     List<Map<String,Object?>> supplierProductRows=receiving
-      ? await db.listSupplierProductSuggestions(partyId!)
+      ? await db.listSupplierProductSuggestions(partyId)
       : <Map<String,Object?>>[];
     List<Map<String,Object?>> orderedProducts(String rawQuery) {
       final query=rawQuery.trim().toLowerCase();
