@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'attendance_signature_pad.dart';
 import 'data/hr_operations.dart';
 import 'data/wms_database.dart';
 
@@ -361,9 +362,17 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
   }
 
   Future<void> _punch(String type) async {
+    final signatureData = await showAttendanceSignatureDialog(
+      context,
+      title: type == 'check_in'
+          ? tr('توقيع إثبات الحضور','Sign to confirm attendance','Signer pour confirmer la présence')
+          : tr('توقيع إثبات الانصراف','Sign to confirm departure','Signer pour confirmer le départ'),
+      language: widget.language,
+    );
+    if (signatureData == null) return;
     try {
       final result = await db.recordHrAttendance(
-        employeeNo:employeeNo.text,pin:pin.text,deviceKey:deviceKey.text,eventType:type,
+        employeeNo:employeeNo.text,pin:pin.text,deviceKey:deviceKey.text,eventType:type,signatureData:signatureData,
       );
       pin.clear();
       _message('${result['employee_name']} · ${type=='check_in'?tr('تم تسجيل الحضور','Check-in recorded','Arrivée enregistrée'):tr('تم تسجيل الانصراف','Check-out recorded','Départ enregistré')}');
