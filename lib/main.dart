@@ -1300,6 +1300,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               partyId=v;
               supplierProductRows=suggestions;
               visibleProductRows=orderedProducts(productSearch.text);
+              productId=null;
+              units=[];
+              unitId=null;
+              quantity.clear();
+              price.clear();
+              expirySplits.clear();
             });
           }),
         const SizedBox(height:10),
