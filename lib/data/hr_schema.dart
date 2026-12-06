@@ -42,6 +42,7 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     device_key TEXT NOT NULL,
     device_label TEXT,
     source TEXT NOT NULL DEFAULT 'employee_device' CHECK(source IN ('employee_device','admin_correction')),
+    signature_data TEXT NOT NULL DEFAULT '[]',
     notes TEXT,
     created_at TEXT NOT NULL
   )''');
