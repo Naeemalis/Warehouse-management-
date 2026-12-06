@@ -17,7 +17,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 23,
+      version: 24,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -225,6 +225,9 @@ class WmsDatabase {
             'label_ar':'إدخال واعتماد مخزون أول المدة',
             'module':'المخزون',
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+        if (oldVersion < 24) {
+          await db.execute("ALTER TABLE hr_attendance_events ADD COLUMN signature_data TEXT NOT NULL DEFAULT '[]'");
         }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
