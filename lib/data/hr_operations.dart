@@ -108,8 +108,12 @@ extension WmsHrOperations on WmsDatabase {
     required String pin,
     required String deviceKey,
     required String eventType,
+    required String signatureData,
   }) async {
     if (!['check_in','check_out'].contains(eventType)) throw ArgumentError('Invalid attendance event');
+    if (signatureData.trim().isEmpty || signatureData.trim() == '[]') {
+      throw ArgumentError('Employee signature is required for attendance');
+    }
     final db = await database;
     return db.transaction((txn) async {
       final devices = await txn.query('hr_device_registry',
@@ -144,6 +148,7 @@ extension WmsHrOperations on WmsDatabase {
         'device_key': deviceKey,
         'device_label': devices.first['device_label'],
         'source': 'employee_device',
+        'signature_data': signatureData,
         'created_at': now,
       });
       return {'id': id, 'employee_name': employee['full_name'], 'employee_no': employeeNo, 'event_type': eventType, 'event_at': now};
