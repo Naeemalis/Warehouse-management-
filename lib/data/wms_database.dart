@@ -19,7 +19,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 29,
+      version: 30,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -249,6 +249,9 @@ class WmsDatabase {
         }
         if (oldVersion < 29) {
           await createManufacturingSchema(db);
+        }
+        if (oldVersion < 30) {
+          await db.execute('ALTER TABLE hr_advances ADD COLUMN installment_minor INTEGER NOT NULL DEFAULT 0');
         }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
