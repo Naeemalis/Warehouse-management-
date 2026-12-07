@@ -1,0 +1,173 @@
+import 'package:sqflite/sqflite.dart';
+import 'wms_database.dart';
+
+Future<void> createManufacturingSchema(DatabaseExecutor db) async {
+  await db.execute('''CREATE TABLE IF NOT EXISTS manufacturing_boms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, output_product_id INTEGER NOT NULL REFERENCES products(id),
+    version INTEGER NOT NULL, standard_output_quantity REAL NOT NULL CHECK(standard_output_quantity>0),
+    is_active INTEGER NOT NULL DEFAULT 1, notes TEXT, created_by INTEGER, created_at TEXT NOT NULL,
+    UNIQUE(output_product_id,version))''');
+  await db.execute('''CREATE TABLE IF NOT EXISTS manufacturing_bom_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, bom_id INTEGER NOT NULL REFERENCES manufacturing_boms(id) ON DELETE CASCADE,
+    component_product_id INTEGER NOT NULL REFERENCES products(id), quantity_base REAL NOT NULL CHECK(quantity_base>0), notes TEXT)''');
+  await db.execute('''CREATE TABLE IF NOT EXISTS manufacturing_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL UNIQUE,
+    bom_id INTEGER NOT NULL REFERENCES manufacturing_boms(id), output_product_id INTEGER NOT NULL REFERENCES products(id),
+    planned_quantity REAL NOT NULL, actual_good_quantity REAL NOT NULL DEFAULT 0,
+    factory_location_id INTEGER NOT NULL REFERENCES stock_locations(id),
+    issue_document_id INTEGER REFERENCES documents(id), return_document_id INTEGER REFERENCES documents(id),
+    output_document_id INTEGER REFERENCES documents(id),
+    status TEXT NOT NULL DEFAULT 'awaiting_material_approval',
+    direct_labor_cost_minor INTEGER NOT NULL DEFAULT 0, energy_cost_minor INTEGER NOT NULL DEFAULT 0,
+    overhead_cost_minor INTEGER NOT NULL DEFAULT 0, total_material_cost_minor INTEGER NOT NULL DEFAULT 0,
+    total_production_cost_minor INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at TEXT NOT NULL, completed_at TEXT)''');
+  await db.execute('''CREATE TABLE IF NOT EXISTS manufacturing_order_materials (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES manufacturing_orders(id) ON DELETE CASCADE,
+    component_product_id INTEGER NOT NULL REFERENCES products(id), issue_document_line_id INTEGER NOT NULL REFERENCES document_lines(id),
+    planned_quantity_base REAL NOT NULL, issued_quantity_base REAL NOT NULL,
+    actual_consumed_quantity_base REAL NOT NULL DEFAULT 0, returned_quantity_base REAL NOT NULL DEFAULT 0,
+    actual_cost_minor INTEGER NOT NULL DEFAULT 0)''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_manufacturing_bom_output ON manufacturing_boms(output_product_id,is_active)');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_manufacturing_order_status ON manufacturing_orders(status,created_at)');
+}
+
+extension WmsManufacturingOperations on WmsDatabase {
+  Future<int> createManufacturingProduct({required String name, required String baseUnitName, String? code, String trackingMode='count', int salePriceMinor=0}) async {
+    final n=name.trim(),u=baseUnitName.trim();
+    if(n.isEmpty||u.isEmpty||!['count','weight','volume'].contains(trackingMode)) throw ArgumentError('Valid product name, base unit and tracking mode are required');
+    final db=await database;
+    return db.transaction((txn) async {
+      final old=await txn.query('products',where:'name=? COLLATE NOCASE AND is_active=1',whereArgs:[n],limit:1);
+      if(old.isNotEmpty) throw StateError('Product already exists; select its existing record');
+      final now=DateTime.now().toIso8601String();
+      final id=await txn.insert('products',{'code':code?.trim().isEmpty==true?null:code?.trim(),'name':n,'base_unit_name':u,'tracking_mode':trackingMode,'purchase_price_minor':0,'issue_price_minor':salePriceMinor,'min_stock_base':0,'is_active':1,'approval_status':'approved','approved_at':now,'created_at':now,'updated_at':now});
+      await txn.insert('product_units',{'product_id':id,'unit_name':u,'factor_to_base':1,'sort_order':0,'sale_price_minor':salePriceMinor,'is_purchase_unit':1,'is_active':1,'created_at':now});
+      await txn.insert('audit_log',{'entity_type':'product','entity_id':id,'action':'created_for_manufacturing','details':'Finished product created for manufacturing','created_at':now});
+      return id;
+    });
+  }
+
+  Future<int> saveManufacturingBom({required int outputProductId,required double standardOutputQuantity,required List<Map<String,Object?>> components,required int createdBy,String? notes}) async {
+    if(!standardOutputQuantity.isFinite||standardOutputQuantity<=0||components.isEmpty) throw ArgumentError('Output quantity and components are required');
+    final db=await database;
+    return db.transaction((txn) async {
+      final p=await txn.query('products',where:"id=? AND is_active=1 AND approval_status='approved'",whereArgs:[outputProductId],limit:1);
+      if(p.isEmpty) throw StateError('Finished product not found');
+      final v=await txn.rawQuery('SELECT COALESCE(MAX(version),0)+1 AS v FROM manufacturing_boms WHERE output_product_id=?',[outputProductId]);
+      final now=DateTime.now().toIso8601String();
+      final id=await txn.insert('manufacturing_boms',{'output_product_id':outputProductId,'version':v.first['v'],'standard_output_quantity':standardOutputQuantity,'is_active':1,'notes':notes,'created_by':createdBy,'created_at':now});
+      final seen=<int>{};
+      for(final c in components){
+        final pid=c['product_id'] as int,qty=(c['quantity_base'] as num).toDouble();
+        if(pid==outputProductId||qty<=0||!qty.isFinite||!seen.add(pid)) throw ArgumentError('Invalid or duplicate recipe component');
+        final cp=await txn.query('products',where:"id=? AND is_active=1 AND approval_status='approved'",whereArgs:[pid],limit:1);
+        if(cp.isEmpty) throw StateError('Recipe component not found');
+        await txn.insert('manufacturing_bom_lines',{'bom_id':id,'component_product_id':pid,'quantity_base':qty,'notes':c['notes']});
+      }
+      await txn.update('manufacturing_boms',{'is_active':0},where:'output_product_id=? AND id<>?',whereArgs:[outputProductId,id]);
+      return id;
+    });
+  }
+
+  Future<List<Map<String,Object?>>> listManufacturingBoms() async {
+    final db=await database;
+    return db.rawQuery("SELECT b.*,p.name AS output_product_name,p.base_unit_name FROM manufacturing_boms b JOIN products p ON p.id=b.output_product_id WHERE b.is_active=1 ORDER BY p.name COLLATE NOCASE");
+  }
+
+  Future<List<Map<String,Object?>>> listManufacturingBomLines(int bomId) async {
+    final db=await database;
+    return db.rawQuery("SELECT bl.*,p.name AS component_product_name,p.base_unit_name FROM manufacturing_bom_lines bl JOIN products p ON p.id=bl.component_product_id WHERE bl.bom_id=? ORDER BY p.name COLLATE NOCASE",[bomId]);
+  }
+
+  Future<List<Map<String,Object?>>> listManufacturingOrders() async {
+    final db=await database;
+    return db.rawQuery("SELECT o.*,p.name AS output_product_name,d.document_no AS issue_document_no FROM manufacturing_orders o JOIN products p ON p.id=o.output_product_id LEFT JOIN documents d ON d.id=o.issue_document_id ORDER BY o.created_at DESC,o.id DESC");
+  }
+
+  Future<int> createManufacturingOrder({required int bomId,required double plannedQuantity,required int factoryLocationId,required int createdBy}) async {
+    if(!plannedQuantity.isFinite||plannedQuantity<=0) throw ArgumentError('Production quantity must be positive');
+    final db=await database;
+    final r=await db.transaction((txn) async {
+      final bs=await txn.query('manufacturing_boms',where:'id=? AND is_active=1',whereArgs:[bomId],limit:1);
+      if(bs.isEmpty) throw StateError('Active recipe not found');
+      final bom=bs.first;
+      final loc=await txn.query('stock_locations',where:"id=? AND location_type='factory' AND is_active=1",whereArgs:[factoryLocationId],limit:1);
+      if(loc.isEmpty) throw StateError('Select the factory warehouse');
+      final comps=await txn.query('manufacturing_bom_lines',where:'bom_id=?',whereArgs:[bomId]);
+      if(comps.isEmpty) throw StateError('Recipe has no materials');
+      final now=DateTime.now().toIso8601String(),stamp=DateTime.now().microsecondsSinceEpoch,orderNo='MFG-$stamp';
+      final order=await txn.insert('manufacturing_orders',{'order_no':orderNo,'bom_id':bomId,'output_product_id':bom['output_product_id'],'planned_quantity':plannedQuantity,'factory_location_id':factoryLocationId,'status':'awaiting_material_approval','created_by':createdBy,'created_at':now});
+      final issue=await txn.insert('documents',{'document_no':'MFG-ISS-$stamp','kind':'issue','document_type':'production_issue','status':'draft','party_type':'department','party_name_snapshot':'Internal production '+orderNo,'stock_location_id':factoryLocationId,'notes':'Raw materials for '+orderNo,'created_by':createdBy,'created_at':now});
+      final standard=(bom['standard_output_quantity'] as num).toDouble();
+      for(final c in comps){
+        final pid=c['component_product_id'] as int,required=(c['quantity_base'] as num).toDouble()*plannedQuantity/standard;
+        final p=await txn.query('products',where:'id=?',whereArgs:[pid],limit:1);
+        final u=await txn.query('product_units',where:'product_id=? AND is_active=1',whereArgs:[pid],orderBy:'sort_order,id',limit:1);
+        if(p.isEmpty||u.isEmpty) throw StateError('Material or base unit missing');
+        final line=await txn.insert('document_lines',{'document_id':issue,'product_id':pid,'product_name_snapshot':p.first['name'],'unit_name_snapshot':p.first['base_unit_name'],'entered_quantity':required,'factor_to_base_snapshot':1,'base_quantity':required,'unit_price_minor':0,'packaging_note':'Production order '+orderNo,'created_at':now});
+        await txn.insert('manufacturing_order_materials',{'order_id':order,'component_product_id':pid,'issue_document_line_id':line,'planned_quantity_base':required,'issued_quantity_base':required});
+      }
+      await txn.update('manufacturing_orders',{'issue_document_id':issue},where:'id=?',whereArgs:[order]);
+      return {'order':order,'issue':issue};
+    });
+    await submitDocument(documentId:r['issue'] as int,userId:createdBy);
+    return r['order'] as int;
+  }
+
+  Future<void> completeManufacturingOrder({required int orderId,required double goodOutputQuantity,required Map<int,double> actualConsumptionBase,required int directLaborCostMinor,required int energyCostMinor,required int overheadCostMinor,required int userId,String? outputExpiryDate}) async {
+    if(!goodOutputQuantity.isFinite||goodOutputQuantity<=0||directLaborCostMinor<0||energyCostMinor<0||overheadCostMinor<0) throw ArgumentError('Invalid output quantity or production costs');
+    final db=await database;
+    final os=await db.query('manufacturing_orders',where:'id=?',whereArgs:[orderId],limit:1);
+    if(os.isEmpty||os.first['status']!='materials_issued') throw StateError('Material issue must be approved first');
+    final o=os.first,issueId=o['issue_document_id'] as int;
+    final mats=await db.rawQuery("SELECT m.*,l.product_name_snapshot,l.unit_name_snapshot,l.factor_to_base_snapshot FROM manufacturing_order_materials m JOIN document_lines l ON l.id=m.issue_document_line_id WHERE m.order_id=? ORDER BY m.id",[orderId]);
+    final returns=<Map<String,Object?>>[];
+    var materialCost=0;
+    for(final m in mats){
+      final pid=m['component_product_id'] as int,issued=(m['issued_quantity_base'] as num).toDouble(),used=actualConsumptionBase[pid]??issued;
+      if(!used.isFinite||used<0||used>issued+0.000001) throw StateError('Actual consumption exceeds issued quantity for '+m['product_name_snapshot'].toString());
+      final unused=issued-used,lineId=m['issue_document_line_id'] as int;
+      final movements=await db.query('stock_movements',where:'document_line_id=? AND direction=?',whereArgs:[lineId,'OUT'],limit:1);
+      if(movements.isEmpty) throw StateError('Material issue allocation missing');
+      final alloc=await db.query('stock_movement_allocations',where:'stock_movement_id=?',whereArgs:[movements.first['id']],orderBy:'id');
+      var remaining=used,cost=0.0;
+      for(final a in alloc){
+        if(remaining<=0.000001) break;
+        final q=(a['quantity_base'] as num).toDouble(),take=q<remaining?q:remaining;
+        final cr=await db.rawQuery("SELECT CAST(l.unit_price_minor AS REAL)/l.factor_to_base_snapshot AS cost FROM stock_batches b JOIN document_lines l ON l.id=b.receipt_document_line_id WHERE b.id=?",[a['batch_id']]);
+        cost+=take*(cr.isEmpty?0.0:(cr.first['cost'] as num).toDouble());remaining-=take;
+      }
+      if(remaining>0.000001) throw StateError('Unable to value consumed materials');
+      materialCost+=cost.round();
+      await db.update('manufacturing_order_materials',{'actual_consumed_quantity_base':used,'returned_quantity_base':unused,'actual_cost_minor':cost.round()},where:'id=?',whereArgs:[m['id']]);
+      if(unused>0.000001) returns.add({'product_id':pid,'product_name':m['product_name_snapshot'],'unit_name':m['unit_name_snapshot'],'quantity':unused,'factor':m['factor_to_base_snapshot'],'source_line':lineId});
+    }
+    final now=DateTime.now().toIso8601String();
+    int? returnId;
+    if(returns.isNotEmpty){
+      final stamp=DateTime.now().microsecondsSinceEpoch;
+      returnId=await db.insert('documents',{'document_no':'MFG-RET-$stamp','kind':'return_in','document_type':'production_return','status':'draft','party_type':'department','party_name_snapshot':'Production return '+o['order_no'].toString(),'reference_document_id':issueId,'stock_location_id':o['factory_location_id'],'created_by':userId,'created_at':now,'notes':'Unused materials returned'});
+      for(final x in returns){
+        await db.insert('document_lines',{'document_id':returnId,'product_id':x['product_id'],'product_name_snapshot':x['product_name'],'unit_name_snapshot':x['unit_name'],'entered_quantity':x['quantity'],'factor_to_base_snapshot':x['factor'],'base_quantity':x['quantity'],'unit_price_minor':0,'packaging_note':'Unused production material','created_at':now,'reference_document_line_id':x['source_line']});
+      }
+      await submitDocument(documentId:returnId,userId:userId);
+      await approveDocument(documentId:returnId,approverId:userId);
+    }
+    final total=materialCost+directLaborCostMinor+energyCostMinor+overheadCostMinor;
+    final ps=await db.query('products',where:'id=?',whereArgs:[o['output_product_id']],limit:1);
+    final us=await db.query('product_units',where:'product_id=? AND is_active=1',whereArgs:[o['output_product_id']],orderBy:'sort_order,id',limit:1);
+    if(ps.isEmpty||us.isEmpty) throw StateError('Finished product or base unit missing');
+    final stamp=DateTime.now().microsecondsSinceEpoch;
+    final output=await db.insert('documents',{'document_no':'MFG-OUT-$stamp','kind':'receipt','document_type':'manufacturing_output','status':'draft','party_type':'department','party_name_snapshot':'Internal factory production','stock_location_id':o['factory_location_id'],'reference_document_id':issueId,'notes':'Finished output from '+o['order_no'].toString(),'created_by':userId,'created_at':now});
+    final u=us.first;
+    final line=await db.insert('document_lines',{'document_id':output,'product_id':o['output_product_id'],'product_name_snapshot':ps.first['name'],'unit_name_snapshot':u['unit_name'],'entered_quantity':goodOutputQuantity,'factor_to_base_snapshot':1,'base_quantity':goodOutputQuantity,'unit_price_minor':(total/goodOutputQuantity).round(),'packaging_note':'Manufacturing order '+o['order_no'].toString(),'created_at':now});
+    if(outputExpiryDate!=null){
+      if(DateTime.tryParse(outputExpiryDate)==null) throw ArgumentError('Invalid expiry date');
+      await db.insert('document_line_expiry_splits',{'document_line_id':line,'expiry_date':outputExpiryDate,'entered_quantity':goodOutputQuantity,'unit_name_snapshot':u['unit_name'],'factor_to_base_snapshot':1,'quantity_base':goodOutputQuantity,'created_at':now});
+    }
+    await db.update('manufacturing_orders',{'return_document_id':returnId,'output_document_id':output,'actual_good_quantity':goodOutputQuantity,'direct_labor_cost_minor':directLaborCostMinor,'energy_cost_minor':energyCostMinor,'overhead_cost_minor':overheadCostMinor,'total_material_cost_minor':materialCost,'total_production_cost_minor':total,'status':'awaiting_output_approval'},where:'id=?',whereArgs:[orderId]);
+    await submitDocument(documentId:output,userId:userId);
+    await approveDocument(documentId:output,approverId:userId);
+    await db.update('manufacturing_orders',{'status':'completed','completed_at':DateTime.now().toIso8601String()},where:'id=?',whereArgs:[orderId]);
+  }
+}
