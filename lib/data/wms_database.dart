@@ -233,7 +233,6 @@ class WmsDatabase {
         }
         if (oldVersion < 25) {
           await createSupplyChainSchema(db);
-    await createManufacturingSchema(db);
         }
         if (oldVersion < 26) {
           await db.execute("ALTER TABLE products ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'");
@@ -242,11 +241,11 @@ class WmsDatabase {
           await db.execute("ALTER TABLE products ADD COLUMN rejection_reason TEXT");
           await db.execute("CREATE INDEX IF NOT EXISTS idx_products_approval_status ON products(approval_status, is_active)");
         }
-        if (oldVersion < 28) {
-          await createManufacturingSchema(db);
-        }
         if (oldVersion < 27) {
           await _createStockLocationSchema(db);
+        }
+        if (oldVersion < 28) {
+          await createManufacturingSchema(db);
         }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
