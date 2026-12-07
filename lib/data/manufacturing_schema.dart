@@ -101,6 +101,20 @@ extension WmsManufacturingOperations on WmsDatabase {
       final standard=(bom['standard_output_quantity'] as num).toDouble();
       for(final c in comps){
         final pid=c['component_product_id'] as int,required=(c['quantity_base'] as num).toDouble()*plannedQuantity/standard;
+        final stockRows=await txn.rawQuery("""
+          SELECT COALESCE((SELECT SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END)
+            FROM stock_movements WHERE product_id=?),0)
+          - COALESCE((SELECT SUM(CASE WHEN action='flag' THEN quantity_base
+            WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END)
+            FROM hr_inventory_condition_events WHERE product_id=? AND condition_type='damaged'),0) AS balance
+        """,[pid,pid]);
+        final available=(stockRows.first['balance'] as num).toDouble();
+        if(required>available+0.000001) {
+          final material=await txn.query('products',columns:['name'],where:'id=?',whereArgs:[pid],limit:1);
+          throw StateError('Raw material shortage: '+(material.first['name']??pid.toString()).toString()+
+            '. Required: '+required.toString()+'; available: '+available.toString()+
+            '. Receive the missing quantity from an external supplier, then create the order again.');
+        }
         final p=await txn.query('products',where:'id=?',whereArgs:[pid],limit:1);
         final u=await txn.query('product_units',where:'product_id=? AND is_active=1',whereArgs:[pid],orderBy:'sort_order,id',limit:1);
         if(p.isEmpty||u.isEmpty) throw StateError('Material or base unit missing');
