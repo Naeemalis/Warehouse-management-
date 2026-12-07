@@ -22,7 +22,7 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
     try{
       final r=await Future.wait([db.listProducts(),db.listManufacturingBoms(),db.listManufacturingOrders(),db.listStockLocations()]);
       if(!mounted)return;
-      setState(() { products=r[0] as List<Map<String,Object?>>; boms=r[1] as List<Map<String,Object?>>; orders=r[2] as List<Map<String,Object?>>; locations=r[3] as List<Map<String,Object?>>; loading=false; });
+      setState(() { products=r[0]; boms=r[1]; orders=r[2]; locations=r[3]; loading=false; });
     }catch(e){if(mounted)setState(()=>loading=false);msg(e.toString());}
   }
   void msg(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
