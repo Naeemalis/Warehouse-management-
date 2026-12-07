@@ -29,6 +29,39 @@ Future<void> createManufacturingSchema(DatabaseExecutor db) async {
     actual_cost_minor INTEGER NOT NULL DEFAULT 0)''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_manufacturing_bom_output ON manufacturing_boms(output_product_id,is_active)');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_manufacturing_order_status ON manufacturing_orders(status,created_at)');
+  await db.execute('''CREATE TABLE IF NOT EXISTS manufacturing_order_workers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES manufacturing_orders(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    work_role TEXT NOT NULL CHECK(work_role IN ('responsible','assistant')),
+    hours_worked REAL NOT NULL DEFAULT 0 CHECK(hours_worked>=0),
+    labor_cost_minor INTEGER NOT NULL DEFAULT 0 CHECK(labor_cost_minor>=0),
+    created_at TEXT NOT NULL,
+    UNIQUE(order_id,user_id)
+  )''');
+  await db.execute('''CREATE TABLE IF NOT EXISTS manufacturing_order_costs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES manufacturing_orders(id) ON DELETE CASCADE,
+    cost_category TEXT NOT NULL CHECK(cost_category IN ('energy','water','fuel','packaging','maintenance','rent','license','tax','transport','other')),
+    description TEXT NOT NULL,
+    amount_minor INTEGER NOT NULL CHECK(amount_minor>=0),
+    allocation_basis TEXT NOT NULL DEFAULT 'direct',
+    created_by INTEGER,
+    created_at TEXT NOT NULL
+  )''');
+  await db.execute('''CREATE TABLE IF NOT EXISTS manufacturing_order_losses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES manufacturing_orders(id) ON DELETE CASCADE,
+    loss_type TEXT NOT NULL CHECK(loss_type IN ('normal_process','abnormal','damaged_input','rejected_output','by_product')),
+    product_id INTEGER REFERENCES products(id),
+    quantity_base REAL NOT NULL CHECK(quantity_base>0),
+    reason TEXT NOT NULL,
+    created_by INTEGER,
+    created_at TEXT NOT NULL
+  )''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_mfg_workers_order ON manufacturing_order_workers(order_id)');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_mfg_costs_order ON manufacturing_order_costs(order_id)');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_mfg_losses_order ON manufacturing_order_losses(order_id)');
 }
 
 extension WmsManufacturingOperations on WmsDatabase {
@@ -188,5 +221,80 @@ extension WmsManufacturingOperations on WmsDatabase {
     await submitDocument(documentId:output,userId:userId);
     await approveDocument(documentId:output,approverId:userId);
     await db.update('manufacturing_orders',{'status':'completed','completed_at':DateTime.now().toIso8601String()},where:'id=?',whereArgs:[orderId]);
+
+  Future<List<Map<String,Object?>>> listManufacturingEmployees() async {
+    final db=await database;
+    return db.query('users',columns:['id','full_name','username'],where:'is_active=1',orderBy:'full_name COLLATE NOCASE');
+  }
+
+  Future<void> saveManufacturingTeam({required int orderId,required int responsibleUserId,required List<int> assistantUserIds,required int userId}) async {
+    final db=await database;
+    final ids=<int>{responsibleUserId,...assistantUserIds};
+    if(ids.length!=assistantUserIds.length+1) throw ArgumentError('The responsible employee cannot be repeated as an assistant');
+    await db.transaction((txn) async {
+      final order=await txn.query('manufacturing_orders',columns:['status'],where:'id=?',whereArgs:[orderId],limit:1);
+      if(order.isEmpty||order.first['status']=='completed') throw StateError('Open production order not found');
+      final employees=await txn.query('users',columns:['id'],where:'is_active=1 AND id IN (${List.filled(ids.length,'?').join(',')})',whereArgs:ids.toList());
+      if(employees.length!=ids.length) throw StateError('One or more selected employees are inactive or missing');
+      await txn.delete('manufacturing_order_workers',where:'order_id=?',whereArgs:[orderId]);
+      final now=DateTime.now().toIso8601String();
+      await txn.insert('manufacturing_order_workers',{'order_id':orderId,'user_id':responsibleUserId,'work_role':'responsible','created_at':now});
+      for(final id in assistantUserIds){
+        await txn.insert('manufacturing_order_workers',{'order_id':orderId,'user_id':id,'work_role':'assistant','created_at':now});
+      }
+      await txn.insert('audit_log',{'entity_type':'manufacturing_order','entity_id':orderId,'action':'team_assigned','actor_id':userId,'details':'Production responsible and assistants assigned','created_at':now});
+    });
+  }
+
+  Future<List<Map<String,Object?>>> listManufacturingTeam(int orderId) async {
+    final db=await database;
+    return db.rawQuery("SELECT w.*,u.full_name FROM manufacturing_order_workers w JOIN users u ON u.id=w.user_id WHERE w.order_id=? ORDER BY CASE w.work_role WHEN 'responsible' THEN 0 ELSE 1 END,u.full_name",[orderId]);
+  }
+
+  Future<void> addManufacturingCost({required int orderId,required String category,required String description,required int amountMinor,required int userId,String allocationBasis='direct'}) async {
+    const categories={'energy','water','fuel','packaging','maintenance','rent','license','tax','transport','other'};
+    if(!categories.contains(category)||description.trim().isEmpty||amountMinor<0||!{'direct','machine_hours','labor_hours','area','production_quantity'}.contains(allocationBasis)) throw ArgumentError('Invalid production cost');
+    final db=await database;
+    await db.transaction((txn) async {
+      final rows=await txn.query('manufacturing_orders',columns:['status'],where:'id=?',whereArgs:[orderId],limit:1);
+      if(rows.isEmpty||rows.first['status']=='completed') throw StateError('Cannot change costs on a completed production order');
+      await txn.insert('manufacturing_order_costs',{'order_id':orderId,'cost_category':category,'description':description.trim(),'amount_minor':amountMinor,'allocation_basis':allocationBasis,'created_by':userId,'created_at':DateTime.now().toIso8601String()});
+      await txn.insert('audit_log',{'entity_type':'manufacturing_order','entity_id':orderId,'action':'cost_added','actor_id':userId,'details':'Additional production cost recorded: '+category,'created_at':DateTime.now().toIso8601String()});
+    });
+  }
+
+  Future<void> recordManufacturingLoss({required int orderId,required String lossType,int? productId,required double quantityBase,required String reason,required int userId}) async {
+    if(!{'normal_process','abnormal','damaged_input','rejected_output','by_product'}.contains(lossType)||!quantityBase.isFinite||quantityBase<=0||reason.trim().isEmpty) throw ArgumentError('Invalid loss or by-product record');
+    final db=await database;
+    await db.transaction((txn) async {
+      final rows=await txn.query('manufacturing_orders',columns:['status'],where:'id=?',whereArgs:[orderId],limit:1);
+      if(rows.isEmpty||rows.first['status']=='completed') throw StateError('Cannot add loss to a completed order');
+      await txn.insert('manufacturing_order_losses',{'order_id':orderId,'loss_type':lossType,'product_id':productId,'quantity_base':quantityBase,'reason':reason.trim(),'created_by':userId,'created_at':DateTime.now().toIso8601String()});
+    });
+  }
+
+  Future<List<Map<String,Object?>>> manufacturingProductProfitability() async {
+    final db=await database;
+    return db.rawQuery("""
+      SELECT p.id AS product_id,p.name AS product_name,p.issue_price_minor AS current_sale_price_minor,
+        COUNT(DISTINCT o.id) AS production_batches,
+        COALESCE(SUM(o.actual_good_quantity),0) AS produced_quantity,
+        COALESCE(SUM(o.total_production_cost_minor),0) AS production_cost_minor,
+        CASE WHEN SUM(o.actual_good_quantity)>0 THEN
+          CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END AS average_unit_cost_minor,
+        COALESCE((SELECT SUM(l.entered_quantity) FROM document_lines l
+          JOIN documents d ON d.id=l.document_id
+          WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
+            AND d.document_type NOT IN ('production_issue')),0) AS sold_quantity,
+        COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor) FROM document_lines l
+          JOIN documents d ON d.id=l.document_id
+          WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
+            AND d.document_type NOT IN ('production_issue')),0) AS sales_revenue_minor
+      FROM products p
+      JOIN manufacturing_orders o ON o.output_product_id=p.id AND o.status='completed'
+      GROUP BY p.id,p.name,p.issue_price_minor
+      ORDER BY p.name COLLATE NOCASE
+    """);
+  }
   }
 }
