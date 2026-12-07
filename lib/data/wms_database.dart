@@ -1086,7 +1086,19 @@ extension WmsCatalogOperations on WmsDatabase {
             AND d2.status IN ('pending_approval','approved')
           ORDER BY d2.created_at DESC,d2.id DESC,l2.id DESC
           LIMIT 1
-        ) AS last_unit_price_minor
+        ) AS last_unit_price_minor,
+        (
+          SELECT l2.unit_name_snapshot
+          FROM document_lines l2
+          JOIN documents d2 ON d2.id=l2.document_id
+          WHERE l2.product_id=p.id
+            AND d2.kind='receipt'
+            AND d2.party_type='supplier'
+            AND d2.party_id=?
+            AND d2.status IN ('pending_approval','approved')
+          ORDER BY d2.created_at DESC,d2.id DESC,l2.id DESC
+          LIMIT 1
+        ) AS last_unit_name_snapshot
       FROM products p
       JOIN document_lines l ON l.product_id=p.id
       JOIN documents d ON d.id=l.document_id
