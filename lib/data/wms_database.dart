@@ -797,7 +797,7 @@ class WmsDatabase {
           'document_id':documentId,'document_line_id':line['id'],
           'product_id':line['product_id'],'direction':(kind=='receipt'||kind=='return_in')?'IN':'OUT',
           'quantity_base':line['base_quantity'],
-          'stock_location_id':kind=='receipt'?doc['stock_location_id']:null,
+          'stock_location_id':doc['stock_location_id'],
           'created_by':approverId,'created_at':now,
         });
         if(kind=='receipt'){
@@ -933,6 +933,10 @@ class WmsDatabase {
         'document_id': documentId, 'action': 'approved', 'actor_id': approverId,
         'actor_name_snapshot': 'User #$approverId', 'created_at': now,
       });
+      if (doc['document_type']=='production_issue') {
+        await txn.update('manufacturing_orders', {'status':'materials_issued'},
+          where:'issue_document_id=?', whereArgs:[documentId]);
+      }
     });
   }
 
