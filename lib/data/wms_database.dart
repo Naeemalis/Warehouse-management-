@@ -1109,7 +1109,7 @@ extension WmsCatalogOperations on WmsDatabase {
         AND d.status IN ('pending_approval','approved')
       GROUP BY p.id
       ORDER BY supplier_receipt_count DESC,last_supplied_at DESC,p.name COLLATE NOCASE
-    """, [supplierId,supplierId]);
+    """, [supplierId,supplierId,supplierId]);
   }
 
   Future<int> saveProduct({
