@@ -842,7 +842,9 @@ class WmsDatabase {
           final sourceAllocations=await txn.query('stock_movement_allocations',
             where:'stock_movement_id=?',whereArgs:[sourceMovementRows.first['id']],orderBy:'id');
           var remaining=(line['base_quantity'] as num).toDouble();
-          for(final sourceAllocation in sourceAllocations){
+          final allocationsToReturn = doc['document_type']=='production_return'
+            ? sourceAllocations.reversed : sourceAllocations;
+          for(final sourceAllocation in allocationsToReturn){
             if(remaining<=0.000001) break;
             final batchId=sourceAllocation['batch_id'] as int;
             final available=await _batchAvailableBase(txn,batchId);
