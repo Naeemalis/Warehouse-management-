@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'data/wms_database.dart';
+import 'data/manufacturing_schema.dart';
 
 class ManufacturingScreen extends StatefulWidget {
   const ManufacturingScreen({super.key,required this.userId,required this.language});
