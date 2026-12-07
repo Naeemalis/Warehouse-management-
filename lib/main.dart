@@ -1681,6 +1681,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             ListTile(title:Text(tr3('سعر الصرف المسجل','Recorded issue price','Prix de sortie enregistré')),
               subtitle:Text('${(((product['issue_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)} $currencyCode')),
             ListTile(title:Text(tr3('تاريخ الإضافة','Date added','Date d’ajout')),subtitle:Text('${product['created_at']??'—'}')),
+            if(product['approval_status']=='rejected')
+              ListTile(
+                leading:const Icon(Icons.warning_amber,color:Colors.red),
+                title:Text(tr3('سبب الرفض','Rejection reason','Motif du refus')),
+                subtitle:Text('${product['rejection_reason']??'—'}'),
+              ),
             const Divider(),
             Text(tr3('وحدات القياس والتحويل والأسعار','Units, conversions and prices','Unités, conversions et prix'),
               style:Theme.of(ctx).textTheme.titleMedium),
@@ -1696,17 +1702,26 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         actions:[
           TextButton(onPressed:()=>Navigator.pop(ctx,'cancel'),child:Text(t('cancel'))),
           TextButton(
-            onPressed:()=>Navigator.pop(ctx,'reject'),
-            child:Text(tr3('رفض مع ذكر السبب','Reject with reason','Refuser avec motif'),
-              style:const TextStyle(color:Colors.red))),
-          FilledButton.icon(
-            onPressed:()=>Navigator.pop(ctx,'approve'),
-            icon:const Icon(Icons.check_circle_outline),
-            label:Text(tr3('اعتماد المنتج','Approve product','Approuver le produit')),
-          ),
+            onPressed:()=>Navigator.pop(ctx,'edit'),
+            child:Text(tr3('تعديل البيانات وإعادة الإرسال','Edit and resubmit','Modifier et soumettre à nouveau'))),
+          if(product['approval_status']=='pending')
+            TextButton(
+              onPressed:()=>Navigator.pop(ctx,'reject'),
+              child:Text(tr3('رفض مع ذكر السبب','Reject with reason','Refuser avec motif'),
+                style:const TextStyle(color:Colors.red))),
+          if(product['approval_status']=='pending')
+            FilledButton.icon(
+              onPressed:()=>Navigator.pop(ctx,'approve'),
+              icon:const Icon(Icons.check_circle_outline),
+              label:Text(tr3('اعتماد المنتج','Approve product','Approuver le produit')),
+            ),
         ],
       ),
     );
+    if(action=='edit'){
+      await editProduct(product);
+      return;
+    }
     if(action=='approve'){
       try{
         await db.approveProduct(
@@ -1801,6 +1816,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> editProduct(Map<String,Object?> product) async {
     final name=TextEditingController(text:'${product['name']}');
+    final category=TextEditingController(text:'${product['category']??''}');
     final barcode=TextEditingController(text:'${product['code']??''}');
     final aliases=TextEditingController(text:'${product['search_aliases']??''}'.replaceAll(' | ', ', '));
     final purchase=TextEditingController(text:'${(((product['purchase_price_minor'] as num?) ?? 0) / 1000).toStringAsFixed(minorDigits)}');
@@ -1809,6 +1825,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       title:Text(tr3('تعديل المنتج','Edit product','Modifier le produit')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(controller:name,decoration:InputDecoration(labelText:t('name'))),
+        const SizedBox(height:8),
+        TextField(controller:category,decoration:InputDecoration(labelText:tr3('التصنيف','Category','Catégorie'))),
         const SizedBox(height:8),
         TextField(controller:barcode,decoration:InputDecoration(labelText:tr3('الباركود / رمز الصنف','Barcode / Product code','Code-barres / Référence'))),
         const SizedBox(height:8),
@@ -1829,6 +1847,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         await db.updateProduct(productId:product['id'] as int,name:name.text,
           purchasePriceMinor:moneyToMinor(double.tryParse(purchase.text)??0),
           issuePriceMinor:moneyToMinor(double.tryParse(issue.text)??0),
+          category:category.text.trim(),
           code:barcode.text.trim().isEmpty?null:barcode.text.trim(),
           aliases:aliases.text.split(RegExp(r'[,،;\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
         await refresh();
