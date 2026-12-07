@@ -86,7 +86,8 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
     if(employees.isEmpty){msg(tr('لا يوجد موظفون نشطون. أضف الموظفين أولاً من الموارد البشرية.','No active employees. Add employees in HR first.','Aucun employé actif. Ajoutez-les dans RH.'));return;}
     final id=order['id'] as int;
     final current=await db.listManufacturingTeam(id);
-    int? responsible=current.where((x)=>x['work_role']=='responsible').map((x)=>x['user_id'] as int).firstOrNull;
+    final leads=current.where((x)=>x['work_role']=='responsible').map((x)=>x['user_id'] as int).toList();
+    int? responsible=leads.isEmpty?null:leads.first;
     final assistants=current.where((x)=>x['work_role']=='assistant').map((x)=>x['user_id'] as int).toSet();
     final selected=<int>{...assistants};
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
