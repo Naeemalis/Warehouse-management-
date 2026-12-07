@@ -797,7 +797,7 @@ class WmsDatabase {
           'document_id':documentId,'document_line_id':line['id'],
           'product_id':line['product_id'],'direction':(kind=='receipt'||kind=='return_in')?'IN':'OUT',
           'quantity_base':line['base_quantity'],
-          'stock_location_id':doc['stock_location_id'],
+          'stock_location_id':kind=='receipt'?doc['stock_location_id']:null,
           'created_by':approverId,'created_at':now,
         });
         if(kind=='receipt'){
