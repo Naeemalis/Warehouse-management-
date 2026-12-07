@@ -18,7 +18,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 25,
+      version: 26,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -233,6 +233,13 @@ class WmsDatabase {
         if (oldVersion < 25) {
           await createSupplyChainSchema(db);
         }
+        if (oldVersion < 26) {
+          await db.execute("ALTER TABLE products ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'");
+          await db.execute("ALTER TABLE products ADD COLUMN approved_by INTEGER");
+          await db.execute("ALTER TABLE products ADD COLUMN approved_at TEXT");
+          await db.execute("ALTER TABLE products ADD COLUMN rejection_reason TEXT");
+          await db.execute("CREATE INDEX IF NOT EXISTS idx_products_approval_status ON products(approval_status, is_active)");
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
@@ -251,6 +258,10 @@ class WmsDatabase {
       issue_price_minor INTEGER NOT NULL DEFAULT 0,
       min_stock_base REAL NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1,
+      approval_status TEXT NOT NULL DEFAULT 'approved' CHECK(approval_status IN ('pending','approved','rejected')),
+      approved_by INTEGER,
+      approved_at TEXT,
+      rejection_reason TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )''');
@@ -869,8 +880,67 @@ extension WmsCatalogOperations on WmsDatabase {
           (SELECT MAX(m.created_at) FROM stock_movements m WHERE m.product_id=p.id AND m.direction='OUT'),
           (SELECT MAX(m.created_at) FROM stock_movements m WHERE m.product_id=p.id AND m.direction='IN')
         ) AS last_activity_at
-      FROM products p WHERE p.is_active=1 ORDER BY p.name COLLATE NOCASE
+      FROM products p WHERE p.is_active=1 AND p.approval_status='approved' ORDER BY p.name COLLATE NOCASE
     ''');
+  }
+
+  Future<List<Map<String, Object?>>> listPendingProducts() async {
+    final db = await database;
+    return db.rawQuery("""
+      SELECT p.*,
+        COALESCE((SELECT GROUP_CONCAT(pa.alias, ' | ') FROM product_aliases pa WHERE pa.product_id=p.id), '') AS search_aliases
+      FROM products p
+      WHERE p.approval_status='pending' AND p.is_active=0
+      ORDER BY p.created_at,p.id
+    """);
+  }
+
+  Future<void> approveProduct({required int productId, required int approverId}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('products',
+        where:"id=? AND approval_status='pending'", whereArgs:[productId], limit:1);
+      if (rows.isEmpty) throw StateError('Pending product not found');
+      final now = DateTime.now().toIso8601String();
+      await txn.update('products', {
+        'approval_status':'approved',
+        'is_active':1,
+        'approved_by':approverId,
+        'approved_at':now,
+        'rejection_reason':null,
+        'updated_at':now,
+      }, where:'id=?', whereArgs:[productId]);
+      await txn.insert('audit_log', {
+        'entity_type':'product','entity_id':productId,'action':'approved',
+        'actor_id':approverId,'details':'Product details reviewed and approved',
+        'created_at':now,
+      });
+    });
+  }
+
+  Future<void> rejectProduct({required int productId, required int approverId, required String reason}) async {
+    final normalizedReason = reason.trim();
+    if (normalizedReason.isEmpty) throw ArgumentError('A rejection reason is required');
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('products',
+        where:"id=? AND approval_status='pending'", whereArgs:[productId], limit:1);
+      if (rows.isEmpty) throw StateError('Pending product not found');
+      final now = DateTime.now().toIso8601String();
+      await txn.update('products', {
+        'approval_status':'rejected',
+        'is_active':0,
+        'approved_by':approverId,
+        'approved_at':now,
+        'rejection_reason':normalizedReason,
+        'updated_at':now,
+      }, where:'id=?', whereArgs:[productId]);
+      await txn.insert('audit_log', {
+        'entity_type':'product','entity_id':productId,'action':'rejected',
+        'actor_id':approverId,'details':normalizedReason,
+        'created_at':now,
+      });
+    });
   }
 
   Future<List<Map<String, Object?>>> listUnits(int productId) async {
@@ -943,7 +1013,9 @@ extension WmsCatalogOperations on WmsDatabase {
       final id = await txn.insert('products', {
         'name': name.trim(), 'code': code?.trim().isEmpty == true ? null : code?.trim(),
         'category': category, 'base_unit_name': baseUnit,
-        'tracking_mode': trackingMode, 'created_at': now, 'updated_at': now,
+        'tracking_mode': trackingMode, 'is_active':0,
+        'approval_status':'pending',
+        'created_at': now, 'updated_at': now,
       });
       for (var i = 0; i < units.length; i++) {
         final u = units[i];
@@ -1414,6 +1486,11 @@ extension WmsProductMaintenance on WmsDatabase {
         'code':code?.trim().isEmpty == true ? null : code?.trim(),
         'purchase_price_minor':purchasePriceMinor,
         'issue_price_minor':issuePriceMinor,
+        'is_active':0,
+        'approval_status':'pending',
+        'approved_by':null,
+        'approved_at':null,
+        'rejection_reason':null,
         'updated_at':now,
       }, where:'id=?', whereArgs:[productId]);
       await txn.delete('product_aliases', where:'product_id=?', whereArgs:[productId]);
@@ -1428,7 +1505,7 @@ extension WmsProductMaintenance on WmsDatabase {
       await txn.insert('audit_log', {
         'entity_type':'product','entity_id':productId,'action':'updated',
         'actor_id':1,
-        'details':'Product name or prices changed',
+        'details':'Product details changed; approval required again',
         'created_at':now,
       });
     });
@@ -1648,7 +1725,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
     await db.transaction((txn) async {
       final rows=await txn.query('products',where:'id=?',whereArgs:[productId],limit:1);
       if(rows.isEmpty) throw StateError('Product not found');
-      await txn.update('products',{'is_active':0,'updated_at':DateTime.now().toIso8601String()},
+      await txn.update('products',{'is_active':0,'approval_status':'rejected','rejection_reason':'Archived by user','updated_at':DateTime.now().toIso8601String()},
         where:'id=?',whereArgs:[productId]);
       await txn.insert('audit_log',{
         'entity_type':'product','entity_id':productId,'action':'archived',
