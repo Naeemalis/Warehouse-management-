@@ -2753,6 +2753,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       builder: (_) => ManufacturingScreen(
         userId: (widget.currentUser['id'] as num?)?.toInt() ?? 1,
         language: widget.language,
+        minorDigits: minorDigits,
       ),
     ));
     if (mounted) await refresh();
