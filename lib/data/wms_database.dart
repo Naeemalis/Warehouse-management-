@@ -1214,9 +1214,11 @@ extension WmsCatalogOperations on WmsDatabase {
           where:'product_id=? AND unit_name=? AND is_active=1',
           whereArgs:[productId,unitName],limit:1);
         if(unitRows.isEmpty) throw StateError('Unit is not defined for this product: $unitName');
-        if (kind == 'receipt' && (unitRows.first['is_purchase_unit'] as num? ?? 0) != 1) {
-          throw StateError('Receipts must use the product purchase unit');
-        }
+        // Supplier receipts may use any active unit defined for this product:
+        // purchase carton, intermediate pack, or the base/small unit. Fractional
+        // entered quantities (0.5 / 0.25) are valid and are converted using the
+        // selected unit's factor snapshot below. The original unit and factor are
+        // stored on the invoice line so later packaging edits cannot rewrite history.
         final factor = (unitRows.first['factor_to_base'] as num).toDouble();
         final qty = (line['quantity'] as num).toDouble();
         final enteredPrice = (line['unit_price_minor'] as num?)?.round() ?? 0;
