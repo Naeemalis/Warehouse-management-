@@ -1370,6 +1370,7 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
       'd.kind=?','d.status=\'approved\'','d.approved_at>=?','d.approved_at<?'
     ];
     final args=<Object?>[kind,from.toIso8601String(),untilExclusive.toIso8601String()];
+    if(reportType=='receipt') clauses.add("d.document_type<>'manufacturing_output'");
     if(reportType=='sale') clauses.add("d.document_type='sale'");
     if(reportType=='issue') clauses.add("d.document_type='standard'");
     if(partyName!=null && partyName.isNotEmpty){
