@@ -4,6 +4,7 @@ import 'hr_schema.dart';
 import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
 import 'opening_stock_schema.dart';
+import 'supply_chain_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -17,7 +18,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 24,
+      version: 25,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -229,6 +230,9 @@ class WmsDatabase {
         if (oldVersion < 24) {
           await db.execute("ALTER TABLE hr_attendance_events ADD COLUMN signature_data TEXT NOT NULL DEFAULT '[]'");
         }
+        if (oldVersion < 25) {
+          await createSupplyChainSchema(db);
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
@@ -364,6 +368,7 @@ class WmsDatabase {
     await createStocktakeSchema(db);
     await createDeviceSyncSchema(db);
     await createOpeningStockSchema(db);
+    await createSupplyChainSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
