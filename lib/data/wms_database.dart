@@ -474,6 +474,7 @@ class WmsDatabase {
     await createDeviceSyncSchema(db);
     await createOpeningStockSchema(db);
     await createSupplyChainSchema(db);
+    await createManufacturingSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
