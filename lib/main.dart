@@ -16,6 +16,7 @@ import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
+import 'supply_chain_screen.dart';
 import 'hr_management_screen.dart';
 import 'inventory_status_screen.dart';
 import 'opening_stock_screen.dart';
@@ -732,6 +733,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='approvals') showApprovals();
               else if(v=='admin') showAccessAdmin();
               else if(v=='market') showMarketAnalytics();
+              else if(v=='supplyChain') showSupplyChain();
               else if(v=='hr') showHrManagement();
               else if(v=='attendance') showAttendanceKiosk();
               else if(v=='inventoryStatus') showInventoryStatus();
@@ -755,6 +757,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'approvals',child:Text(t('approvals'))),
               PopupMenuItem(value:'admin',child:Text(tr3('المستخدمون والأقسام والصلاحيات','Users, Departments & Permissions','Utilisateurs, services et autorisations'))),
               PopupMenuItem(value:'market',child:Text(tr3('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché'))),
+              PopupMenuItem(value:'supplyChain',child:Text(tr3('إدارة سلسلة التوريد واحتياجات المخزون','Supply Chain & Inventory Planning','Chaîne d’approvisionnement et planification du stock'))),
               PopupMenuItem(value:'hr',child:Text(tr3('إدارة الموظفين والموارد البشرية','Employee & Human Resources','Gestion des ressources humaines'))),
               PopupMenuItem(value:'attendance',child:Text(tr3('تسجيل حضور الموظفين','Employee Attendance','Pointage des employés'))),
               PopupMenuItem(value:'inventoryStatus',child:Text(tr3('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
@@ -2539,6 +2542,21 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) =>
       ProductMarketAnalyticsScreen(language: lang, user: widget.currentUser)));
+  }
+
+  Future<void> showSupplyChain() async {
+    final userId = (widget.currentUser['id'] as num?)?.toInt() ?? 1;
+    final allowed = await db.userHasPermission(userId, 'supply_chain.view');
+    if (!mounted) return;
+    if (!allowed) {
+      message(tr3('ليس لديك صلاحية عرض إدارة سلسلة التوريد. اطلب منح الصلاحية بشكل مستقل.',
+        'You do not have permission to view Supply Chain Management.',
+        'Vous n’avez pas l’autorisation de consulter la chaîne d’approvisionnement.'));
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) =>
+      SupplyChainScreen(language: lang, user: widget.currentUser)));
+    await refresh();
   }
 
   Future<void> showAttendanceKiosk() async {
