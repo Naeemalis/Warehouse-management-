@@ -1258,6 +1258,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> _openReceiptTransaction({required bool receiving,Map<String,Object?>? selectedProduct}) async {
     final partyTable=receiving?'suppliers':'customers';
+    final stockLocations=await db.listStockLocations();
+    final commercialLocations=stockLocations.where((l)=>l['code']=='COMMERCIAL_MAIN').toList();
+    int? stockLocationId=commercialLocations.isEmpty
+      ? (stockLocations.isEmpty?null:stockLocations.first['id'] as int)
+      : commercialLocations.first['id'] as int;
     final partyRows=await db.listParties(partyTable);
     var productRows=await db.listProducts();
     if (!mounted) return;
@@ -1329,6 +1334,21 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               expirySplits.clear();
             });
           }),
+        if(receiving) ...[
+          const SizedBox(height:10),
+          DropdownButtonFormField<int>(
+            value:stockLocationId,
+            isExpanded:true,
+            decoration:InputDecoration(labelText:tr3('مخزن الاستلام','Receiving warehouse','Entrepôt de réception')),
+            items:stockLocations.map((location)=>DropdownMenuItem<int>(
+              value:location['id'] as int,
+              child:Text(location['location_type']=='factory'
+                ?tr3('مخزن المصنع','Factory warehouse','Entrepôt de l’usine')
+                :tr3('المخزن التجاري','Commercial warehouse','Entrepôt commercial')),
+            )).toList(),
+            onChanged:(value)=>setLocal(()=>stockLocationId=value),
+          ),
+        ],
         const SizedBox(height:10),
         Align(
           alignment:AlignmentDirectional.centerStart,
@@ -1594,6 +1614,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               kind:receiving?'receipt':'issue',
               partyType:receiving?'supplier':'customer',
               partyId:partyId!,partyName:party['name'] as String,createdBy:1,
+              stockLocationId:receiving?stockLocationId:null,
               lines:basket.map((e)=>Map<String,Object?>.from(e)).toList(),
             );
             await db.submitDocument(documentId:id,userId:1);
