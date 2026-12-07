@@ -200,14 +200,15 @@ extension WmsHrOperations on WmsDatabase {
     required int amountMinor,
     required String reason,
     required int createdBy,
+    int installmentMinor = 0,
   }) async {
-    if (amountMinor <= 0 || reason.trim().isEmpty) throw ArgumentError('A positive amount and reason are required');
+    if (amountMinor <= 0 || reason.trim().isEmpty || installmentMinor < 0 || installmentMinor > amountMinor) throw ArgumentError('Enter a valid advance amount, reason and installment');
     final db = await database;
     final now = DateTime.now().toIso8601String();
     return db.insert('hr_advances',{
       'employee_id':employeeId,'amount_minor':amountMinor,
       'advance_date':now.substring(0,10),'reason':reason.trim(),
-      'status':'pending','created_by':createdBy,'created_at':now,
+      'status':'pending','installment_minor':installmentMinor,'created_by':createdBy,'created_at':now,
     });
   }
 
@@ -419,13 +420,25 @@ extension WmsHrOperations on WmsDatabase {
           deductions+=amount;
           items.add({'item_type':'disciplinary_penalty','description':penalty['reason'],'amount_minor':amount,'source_table':'hr_disciplinary_actions','source_id':penalty['id']});
         }
-        final outstanding=await txn.rawQuery("SELECT COALESCE(SUM(amount_minor-deducted_minor),0) outstanding FROM hr_advances WHERE employee_id=? AND status='approved'",[employeeId]);
         final gross=base+allowances;
-        // Payroll deductions cannot exceed gross earnings; any excess must be handled
-        // through a separately approved recovery rather than creating negative pay.
+        // Recover only the agreed installment for each approved advance in this payroll.
+        // A zero installment preserves legacy behavior by recovering the remaining balance.
         deductions=deductions.clamp(0,gross).toInt();
-        final advanceAvailable=(outstanding.first['outstanding'] as num).toInt();
-        final advances=(gross-deductions).clamp(0,advanceAvailable).toInt();
+        var advanceBudget=(gross-deductions).clamp(0,gross).toInt();
+        var advances=0;
+        final advanceRows=await txn.query('hr_advances',where:"employee_id=? AND status='approved'",whereArgs:[employeeId],orderBy:'advance_date,id');
+        for(final advance in advanceRows){
+          if(advanceBudget<=0) break;
+          final balance=(advance['amount_minor'] as int)-(advance['deducted_minor'] as int);
+          if(balance<=0) continue;
+          final configured=(advance['installment_minor'] as int);
+          final due=configured>0?(configured<balance?configured:balance):balance;
+          final take=due<advanceBudget?due:advanceBudget;
+          if(take<=0) continue;
+          advances+=take;
+          advanceBudget-=take;
+          items.add({'item_type':'advance_deduction','description':'Advance recovery #${advance['id']}','amount_minor':take,'source_table':'hr_advances','source_id':advance['id']});
+        }
         final net=(gross-deductions-advances).clamp(0,1<<62).toInt();
         final recordId=await txn.insert('hr_payroll_records',{
           'period_id':periodId,'employee_id':employeeId,'pay_type':payType,
@@ -437,22 +450,6 @@ extension WmsHrOperations on WmsDatabase {
         });
         for(final item in items){
           await txn.insert('hr_payroll_items',{...item,'payroll_record_id':recordId,'created_at':now});
-        }
-        if(advances>0){
-          var remaining=advances;
-          final advancesRows=await txn.query('hr_advances',where:"employee_id=? AND status='approved'",whereArgs:[employeeId],orderBy:'advance_date,id');
-          for(final advance in advancesRows){
-            if(remaining<=0)break;
-            final outstandingAmount=(advance['amount_minor'] as int)-(advance['deducted_minor'] as int);
-            if(outstandingAmount<=0)continue;
-            final take=outstandingAmount<remaining?outstandingAmount:remaining;
-            await txn.insert('hr_payroll_items',{
-              'payroll_record_id':recordId,'item_type':'advance_deduction',
-              'description':'Advance recovery #${advance['id']}',
-              'amount_minor':take,'source_table':'hr_advances','source_id':advance['id'],'created_at':now,
-            });
-            remaining-=take;
-          }
         }
       }
       return periodId;
