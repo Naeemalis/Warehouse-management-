@@ -19,7 +19,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 28,
+      version: 29,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -245,6 +245,9 @@ class WmsDatabase {
           await _createStockLocationSchema(db);
         }
         if (oldVersion < 28) {
+          await createManufacturingSchema(db);
+        }
+        if (oldVersion < 29) {
           await createManufacturingSchema(db);
         }
       },
