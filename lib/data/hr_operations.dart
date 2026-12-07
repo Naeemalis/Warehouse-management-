@@ -52,7 +52,7 @@ extension WmsHrOperations on WmsDatabase {
       throw ArgumentError('Employee number and full name are required');
     }
     if (attendancePin.length < 4) throw ArgumentError('Attendance PIN must contain at least 4 digits');
-    if (!RegExp(r'^\d+.hasMatch(attendancePin)) throw ArgumentError('Attendance PIN must contain digits only');
+    if (!RegExp(r'^\d+$').hasMatch(attendancePin)) throw ArgumentError('Attendance PIN must contain digits only');
     if (!['monthly','daily'].contains(payType)) throw ArgumentError('Unsupported pay type');
     if (baseSalaryMinor < 0) throw ArgumentError('Salary cannot be negative');
     final db = await database;
@@ -755,30 +755,6 @@ extension WmsHrOperations on WmsDatabase {
         'created_by': createdBy,
         'created_at': now,
       });
-    });
-  }
-}
-).hasMatch(attendancePin)) throw ArgumentError('Attendance PIN must contain digits only');
-    if (!['monthly','daily'].contains(payType)) throw ArgumentError('Unsupported pay type');
-    if (baseSalaryMinor < 0) throw ArgumentError('Salary cannot be negative');
-    final db = await database;
-    final now = DateTime.now().toIso8601String();
-    final pinSalt = _hrPinSalt();
-    return db.insert('hr_employees', {
-      'employee_no': employeeNo.trim(),
-      'full_name': fullName.trim(),
-      'attendance_pin_hash': _hrPinHash(pinSalt, attendancePin),
-      'attendance_pin_salt': pinSalt,
-      'pay_type': payType,
-      'base_salary_minor': baseSalaryMinor,
-      'phone': phone?.trim(),
-      'address': address?.trim(),
-      'job_title': jobTitle?.trim(),
-      'department_id': departmentId,
-      'hire_date': hireDate ?? now.substring(0,10),
-      'notes': notes?.trim(),
-      'created_at': now,
-      'updated_at': now,
     });
   }
 
