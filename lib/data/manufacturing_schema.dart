@@ -114,6 +114,11 @@ extension WmsManufacturingOperations on WmsDatabase {
     return r['order'] as int;
   }
 
+  Future<List<Map<String,Object?>>> listManufacturingOrderMaterials(int orderId) async {
+    final db=await database;
+    return db.rawQuery("SELECT m.*,p.name AS product_name,p.base_unit_name FROM manufacturing_order_materials m JOIN products p ON p.id=m.component_product_id WHERE m.order_id=? ORDER BY m.id",[orderId]);
+  }
+
   Future<void> completeManufacturingOrder({required int orderId,required double goodOutputQuantity,required Map<int,double> actualConsumptionBase,required int directLaborCostMinor,required int energyCostMinor,required int overheadCostMinor,required int userId,String? outputExpiryDate}) async {
     if(!goodOutputQuantity.isFinite||goodOutputQuantity<=0||directLaborCostMinor<0||energyCostMinor<0||overheadCostMinor<0) throw ArgumentError('Invalid output quantity or production costs');
     final db=await database;
