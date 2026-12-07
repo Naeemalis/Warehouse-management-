@@ -17,6 +17,7 @@ import 'data/wms_database.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
 import 'supply_chain_screen.dart';
+import 'manufacturing_screen.dart';
 import 'hr_management_screen.dart';
 import 'inventory_status_screen.dart';
 import 'opening_stock_screen.dart';
@@ -737,6 +738,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='admin') showAccessAdmin();
               else if(v=='market') showMarketAnalytics();
               else if(v=='supplyChain') showSupplyChain();
+              else if(v=='manufacturing') showManufacturing();
               else if(v=='hr') showHrManagement();
               else if(v=='attendance') showAttendanceKiosk();
               else if(v=='inventoryStatus') showInventoryStatus();
@@ -764,6 +766,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'admin',child:Text(tr3('المستخدمون والأقسام والصلاحيات','Users, Departments & Permissions','Utilisateurs, services et autorisations'))),
               PopupMenuItem(value:'market',child:Text(tr3('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché'))),
               PopupMenuItem(value:'supplyChain',child:Text(tr3('إدارة سلسلة التوريد واحتياجات المخزون','Supply Chain & Inventory Planning','Chaîne d’approvisionnement et planification du stock'))),
+              PopupMenuItem(value:'manufacturing',child:Text(tr3('إدارة التصنيع والمنتجات الناتجة','Manufacturing & Finished Products','Fabrication et produits finis'))),
               PopupMenuItem(value:'hr',child:Text(tr3('إدارة الموظفين والموارد البشرية','Employee & Human Resources','Gestion des ressources humaines'))),
               PopupMenuItem(value:'attendance',child:Text(tr3('تسجيل حضور الموظفين','Employee Attendance','Pointage des employés'))),
               PopupMenuItem(value:'inventoryStatus',child:Text(tr3('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock'))),
@@ -2743,6 +2746,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) =>
       ProductMarketAnalyticsScreen(language: lang, user: widget.currentUser)));
+  }
+
+  Future<void> showManufacturing() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ManufacturingScreen(
+        userId: (widget.currentUser['id'] as num?)?.toInt() ?? 1,
+        language: widget.language,
+      ),
+    ));
+    if (mounted) await refresh();
   }
 
   Future<void> showSupplyChain() async {
