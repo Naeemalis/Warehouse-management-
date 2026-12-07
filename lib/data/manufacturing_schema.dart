@@ -298,7 +298,16 @@ extension WmsManufacturingOperations on WmsDatabase {
           JOIN documents d ON d.id=l.document_id
           WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
             AND d.document_type NOT IN ('production_issue')),0) *
-          CASE WHEN SUM(o.actual_good_quantity)>0 THEN CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END AS estimated_sold_cost_minor
+          CASE WHEN SUM(o.actual_good_quantity)>0 THEN CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END AS estimated_sold_cost_minor,
+        COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor) FROM document_lines l
+          JOIN documents d ON d.id=l.document_id
+          WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
+            AND d.document_type NOT IN ('production_issue')),0) -
+        (COALESCE((SELECT SUM(l.entered_quantity) FROM document_lines l
+          JOIN documents d ON d.id=l.document_id
+          WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
+            AND d.document_type NOT IN ('production_issue')),0) *
+          CASE WHEN SUM(o.actual_good_quantity)>0 THEN CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END) AS estimated_gross_profit_minor
       FROM products p
       JOIN manufacturing_orders o ON o.output_product_id=p.id AND o.status='completed'
       GROUP BY p.id,p.name,p.issue_price_minor
