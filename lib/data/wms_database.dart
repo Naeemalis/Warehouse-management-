@@ -1338,6 +1338,7 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
     final kind=reportType=='receipt'?'receipt':'issue';
     final clauses=<String>['d.kind=?',"d.status='approved'",'d.approved_at>=?','d.approved_at<?'];
     final args=<Object?>[kind,from.toIso8601String(),untilExclusive.toIso8601String()];
+    if(reportType=='receipt') clauses.add("d.document_type<>'manufacturing_output'");
     if(reportType=='sale')clauses.add("d.document_type='sale'");
     if(reportType=='issue')clauses.add("d.document_type='standard'");
     if(partyName!=null && partyName.isNotEmpty){clauses.add('d.party_name_snapshot=?');args.add(partyName);}
@@ -1406,6 +1407,7 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
     final kind=reportType=='receipt'?'receipt':'issue';
     final clauses=<String>["d.kind=?","d.status='approved'","d.approved_at>=?","d.approved_at<?"];
     final args=<Object?>[kind,start,end];
+    if(reportType=='receipt') clauses.add("d.document_type<>'manufacturing_output'");
     if(reportType=='sale'){
       clauses.add("d.document_type='sale'");
     }else if(reportType=='issue'){
