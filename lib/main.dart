@@ -595,6 +595,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   final db = WmsDatabase.instance;
   List<Map<String, Object?>> products = [];
   List<Map<String, Object?>> pending = [];
+  List<Map<String, Object?>> pendingProducts = [];
   bool loading = true;
   String currencyCode = '';
   int minorDigits = 2;
@@ -704,6 +705,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     setState(() => loading = true);
     products = await db.listProducts();
     pending = await db.pendingDocuments();
+    pendingProducts = await db.listPendingProducts();
     if (mounted) setState(() => loading = false);
   }
 
@@ -731,6 +733,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='parties') manageParties();
               else if(v=='deliveries') showDeliveries();
               else if(v=='approvals') showApprovals();
+              else if(v=='productApprovals') showProductApprovals();
               else if(v=='admin') showAccessAdmin();
               else if(v=='market') showMarketAnalytics();
               else if(v=='supplyChain') showSupplyChain();
@@ -755,6 +758,9 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'parties',child:Text(tr3('الموردون والعملاء','Suppliers and customers','Fournisseurs et clients'))),
               PopupMenuItem(value:'deliveries',child:Text(tr3('التسليمات','Deliveries','Livraisons'))),
               PopupMenuItem(value:'approvals',child:Text(t('approvals'))),
+              PopupMenuItem(value:'productApprovals',child:Text(
+                tr3('مراجعة واعتماد المنتجات','Review & approve products','Vérifier et approuver les produits') +
+                ' (${pendingProducts.length})')),
               PopupMenuItem(value:'admin',child:Text(tr3('المستخدمون والأقسام والصلاحيات','Users, Departments & Permissions','Utilisateurs, services et autorisations'))),
               PopupMenuItem(value:'market',child:Text(tr3('أداء وتحليل المنتجات والسوق','Product Performance & Market Intelligence','Performance des produits et intelligence de marché'))),
               PopupMenuItem(value:'supplyChain',child:Text(tr3('إدارة سلسلة التوريد واحتياجات المخزون','Supply Chain & Inventory Planning','Chaîne d’approvisionnement et planification du stock'))),
@@ -862,6 +868,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<void> addProduct({String? initialBarcode}) async {
     final name = TextEditingController();
+    final category = TextEditingController();
     final barcode = TextEditingController(text:initialBarcode ?? '');
     final aliases = TextEditingController();
     final base = TextEditingController(text: lang == 'ar' ? 'حبة' : 'piece');
@@ -874,6 +881,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         title:Text(t('add')),
         content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min, children:[
           TextField(controller:name, decoration:InputDecoration(labelText:t('name'))),
+          const SizedBox(height:8),
+          TextField(controller:category,decoration:InputDecoration(
+            labelText:tr3('التصنيف','Category','Catégorie'))),
           const SizedBox(height:8),
           TextField(controller:barcode,decoration:InputDecoration(
             labelText:tr3('الباركود / رمز الصنف','Barcode / Product code','Code-barres / Référence'),
@@ -920,8 +930,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         supplySalePrice:parsedSupplyPrice, definitions:units.text);
       final alternativeNames = aliases.text.split(RegExp(r'[,،;\n]+'))
           .map((value) => value.trim()).where((value) => value.isNotEmpty).toSet().toList();
-      await db.saveProduct(name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows,aliases:alternativeNames,code:barcode.text.trim().isEmpty?null:barcode.text.trim());
-      await refresh(); message(t('created'));
+      await db.saveProduct(
+        name:name.text,baseUnit:base.text,trackingMode:mode,units:unitRows,
+        aliases:alternativeNames,
+        category:category.text.trim().isEmpty?null:category.text.trim(),
+        code:barcode.text.trim().isEmpty?null:barcode.text.trim(),
+      );
+      await refresh();
+      message(tr3('تم إرسال المنتج للمراجعة. لن يظهر في عمليات المخزون قبل اعتماده.',
+        'Product submitted for review. It will not be available in stock operations until approved.',
+        'Produit soumis à vérification. Il ne sera pas disponible avant son approbation.'));
     } catch (_) { message(t('badUnits')); }
   }
 
@@ -1588,6 +1606,146 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
 
+
+  Future<void> showProductApprovals() async {
+    await refresh();
+    if (!mounted) return;
+    var rows = List<Map<String,Object?>>.from(pendingProducts);
+    await showModalBottomSheet<void>(
+      context:context,
+      isScrollControlled:true,
+      builder:(ctx)=>StatefulBuilder(builder:(ctx,setSheet)=>Directionality(
+        textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
+        child:SafeArea(child:Padding(
+          padding:const EdgeInsets.all(16),
+          child:SizedBox(
+            height:MediaQuery.of(ctx).size.height*.78,
+            child:Column(children:[
+              Text(tr3('مراجعة واعتماد المنتجات','Review and approve products','Vérifier et approuver les produits'),
+                style:Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height:8),
+              Text(tr3('لن يصبح المنتج متاحاً للتوريد أو الصرف أو البيع حتى تتم مراجعة بياناته واعتمادها.',
+                'Products stay unavailable for receiving, issuing, and sales until their details are reviewed and approved.',
+                'Les produits restent indisponibles à la réception, à la sortie et à la vente jusqu’à leur vérification et approbation.')),
+              const SizedBox(height:8),
+              Expanded(child:rows.isEmpty
+                ? Center(child:Text(tr3('لا توجد منتجات بانتظار المراجعة','No products awaiting review','Aucun produit en attente de vérification')))
+                : ListView.builder(
+                    itemCount:rows.length,
+                    itemBuilder:(ctx,index){
+                      final product=rows[index];
+                      return Card(child:ListTile(
+                        leading:const Icon(Icons.fact_check_outlined),
+                        title:Text('${product['name']}'),
+                        subtitle:Text([
+                          product['category']?.toString()??'',
+                          product['code']?.toString()??'',
+                          '${product['base_unit_name']} · ${product['tracking_mode']}',
+                        ].where((v)=>v.trim().isNotEmpty).join(' • ')),
+                        trailing:const Icon(Icons.chevron_right),
+                        onTap:() async {
+                          await _reviewPendingProduct(product);
+                          await refresh();
+                          setSheet(()=>rows=List<Map<String,Object?>>.from(pendingProducts));
+                        },
+                      ));
+                    },
+                  )),
+            ]),
+          ),
+        )),
+      )),
+    );
+  }
+
+  Future<void> _reviewPendingProduct(Map<String,Object?> product) async {
+    final productId=product['id'] as int;
+    final units=await db.listUnits(productId);
+    if(!mounted)return;
+    final action=await showDialog<String>(
+      context:context,
+      builder:(ctx)=>AlertDialog(
+        title:Text(tr3('مراجعة بيانات المنتج','Review product details','Vérifier les détails du produit')),
+        content:SizedBox(
+          width:560,
+          height:480,
+          child:ListView(children:[
+            ListTile(title:Text(tr3('اسم المنتج','Product name','Nom du produit')),subtitle:Text('${product['name']}')),
+            ListTile(title:Text(tr3('التصنيف','Category','Catégorie')),subtitle:Text('${product['category']??'—'}')),
+            ListTile(title:Text(tr3('الباركود / الرمز','Barcode / code','Code-barres / référence')),subtitle:Text('${product['code']??'—'}')),
+            ListTile(title:Text(tr3('الأسماء البديلة','Alternative names','Noms alternatifs')),subtitle:Text('${product['search_aliases']??'—'}')),
+            ListTile(title:Text(tr3('وحدة الأساس','Base unit','Unité de base')),subtitle:Text('${product['base_unit_name']}')),
+            ListTile(title:Text(tr3('طريقة التتبع','Tracking mode','Mode de suivi')),subtitle:Text('${product['tracking_mode']}')),
+            ListTile(title:Text(tr3('سعر الشراء المسجل','Recorded purchase price','Prix d’achat enregistré')),
+              subtitle:Text('${(((product['purchase_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)} $currencyCode')),
+            ListTile(title:Text(tr3('سعر الصرف المسجل','Recorded issue price','Prix de sortie enregistré')),
+              subtitle:Text('${(((product['issue_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)} $currencyCode')),
+            ListTile(title:Text(tr3('تاريخ الإضافة','Date added','Date d’ajout')),subtitle:Text('${product['created_at']??'—'}')),
+            const Divider(),
+            Text(tr3('وحدات القياس والتحويل والأسعار','Units, conversions and prices','Unités, conversions et prix'),
+              style:Theme.of(ctx).textTheme.titleMedium),
+            if(units.isEmpty) Text(tr3('لا توجد وحدات معرفة','No units defined','Aucune unité définie')),
+            ...units.map((unit)=>ListTile(
+              dense:true,
+              title:Text('${unit['unit_name']}'),
+              subtitle:Text('${tr3('معامل التحويل','Conversion factor','Facteur de conversion')}: ${unit['factor_to_base']} • ${tr3('سعر البيع','Sale price','Prix de vente')}: ${(((unit['sale_price_minor'] as num?)??0)/1000).toStringAsFixed(minorDigits)} $currencyCode'),
+              trailing:(unit['is_purchase_unit']==1)?const Icon(Icons.local_shipping_outlined):null,
+            )),
+          ]),
+        ),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,'cancel'),child:Text(t('cancel'))),
+          TextButton(
+            onPressed:()=>Navigator.pop(ctx,'reject'),
+            child:Text(tr3('رفض مع ذكر السبب','Reject with reason','Refuser avec motif'),
+              style:const TextStyle(color:Colors.red))),
+          FilledButton.icon(
+            onPressed:()=>Navigator.pop(ctx,'approve'),
+            icon:const Icon(Icons.check_circle_outline),
+            label:Text(tr3('اعتماد المنتج','Approve product','Approuver le produit')),
+          ),
+        ],
+      ),
+    );
+    if(action=='approve'){
+      try{
+        await db.approveProduct(
+          productId:productId,
+          approverId:(widget.currentUser['id'] as num?)?.toInt()??1,
+        );
+        message(tr3('تم اعتماد المنتج وأصبح متاحاً للاستخدام.',
+          'Product approved and now available.',
+          'Produit approuvé et désormais disponible.'));
+      }catch(e){message(e.toString());}
+    }else if(action=='reject'){
+      final reason=TextEditingController();
+      final rejection=await showDialog<String>(
+        context:context,
+        builder:(ctx)=>AlertDialog(
+          title:Text(tr3('سبب رفض المنتج','Reason for rejection','Motif du refus')),
+          content:TextField(controller:reason,maxLines:3,
+            decoration:InputDecoration(hintText:tr3('اكتب البيانات المطلوب تصحيحها','Describe what must be corrected','Décrivez les corrections nécessaires'))),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(ctx,null),child:Text(t('cancel'))),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,reason.text.trim()),child:Text(tr3('تأكيد الرفض','Confirm rejection','Confirmer le refus'))),
+          ],
+        ),
+      );
+      if(rejection!=null&&rejection.trim().isNotEmpty){
+        try{
+          await db.rejectProduct(
+            productId:productId,
+            approverId:(widget.currentUser['id'] as num?)?.toInt()??1,
+            reason:rejection,
+          );
+          message(tr3('تم رفض المنتج وحفظ سبب الرفض.','Product rejected; reason saved.','Produit refusé ; motif enregistré.'));
+        }catch(e){message(e.toString());}
+      }else if(rejection!=null){
+        message(tr3('يجب كتابة سبب الرفض.','A rejection reason is required.','Un motif de refus est obligatoire.'));
+      }
+    }
+  }
+
   Future<void> showProductHistory(Map<String,Object?> product) async {
     final productId=product['id'] as int;
     final batches=await db.productBatchBalances(productId);
@@ -1674,6 +1832,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           code:barcode.text.trim().isEmpty?null:barcode.text.trim(),
           aliases:aliases.text.split(RegExp(r'[,،;\n]+')).map((v)=>v.trim()).where((v)=>v.isNotEmpty).toSet().toList());
         await refresh();
+        message(tr3('تم حفظ التعديلات وإرسال المنتج للمراجعة من جديد.',
+          'Changes saved; the product was sent for approval again.',
+          'Modifications enregistrées ; le produit est soumis à nouveau à approbation.'));
       }catch(e){message(e.toString());}
     }
   }
