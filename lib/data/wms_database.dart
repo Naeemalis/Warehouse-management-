@@ -890,7 +890,7 @@ extension WmsCatalogOperations on WmsDatabase {
       SELECT p.*,
         COALESCE((SELECT GROUP_CONCAT(pa.alias, ' | ') FROM product_aliases pa WHERE pa.product_id=p.id), '') AS search_aliases
       FROM products p
-      WHERE p.approval_status='pending' AND p.is_active=0
+      WHERE p.approval_status IN ('pending','rejected') AND p.is_active=0
       ORDER BY p.created_at,p.id
     """);
   }
@@ -1473,6 +1473,7 @@ extension WmsProductMaintenance on WmsDatabase {
     required int purchasePriceMinor,
     required int issuePriceMinor,
     String? code,
+    String? category,
     List<String> aliases = const [],
   }) async {
     if (name.trim().isEmpty) throw ArgumentError('Product name is required');
@@ -1484,6 +1485,7 @@ extension WmsProductMaintenance on WmsDatabase {
       await txn.update('products', {
         'name':name.trim(),
         'code':code?.trim().isEmpty == true ? null : code?.trim(),
+        'category':category?.trim().isEmpty == true ? null : category?.trim(),
         'purchase_price_minor':purchasePriceMinor,
         'issue_price_minor':issuePriceMinor,
         'is_active':0,
@@ -1725,7 +1727,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
     await db.transaction((txn) async {
       final rows=await txn.query('products',where:'id=?',whereArgs:[productId],limit:1);
       if(rows.isEmpty) throw StateError('Product not found');
-      await txn.update('products',{'is_active':0,'approval_status':'rejected','rejection_reason':'Archived by user','updated_at':DateTime.now().toIso8601String()},
+      await txn.update('products',{'is_active':0,'updated_at':DateTime.now().toIso8601String()},
         where:'id=?',whereArgs:[productId]);
       await txn.insert('audit_log',{
         'entity_type':'product','entity_id':productId,'action':'archived',
