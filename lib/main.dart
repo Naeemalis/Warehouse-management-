@@ -1393,7 +1393,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                           quantity.clear();
                           final prior=supplierProductRows.where((item)=>item['id']==selectedId).toList();
                           final previousPrice=prior.isEmpty?null:(prior.first['last_unit_price_minor'] as num?)?.toDouble();
-                          price.text=receiving&&previousPrice!=null
+                          price.text=receiving&&previousPrice!=null&&prior.isNotEmpty&&selectedUnits.isNotEmpty&&
+                            prior.first['last_unit_name_snapshot']==selectedUnits.firstWhere((u)=>(u['is_purchase_unit'] as num? ?? 0)==1,orElse:()=>selectedUnits.first)['unit_name']
                             ? (previousPrice/1000).toStringAsFixed(minorDigits)
                             : '';
                           expirySplits.clear();
@@ -1452,7 +1453,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                           productId=v; units=u;
                           unitId=u.isEmpty?null:(u.firstWhere((x)=>(x['is_purchase_unit'] as num? ?? 0)==1,orElse:()=>u.first)['id'] as int);
                           quantity.clear();
-                          price.text=receiving&&previousPrice!=null
+                          price.text=receiving&&previousPrice!=null&&prior.isNotEmpty&&u.isNotEmpty&&
+                            prior.first['last_unit_name_snapshot']==u.firstWhere((x)=>(x['is_purchase_unit'] as num? ?? 0)==1,orElse:()=>u.first)['unit_name']
                             ? (previousPrice/1000).toStringAsFixed(minorDigits)
                             : '';
                           expirySplits.clear();
