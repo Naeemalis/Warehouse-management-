@@ -15,6 +15,7 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
   bool loading=true;
   String tr(String a,String e,String f)=>language=='fr'?f:(language=='en'?e:a);
   String get language=>widget.language;
+  int moneyMinor(String value)=>( (double.tryParse(value.replaceAll(',','.'))??0)*1000).round();
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async{
     setState(()=>loading=true);
@@ -89,13 +90,13 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
         TextField(controller:output,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية الجيدة المنتجة','Good output quantity','Quantité conforme produite'))),
         const Divider(),
         ...materials.map((m)=>TextField(controller:actual[m['component_product_id'] as int],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:m['product_name'].toString()+' · '+m['base_unit_name'].toString()+' (issued '+m['issued_quantity_base'].toString()+')'))),
-        TextField(controller:labor,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('تكلفة الأجور (بالوحدة الصغرى)','Labor cost (minor units)','Coût main-d’œuvre (unités mineures)'))),
+        TextField(controller:labor,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('تكلفة الأجور','Direct labor cost','Coût de la main-d’œuvre'))),
         TextField(controller:energy,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('تكلفة الطاقة','Energy cost','Coût énergie'))),
         TextField(controller:overhead,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('المصاريف الصناعية الأخرى','Other overhead','Autres frais indirects'))),
       ]))),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('اعتماد الإنتاج وإدخاله للمخزن','Post finished goods','Valider et stocker')))],
     ));
-    if(ok==true){try{final used=<int,double>{};for(final e in actual.entries){used[e.key]=double.tryParse(e.value.text.replaceAll(',','.'))??-1;}await db.completeManufacturingOrder(orderId:id,goodOutputQuantity:double.tryParse(output.text.replaceAll(',','.'))??0,actualConsumptionBase:used,directLaborCostMinor:int.tryParse(labor.text)??0,energyCostMinor:int.tryParse(energy.text)??0,overheadCostMinor:int.tryParse(overhead.text)??0,userId:widget.userId);await refresh();msg(tr('تم إدخال المنتج النهائي إلى مخزن المصنع وظهر ضمن كاشير المبيعات','Finished goods posted to factory stock and sales cashier','Produit fini ajouté au stock usine et à la caisse'));}catch(e){msg(e.toString());}}
+    if(ok==true){try{final used=<int,double>{};for(final e in actual.entries){used[e.key]=double.tryParse(e.value.text.replaceAll(',','.'))??-1;}await db.completeManufacturingOrder(orderId:id,goodOutputQuantity:double.tryParse(output.text.replaceAll(',','.'))??0,actualConsumptionBase:used,directLaborCostMinor:moneyMinor(labor.text),energyCostMinor:moneyMinor(energy.text),overheadCostMinor:moneyMinor(overhead.text),userId:widget.userId);await refresh();msg(tr('تم إدخال المنتج النهائي إلى مخزن المصنع وظهر ضمن كاشير المبيعات','Finished goods posted to factory stock and sales cashier','Produit fini ajouté au stock usine et à la caisse'));}catch(e){msg(e.toString());}}
     output.dispose();labor.dispose();energy.dispose();overhead.dispose();for(final x in actual.values){x.dispose();}
   }
   @override Widget build(BuildContext context)=>Scaffold(
