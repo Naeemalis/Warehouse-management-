@@ -95,6 +95,7 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     approved_by INTEGER,
     approved_at TEXT,
     deducted_minor INTEGER NOT NULL DEFAULT 0 CHECK(deducted_minor >= 0),
+    installment_minor INTEGER NOT NULL DEFAULT 0 CHECK(installment_minor >= 0),
     created_by INTEGER,
     created_at TEXT NOT NULL
   )''');
