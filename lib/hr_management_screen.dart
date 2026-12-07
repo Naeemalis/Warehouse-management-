@@ -215,6 +215,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     if(employees.isEmpty){_message(tr('أضف موظفاً أولاً','Add an employee first','Ajoutez d’abord un employé'));return;}
     int employeeId=employees.first['id'] as int;
     final amount=TextEditingController();
+    final installment=TextEditingController();
     final reason=TextEditingController();
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
       title:Text(tr('تسجيل سلفة موظف','Record employee advance','Enregistrer une avance')),
@@ -225,17 +226,18 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
           onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);},
         ),
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة السلفة','Advance amount','Montant de l’avance'))),
+        TextField(controller:installment,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قسط الخصم من كل راتب (اتركه فارغاً للرصيد كاملاً)','Deduction per payroll (blank = full balance)','Retenue par paie (vide = solde total)'))),
         TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب السلفة','Reason','Motif'))),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إرسال للاعتماد','Submit for approval','Soumettre')))],
     )));
     if(ok==true){
       try {
-        await db.createHrAdvance(employeeId:employeeId,amountMinor:_moneyMinor(amount.text),reason:reason.text,createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);
+        await db.createHrAdvance(employeeId:employeeId,amountMinor:_moneyMinor(amount.text),reason:reason.text,installmentMinor:installment.text.trim().isEmpty?0:_moneyMinor(installment.text),createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);
         await refresh();
       } catch(e) { _message(e.toString()); }
     }
-    amount.dispose();reason.dispose();
+    amount.dispose();installment.dispose();reason.dispose();
   }
 
   Future<void> _addLeave() async {
