@@ -3,9 +3,10 @@ import 'data/wms_database.dart';
 import 'data/manufacturing_schema.dart';
 
 class ManufacturingScreen extends StatefulWidget {
-  const ManufacturingScreen({super.key,required this.userId,required this.language});
+  const ManufacturingScreen({super.key,required this.userId,required this.language,required this.minorDigits});
   final int userId;
   final String language;
+  final int minorDigits;
   @override
   State<ManufacturingScreen> createState()=>_ManufacturingScreenState();
 }
@@ -15,7 +16,8 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
   bool loading=true;
   String tr(String a,String e,String f)=>language=='fr'?f:(language=='en'?e:a);
   String get language=>widget.language;
-  int moneyMinor(String value)=>( (double.tryParse(value.replaceAll(',','.'))??0)*1000).round();
+  int get currencyScale=>minorDigits==0?1:(minorDigits==1?10:(minorDigits==2?100:1000));
+  int moneyMinor(String value)=>((double.tryParse(value.replaceAll(',','.'))??0)*currencyScale).round()*(1000~/currencyScale);
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async{
     setState(()=>loading=true);
