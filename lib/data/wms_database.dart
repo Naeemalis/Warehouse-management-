@@ -5,6 +5,7 @@ import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
 import 'opening_stock_schema.dart';
 import 'supply_chain_schema.dart';
+import 'manufacturing_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -18,7 +19,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 27,
+      version: 28,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -232,6 +233,7 @@ class WmsDatabase {
         }
         if (oldVersion < 25) {
           await createSupplyChainSchema(db);
+    await createManufacturingSchema(db);
         }
         if (oldVersion < 26) {
           await db.execute("ALTER TABLE products ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'");
@@ -239,6 +241,9 @@ class WmsDatabase {
           await db.execute("ALTER TABLE products ADD COLUMN approved_at TEXT");
           await db.execute("ALTER TABLE products ADD COLUMN rejection_reason TEXT");
           await db.execute("CREATE INDEX IF NOT EXISTS idx_products_approval_status ON products(approval_status, is_active)");
+        }
+        if (oldVersion < 28) {
+          await createManufacturingSchema(db);
         }
         if (oldVersion < 27) {
           await _createStockLocationSchema(db);
