@@ -569,3 +569,48 @@ Configurable policies (do not invent universal values):
 - treatment of by-products/co-products and rework.
 
 These policy choices must be configurable and audited. The system should provide sensible defaults only where the organization's accounting policy has approved them.
+
+## 25. Unified sales catalogue for commercial and factory stock
+
+The sales cashier must present one unified, searchable catalogue of every active product that is eligible for direct sale and has sellable available stock in at least one enabled stock location. Finished goods received from internal production must appear in this same catalogue alongside products purchased for direct resale. The cashier must not need to switch between a commercial-stock screen and a factory-stock screen.
+
+### User-facing behaviour
+- A product has one master product record and one product ID, regardless of whether it was purchased for resale, produced internally, or is used both as a raw material and a saleable item.
+- Show one product card per product ID in the sales cashier, even when stock exists in multiple locations or lots.
+- Search, barcode lookup, product name, category, units and configured sale prices use the shared product master.
+- Products with no approved sellable stock are not selectable for a sale. Draft production output, pending finished-goods receipt, quarantined/rejected output and expired stock are excluded from sellable availability.
+- A product's visible available quantity is the sum of eligible quantities across locations only when the cashier is permitted to sell from those locations. The detail/selection step must retain location and batch allocations; a single displayed total must never erase the source identity.
+- At checkout, allocate stock from the configured permitted source locations using the institution's approved batch policy (FEFO for expiry-controlled items where configured; otherwise the configured FIFO/valuation policy). The source location and batch allocations are stored on the approved sale movement.
+- If more than one location is available and the cashier's role cannot sell from all of them, show only authorized stock. If the selected source cannot fulfil the quantity, the cashier must not silently oversell or draw from an unauthorized location.
+- The same product may be sold directly from the factory stock, while other units of that product are consumed by manufacturing. Sale and production issue remain distinct transaction types and accounting events.
+
+### Posting and accounting
+- A finished product becomes available to the sales catalogue only after its production order is completed and its finished-goods receipt is approved and posted into the factory stock location as a traceable production lot.
+- A sale reduces the exact location and batch balances allocated to that sale. It posts revenue and cost of goods sold using the approved inventory valuation method.
+- The cost of a factory-produced item comes from its approved actual production cost. The cost of a purchased resale item comes from its inventory valuation. These costs must not be conflated merely because both items appear in the same cashier.
+- The sales invoice and consolidated sales report include both sources. Reports must retain source-location/source-type dimensions so management can separately inspect commercial-stock sales and factory-output sales without duplicating revenue.
+- A transfer between commercial and factory locations is not a sale and must not create sales revenue, customer receivables or cost of goods sold.
+- Returns and cancellations must reverse the original sale's location, lot, valuation and accounting allocations through auditable reversal movements.
+
+### Data and authorization prerequisites
+- Stock availability and movements must be location-aware (at minimum product + location + batch + base unit); do not simulate locations with duplicate product records or text labels.
+- Production finished-goods receipt must create a production-origin lot linked to its production order and actual cost.
+- Sale approval must atomically validate and post allocations across the permitted locations, preventing two devices from selling the same available quantity.
+- Offline synchronization must preserve the same document UUID, location IDs, lot IDs and allocation identities and must be idempotent.
+- The sales cashier must use the existing product catalogue and document workflow; do not create a second product catalogue or a separate factory-only sales cashier.
+
+### Acceptance tests specific to unified sales
+1. A purchased product and a factory-produced product both appear in the same sales cashier when eligible stock exists.
+2. The same product held in two locations appears once, not as duplicate product cards.
+3. Displayed availability is the sum of only authorized, approved, non-expired, sellable stock.
+4. A sale from factory stock reduces only the allocated factory lots; commercial stock remains unchanged.
+5. A sale from commercial stock reduces only the allocated commercial lots; factory stock remains unchanged.
+6. Production consumption and direct sale of the same product reduce the correct lots independently and post different accounting events.
+7. Pending or rejected production output never appears as available sale stock.
+8. Mixed-location allocation is allowed only when the cashier's permission and configured policy allow it, and every allocation is recorded.
+9. Cost of goods sold for factory output uses approved actual production cost; purchased resale stock uses its inventory valuation.
+10. Unified sales totals reconcile to the sum of commercial-source and factory-source sales without double counting.
+11. Return/cancellation reverses the original source-location, lot and cost allocations.
+12. Offline retry across devices cannot duplicate a sale or overspend a location/batch balance.
+
+Implementation note: this section defines the required behaviour. It is not evidence that location-aware inventory or production posting has already been implemented. The release gate in section 23 remains mandatory.
