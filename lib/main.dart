@@ -1284,8 +1284,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     if (productRows.isEmpty) { await addProduct(); productRows=await db.listProducts(); if(productRows.isEmpty)return; }
     int? partyId=partyRows.first['id'] as int;
     int? productId=selectedProduct?['id'] as int? ?? productRows.first['id'] as int;
-    List<Map<String,Object?>> units=await db.listPurchaseUnits(productId);
-    int? unitId=units.isEmpty?null:units.first['id'] as int;
+    List<Map<String,Object?>> units=receiving?await db.listUnits(productId):await db.listPurchaseUnits(productId);
+    int? unitId=units.isEmpty?null:(units.firstWhere((u)=>(u['is_purchase_unit'] as num? ?? 0)==1,orElse:()=>units.first)['id'] as int);
     final quantity=TextEditingController();
     final price=TextEditingController();
     final productSearch=TextEditingController();
@@ -1383,13 +1383,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                         }
                         final selected=match.first;
                         final selectedId=selected['id'] as int;
-                        final selectedUnits=await db.listPurchaseUnits(selectedId);
+                        final selectedUnits=receiving?await db.listUnits(selectedId):await db.listPurchaseUnits(selectedId);
                         setLocal(() {
                           productSearch.text=scanned;
                           visibleProductRows=[selected];
                           productId=selectedId;
                           units=selectedUnits;
-                          unitId=selectedUnits.isEmpty?null:selectedUnits.first['id'] as int;
+                          unitId=selectedUnits.isEmpty?null:(selectedUnits.firstWhere((u)=>(u['is_purchase_unit'] as num? ?? 0)==1,orElse:()=>selectedUnits.first)['id'] as int);
                           quantity.clear();
                           final prior=supplierProductRows.where((item)=>item['id']==selectedId).toList();
                           final previousPrice=prior.isEmpty?null:(prior.first['last_unit_price_minor'] as num?)?.toDouble();
@@ -1445,12 +1445,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                       borderRadius:BorderRadius.circular(10),
                       onTap:() async {
                         final v=p['id'] as int;
-                        final u=await db.listPurchaseUnits(v);
+                        final u=receiving?await db.listUnits(v):await db.listPurchaseUnits(v);
                         final prior=supplierProductRows.where((item)=>item['id']==v).toList();
                         final previousPrice=prior.isEmpty?null:(prior.first['last_unit_price_minor'] as num?)?.toDouble();
                         setLocal(() {
                           productId=v; units=u;
-                          unitId=u.isEmpty?null:u.first['id'] as int;
+                          unitId=u.isEmpty?null:(u.firstWhere((x)=>(x['is_purchase_unit'] as num? ?? 0)==1,orElse:()=>u.first)['id'] as int);
                           quantity.clear();
                           price.text=receiving&&previousPrice!=null
                             ? (previousPrice/1000).toStringAsFixed(minorDigits)
@@ -1511,11 +1511,15 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           crossAxisSpacing:5,
           childAspectRatio:2.5,
           physics:const NeverScrollableScrollPhysics(),
-          children:['1','2','3','4','5','6','7','8','9','.','0','⌫'].map((key)=>OutlinedButton(
+          children:['1','2','3','4','5','6','7','8','9','½','0','¼','.','⌫'].map((key)=>OutlinedButton(
             onPressed:(){
               setLocal((){
                 if(key=='⌫'){
                   if(quantity.text.isNotEmpty) quantity.text=quantity.text.substring(0,quantity.text.length-1);
+                } else if(key=='½'){
+                  quantity.text='0.5';
+                } else if(key=='¼'){
+                  quantity.text='0.25';
                 } else if(key=='.'){
                   if(!quantity.text.contains('.') && !quantity.text.contains(',')) quantity.text += '.';
                 } else {
