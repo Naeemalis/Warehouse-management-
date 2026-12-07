@@ -224,6 +224,8 @@ extension WmsManufacturingOperations on WmsDatabase {
     await approveDocument(documentId:output,approverId:userId);
     await db.update('manufacturing_orders',{'status':'completed','completed_at':DateTime.now().toIso8601String()},where:'id=?',whereArgs:[orderId]);
 
+  }
+
   Future<List<Map<String,Object?>>> listManufacturingEmployees() async {
     final db=await database;
     return db.query('users',columns:['id','full_name','username'],where:'is_active=1',orderBy:'full_name COLLATE NOCASE');
@@ -302,6 +304,5 @@ extension WmsManufacturingOperations on WmsDatabase {
       GROUP BY p.id,p.name,p.issue_price_minor
       ORDER BY p.name COLLATE NOCASE
     """);
-  }
   }
 }
