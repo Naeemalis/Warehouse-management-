@@ -1501,7 +1501,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             decoration:InputDecoration(labelText:t('unit')),
             items:units.map((u)=>DropdownMenuItem(value:u['id'] as int,
               child:Text('${u['unit_name']}  (×${u['factor_to_base']})'))).toList(),
-            onChanged:(v) { setLocal(() { unitId=v; expirySplits.clear(); }); }),
+            onChanged:(v) { setLocal(() { unitId=v; quantity.clear(); price.clear(); expirySplits.clear(); }); }),
+          Align(
+            alignment:AlignmentDirectional.centerStart,
+            child:TextButton.icon(
+              onPressed:(){
+                final baseName=productRows.firstWhere((p)=>p['id']==productId)['base_unit_name'];
+                final base=units.where((u)=>u['unit_name']==baseName && (u['factor_to_base'] as num).toDouble()==1.0).toList();
+                if(base.isEmpty){message(tr3('الوحدة الأساسية غير معرفة لهذا الصنف','Base unit is not defined for this product','L’unité de base n’est pas définie pour ce produit'));return;}
+                setLocal((){unitId=base.first['id'] as int;quantity.clear();price.clear();expirySplits.clear();});
+              },
+              icon:const Icon(Icons.straighten),
+              label:Text(tr3('استخدام الوحدة الأساسية','Use base unit','Utiliser l’unité de base')),
+            ),
+          ),
         ],
         const SizedBox(height:10),
         TextField(controller:quantity,readOnly:true,showCursor:true,decoration:InputDecoration(labelText:t('quantity'),hintText:'0')),
@@ -1513,7 +1526,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           crossAxisSpacing:5,
           childAspectRatio:2.5,
           physics:const NeverScrollableScrollPhysics(),
-          children:['1','2','3','4','5','6','7','8','9','½','0','¼','.','⌫'].map((key)=>OutlinedButton(
+          children:['1','2','3','4','5','6','7','8','9','½','0','¼','⅛','⅒','.','⌫'].map((key)=>OutlinedButton(
             onPressed:(){
               setLocal((){
                 if(key=='⌫'){
@@ -1522,6 +1535,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                   quantity.text='0.5';
                 } else if(key=='¼'){
                   quantity.text='0.25';
+                } else if(key=='⅛'){
+                  quantity.text='0.125';
+                } else if(key=='⅒'){
+                  quantity.text='0.1';
                 } else if(key=='.'){
                   if(!quantity.text.contains('.') && !quantity.text.contains(',')) quantity.text += '.';
                 } else {
