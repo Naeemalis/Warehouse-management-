@@ -205,7 +205,9 @@ extension WmsManufacturingOperations on WmsDatabase {
       await submitDocument(documentId:returnId,userId:userId);
       await approveDocument(documentId:returnId,approverId:userId);
     }
-    final total=materialCost+directLaborCostMinor+energyCostMinor+overheadCostMinor;
+    final extraCosts=await db.rawQuery('SELECT COALESCE(SUM(amount_minor),0) AS total FROM manufacturing_order_costs WHERE order_id=?',[orderId]);
+    final additionalCost=(extraCosts.first['total'] as num).round();
+    final total=materialCost+directLaborCostMinor+energyCostMinor+overheadCostMinor+additionalCost;
     final ps=await db.query('products',where:'id=?',whereArgs:[o['output_product_id']],limit:1);
     final us=await db.query('product_units',where:'product_id=? AND is_active=1',whereArgs:[o['output_product_id']],orderBy:'sort_order,id',limit:1);
     if(ps.isEmpty||us.isEmpty) throw StateError('Finished product or base unit missing');
@@ -289,7 +291,12 @@ extension WmsManufacturingOperations on WmsDatabase {
         COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor) FROM document_lines l
           JOIN documents d ON d.id=l.document_id
           WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
-            AND d.document_type NOT IN ('production_issue')),0) AS sales_revenue_minor
+            AND d.document_type NOT IN ('production_issue')),0) AS sales_revenue_minor,
+        COALESCE((SELECT SUM(l.entered_quantity) FROM document_lines l
+          JOIN documents d ON d.id=l.document_id
+          WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
+            AND d.document_type NOT IN ('production_issue')),0) *
+          CASE WHEN SUM(o.actual_good_quantity)>0 THEN CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END AS estimated_sold_cost_minor
       FROM products p
       JOIN manufacturing_orders o ON o.output_product_id=p.id AND o.status='completed'
       GROUP BY p.id,p.name,p.issue_price_minor
