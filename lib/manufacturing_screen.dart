@@ -12,7 +12,7 @@ class ManufacturingScreen extends StatefulWidget {
 }
 class _ManufacturingScreenState extends State<ManufacturingScreen>{
   final db=WmsDatabase.instance;
-  List<Map<String,Object?>> products=[],boms=[],orders=[],locations=[];
+  List<Map<String,Object?>> products=[],boms=[],orders=[],locations=[],employees=[],profitability=[];
   bool loading=true;
   String tr(String a,String e,String f)=>language=='fr'?f:(language=='en'?e:a);
   String get language=>widget.language;
@@ -22,9 +22,9 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
   Future<void> refresh() async{
     setState(()=>loading=true);
     try{
-      final r=await Future.wait([db.listProducts(),db.listManufacturingBoms(),db.listManufacturingOrders(),db.listStockLocations()]);
+      final r=await Future.wait([db.listProducts(),db.listManufacturingBoms(),db.listManufacturingOrders(),db.listStockLocations(),db.listManufacturingEmployees(),db.manufacturingProductProfitability()]);
       if(!mounted)return;
-      setState(() { products=r[0]; boms=r[1]; orders=r[2]; locations=r[3]; loading=false; });
+      setState(() { products=r[0]; boms=r[1]; orders=r[2]; locations=r[3]; employees=r[4]; profitability=r[5]; loading=false; });
     }catch(e){if(mounted)setState(()=>loading=false);msg(e.toString());}
   }
   void msg(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
@@ -82,6 +82,45 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
     if(ok==true&&bom!=null&&loc!=null){try{final q=double.tryParse(qty.text.replaceAll(',','.'))??0;await db.createManufacturingOrder(bomId:bom!,plannedQuantity:q,factoryLocationId:loc!,createdBy:widget.userId);await refresh();msg(tr('أُنشئ أمر الإنتاج. اعتمد صرف المواد من طلبات الاعتماد.','Order created. Approve its material issue in Approvals.','Ordre créé. Approuvez la sortie dans les validations.'));}catch(e){msg(e.toString());}}
     qty.dispose();
   }
+  Future<void> assignTeam(Map<String,Object?> order) async{
+    if(employees.isEmpty){msg(tr('لا يوجد موظفون نشطون. أضف الموظفين أولاً من الموارد البشرية.','No active employees. Add employees in HR first.','Aucun employé actif. Ajoutez-les dans RH.'));return;}
+    final id=order['id'] as int;
+    final current=await db.listManufacturingTeam(id);
+    int? responsible=current.where((x)=>x['work_role']=='responsible').map((x)=>x['user_id'] as int).firstOrNull;
+    final assistants=current.where((x)=>x['work_role']=='assistant').map((x)=>x['user_id'] as int).toSet();
+    final selected=<int>{...assistants};
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
+      title:Text(tr('فريق الإنتاج','Production team','Équipe de production')),
+      content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<int>(value:responsible,decoration:InputDecoration(labelText:tr('مسؤول الإنتاج / الطباخ','Production lead / cook','Responsable / cuisinier')),items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text(e['full_name'].toString()))).toList(),onChanged:(v)=>ss(()=>responsible=v)),
+        const Divider(),
+        Align(alignment:AlignmentDirectional.centerStart,child:Text(tr('المساعدون','Assistants','Assistants'))),
+        ...employees.where((e)=>e['id']!=responsible).map((e)=>CheckboxListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(e['full_name'].toString()),value:selected.contains(e['id']),onChanged:(v)=>ss(()=>v==true?selected.add(e['id'] as int):selected.remove(e['id'] as int)))),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:responsible==null?null:()=>Navigator.pop(c,true),child:Text(tr('حفظ الفريق','Save team','Enregistrer')))],
+    )));
+    if(ok==true&&responsible!=null){try{await db.saveManufacturingTeam(orderId:id,responsibleUserId:responsible!,assistantUserIds:selected.toList(),userId:widget.userId);msg(tr('تم حفظ فريق الإنتاج','Production team saved','Équipe enregistrée'));await refresh();}catch(e){msg(e.toString());}}
+  }
+
+  Future<void> addCost(Map<String,Object?> order) async{
+    final id=order['id'] as int;
+    String category='energy',basis='direct';
+    final description=TextEditingController(),amount=TextEditingController();
+    const cats={'energy':'كهرباء / طاقة','water':'مياه','fuel':'غاز / وقود','packaging':'تغليف','maintenance':'صيانة','rent':'إيجار','license':'رخص','tax':'رسوم / ضرائب إنتاج','transport':'نقل','other':'أخرى'};
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
+      title:Text(tr('إضافة مصروف إنتاج','Add production cost','Ajouter un coût de production')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<String>(value:category,decoration:InputDecoration(labelText:tr('نوع المصروف','Cost category','Catégorie')),items:cats.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v)=>ss(()=>category=v??'energy')),
+        TextField(controller:description,decoration:InputDecoration(labelText:tr('وصف المصروف','Description','Description'))),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('المبلغ','Amount','Montant'))),
+        DropdownButtonFormField<String>(value:basis,decoration:InputDecoration(labelText:tr('أساس التوزيع','Allocation basis','Base de répartition')),items:[DropdownMenuItem(value:'direct',child:Text(tr('مباشر على هذه الدفعة','Direct to this batch','Direct'))),DropdownMenuItem(value:'machine_hours',child:Text(tr('ساعات تشغيل','Machine hours','Heures machine'))),DropdownMenuItem(value:'labor_hours',child:Text(tr('ساعات العمل','Labor hours','Heures de travail'))),DropdownMenuItem(value:'area',child:Text(tr('المساحة','Area','Surface'))),DropdownMenuItem(value:'production_quantity',child:Text(tr('كمية الإنتاج','Production quantity','Quantité produite')))],onChanged:(v)=>ss(()=>basis=v??'direct')),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('إضافة','Add','Ajouter')))],
+    )));
+    if(ok==true){try{await db.addManufacturingCost(orderId:id,category:category,description:description.text,amountMinor:moneyMinor(amount.text),userId:widget.userId,allocationBasis:basis);msg(tr('تم تسجيل المصروف. أعد إدخاله ضمن تكاليف اعتماد الإنتاج.','Cost recorded. Include it in final production costs when completing the order.','Coût enregistré. Incluez-le au coût final.'));}catch(e){msg(e.toString());}}
+    description.dispose();amount.dispose();
+  }
+
   Future<void> finish(Map<String,Object?> order) async{
     final id=order['id'] as int,materials=await db.listManufacturingOrderMaterials(id);
     final output=TextEditingController(text:order['planned_quantity'].toString()),labor=TextEditingController(text:'0'),energy=TextEditingController(text:'0'),overhead=TextEditingController(text:'0');
@@ -113,9 +152,12 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
       const SizedBox(height:12),Text(tr('الوصفات النشطة','Active recipes','Recettes actives'),style:Theme.of(context).textTheme.titleLarge),
       if(boms.isEmpty)ListTile(title:Text(tr('لا توجد وصفات','No recipes','Aucune recette'))),
       ...boms.map((b)=>ListTile(leading:const Icon(Icons.menu_book),title:Text(b['output_product_name'].toString()),subtitle:Text('V'+b['version'].toString()+' · '+b['standard_output_quantity'].toString()+' '+b['base_unit_name'].toString()))),
+      const Divider(),Text(tr('ربحية المنتجات المصنعة','Manufactured product profitability','Rentabilité des produits fabriqués'),style:Theme.of(context).textTheme.titleLarge),
+      if(profitability.isEmpty)ListTile(title:Text(tr('لا توجد دفعات إنتاج مكتملة بعد','No completed production batches yet','Aucune production terminée'))),
+      ...profitability.map((p)=>Card(child:ListTile(leading:const Icon(Icons.analytics_outlined),title:Text(p['product_name'].toString()),subtitle:Text(tr('إنتاج','Produced','Produit')+': ${p['produced_quantity']} · '+tr('مباع','Sold','Vendu')+': ${p['sold_quantity']} · '+tr('تكلفة الوحدة','Unit cost','Coût unitaire')+': ${(p['average_unit_cost_minor'] as num).toStringAsFixed(0)}'),trailing:Text('${p['production_batches']} '+tr('دفعة','batches','lots'))))),
       const Divider(),Text(tr('أوامر الإنتاج','Production orders','Ordres de production'),style:Theme.of(context).textTheme.titleLarge),
       if(orders.isEmpty)ListTile(title:Text(tr('لا توجد أوامر إنتاج','No production orders','Aucun ordre'))),
-      ...orders.map((o)=>Card(child:ListTile(leading:const Icon(Icons.factory),title:Text(o['order_no'].toString()+' · '+o['output_product_name'].toString()),subtitle:Text(o['status'].toString()+' · '+tr('المطلوب','Planned','Prévu')+': '+o['planned_quantity'].toString()+' · '+tr('الناتج','Produced','Produit')+': '+o['actual_good_quantity'].toString()),trailing:o['status']=='materials_issued'?IconButton(onPressed:()=>finish(o),icon:const Icon(Icons.check_circle_outline)):null))),
+      ...orders.map((o)=>Card(child:ListTile(leading:const Icon(Icons.factory),title:Text(o['order_no'].toString()+' · '+o['output_product_name'].toString()),subtitle:Text(o['status'].toString()+' · '+tr('المطلوب','Planned','Prévu')+': '+o['planned_quantity'].toString()+' · '+tr('الناتج','Produced','Produit')+': '+o['actual_good_quantity'].toString()),trailing:PopupMenuButton<String>(onSelected:(v){if(v=='team')assignTeam(o);if(v=='cost')addCost(o);if(v=='finish'&&o['status']=='materials_issued')finish(o);},itemBuilder:(c)=>[PopupMenuItem(value:'team',child:Text(tr('تحديد الطباخ والمساعدين','Assign cook and assistants','Affecter équipe'))),PopupMenuItem(value:'cost',child:Text(tr('إضافة مصروف إنتاج','Add production cost','Ajouter un coût'))),if(o['status']=='materials_issued')PopupMenuItem(value:'finish',child:Text(tr('تسجيل الإنتاج الفعلي','Record actual output','Saisir production réelle')))],icon:const Icon(Icons.more_vert))))),
     ])),
   );
 }
