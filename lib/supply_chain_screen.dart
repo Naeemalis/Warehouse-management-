@@ -39,7 +39,7 @@ class _SupplyChainScreenState extends State<SupplyChainScreen> with SingleTicker
       final reorder=daily*lead+safety;
       if(daily>0 && stock<=reorder){rec.add({'id':id,'name':x['name'],'unit':x['base_unit_name'],'stock':stock,'daily':daily,'lead':lead,'safety':safety,'reorder':reorder,'qty':(daily*(lead+30)+safety-stock).clamp(0,double.infinity)});}
     }
-    if(!mounted)return;setState(()=>{manufacturers=m,runs=r,products=p,plans=pl,recommendations=rec,loading=false});
+    if(!mounted)return;setState(() { manufacturers=m; runs=r; products=p; plans=pl; recommendations=rec; loading=false; });
   }
   Future<void> addManufacturer() async {
     final name=TextEditingController(),origin=TextEditingController(),country=TextEditingController(),city=TextEditingController(),phone=TextEditingController(),address=TextEditingController();
