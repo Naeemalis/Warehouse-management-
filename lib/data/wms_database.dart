@@ -18,7 +18,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 26,
+      version: 27,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -240,10 +240,99 @@ class WmsDatabase {
           await db.execute("ALTER TABLE products ADD COLUMN rejection_reason TEXT");
           await db.execute("CREATE INDEX IF NOT EXISTS idx_products_approval_status ON products(approval_status, is_active)");
         }
+        if (oldVersion < 27) {
+          await _createStockLocationSchema(db);
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
     return _database!;
+  }
+
+  // Adds explicit stock locations while preserving every legacy balance in the
+  // original commercial warehouse. Batch allocations remain the source of truth
+  // for multi-location issues and returns.
+  Future<void> _createStockLocationSchema(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS stock_locations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      location_type TEXT NOT NULL CHECK(location_type IN ('commercial','factory')),
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+      created_at TEXT NOT NULL
+    )''');
+    final now = DateTime.now().toIso8601String();
+    await db.insert('stock_locations', {
+      'code':'COMMERCIAL_MAIN',
+      'name':'Commercial warehouse',
+      'location_type':'commercial',
+      'is_active':1,
+      'created_at':now,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    await db.insert('stock_locations', {
+      'code':'FACTORY_MAIN',
+      'name':'Factory warehouse',
+      'location_type':'factory',
+      'is_active':1,
+      'created_at':now,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+    Future<void> addColumnIfMissing(String table, String column, String ddl) async {
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      if (!columns.any((row) => row['name'] == column)) {
+        await db.execute('ALTER TABLE $table ADD COLUMN $ddl');
+      }
+    }
+
+    await addColumnIfMissing('documents','stock_location_id',
+      'stock_location_id INTEGER REFERENCES stock_locations(id) ON DELETE RESTRICT');
+    await addColumnIfMissing('stock_movements','stock_location_id',
+      'stock_location_id INTEGER REFERENCES stock_locations(id) ON DELETE RESTRICT');
+    await addColumnIfMissing('stock_batches','stock_location_id',
+      'stock_location_id INTEGER REFERENCES stock_locations(id) ON DELETE RESTRICT');
+
+    final commercial = await db.query('stock_locations',
+      columns:['id'], where:'code=?', whereArgs:['COMMERCIAL_MAIN'], limit:1);
+    if (commercial.isEmpty) throw StateError('Default commercial stock location was not created');
+    final commercialId = commercial.first['id'] as int;
+    await db.update('documents', {'stock_location_id':commercialId},
+      where:'stock_location_id IS NULL');
+    await db.update('stock_movements', {'stock_location_id':commercialId},
+      where:"stock_location_id IS NULL AND direction='IN'");
+    await db.update('stock_batches', {'stock_location_id':commercialId},
+      where:'stock_location_id IS NULL');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_stock_location ON documents(stock_location_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_movements_stock_location ON stock_movements(stock_location_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_batches_stock_location_product ON stock_batches(stock_location_id,product_id)');
+  }
+
+  Future<List<Map<String,Object?>>> listStockLocations() async {
+    final db = await database;
+    return db.query('stock_locations',
+      where:'is_active=1', orderBy:"CASE location_type WHEN 'commercial' THEN 0 ELSE 1 END,name COLLATE NOCASE");
+  }
+
+  Future<Map<int,double>> getProductStockByLocation(int productId) async {
+    final db = await database;
+    final rows = await db.rawQuery("""
+      SELECT b.stock_location_id,
+        SUM(b.received_quantity_base-COALESCE((
+          SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base
+            WHEN m.direction='IN' AND d.kind IN ('return_in','adjustment') THEN -a.quantity_base
+            ELSE 0 END)
+          FROM stock_movement_allocations a
+          JOIN stock_movements m ON m.id=a.stock_movement_id
+          JOIN documents d ON d.id=m.document_id
+          WHERE a.batch_id=b.id
+        ),0)) AS available_base
+      FROM stock_batches b
+      WHERE b.product_id=? AND b.stock_location_id IS NOT NULL
+      GROUP BY b.stock_location_id
+    """,[productId]);
+    return {
+      for (final row in rows)
+        (row['stock_location_id'] as int): (row['available_base'] as num).toDouble(),
+    };
   }
 
   Future<void> _createSchema(Database db, int version) async {
@@ -372,6 +461,7 @@ class WmsDatabase {
     await db.insert('app_settings', {'setting_key': 'language', 'setting_value': 'ar'});
     await db.insert('app_settings', {'setting_key': 'money_storage_scale', 'setting_value': '1000'});
     await _createExpiryTraceabilitySchema(db);
+    await _createStockLocationSchema(db);
     await createMarketAnalyticsSchema(db);
     await createLandedCostSchema(db);
     await _createUserSessionSchema(db);
@@ -701,7 +791,9 @@ class WmsDatabase {
         final movementId=await txn.insert('stock_movements',{
           'document_id':documentId,'document_line_id':line['id'],
           'product_id':line['product_id'],'direction':(kind=='receipt'||kind=='return_in')?'IN':'OUT',
-          'quantity_base':line['base_quantity'],'created_by':approverId,'created_at':now,
+          'quantity_base':line['base_quantity'],
+          'stock_location_id':kind=='receipt'?doc['stock_location_id']:null,
+          'created_by':approverId,'created_at':now,
         });
         if(kind=='receipt'){
           final splits=await txn.query('document_line_expiry_splits',
@@ -709,7 +801,7 @@ class WmsDatabase {
           if(splits.isEmpty){
             final batchId=await txn.insert('stock_batches',{
               'product_id':line['product_id'],'receipt_document_id':documentId,
-              'receipt_document_line_id':line['id'],'expiry_date':null,
+              'receipt_document_line_id':line['id'],'stock_location_id':doc['stock_location_id'],'expiry_date':null,
               'received_quantity_base':line['base_quantity'],'received_quantity':line['entered_quantity'],
               'unit_name_snapshot':line['unit_name_snapshot'],
               'factor_to_base_snapshot':line['factor_to_base_snapshot'],'created_at':now,
@@ -724,7 +816,7 @@ class WmsDatabase {
             for(final split in splits){
               final batchId=await txn.insert('stock_batches',{
                 'product_id':line['product_id'],'receipt_document_id':documentId,
-                'receipt_document_line_id':line['id'],'expiry_date':split['expiry_date'],
+                'receipt_document_line_id':line['id'],'stock_location_id':doc['stock_location_id'],'expiry_date':split['expiry_date'],
                 'received_quantity_base':split['quantity_base'],'received_quantity':split['entered_quantity'],
                 'unit_name_snapshot':split['unit_name_snapshot'],
                 'factor_to_base_snapshot':split['factor_to_base_snapshot'],'created_at':now,
@@ -1065,6 +1157,7 @@ extension WmsCatalogOperations on WmsDatabase {
     required int partyId,
     required String partyName,
     required int createdBy,
+    int? stockLocationId,
     required List<Map<String, Object?>> lines,
   }) async {
     if (kind != 'receipt' && kind != 'issue') throw ArgumentError('Unsupported document kind');
@@ -1075,10 +1168,23 @@ extension WmsCatalogOperations on WmsDatabase {
     return db.transaction((txn) async {
       final now = DateTime.now().toIso8601String();
       final stamp = DateTime.now().microsecondsSinceEpoch;
+      int? effectiveStockLocationId = stockLocationId;
+      if (kind == 'receipt' && effectiveStockLocationId == null) {
+        final defaults = await txn.query('stock_locations', columns:['id'],
+          where:'code=? AND is_active=1', whereArgs:['COMMERCIAL_MAIN'], limit:1);
+        if (defaults.isEmpty) throw StateError('Commercial stock location is not configured');
+        effectiveStockLocationId = defaults.first['id'] as int;
+      }
+      if (effectiveStockLocationId != null) {
+        final locationRows = await txn.query('stock_locations',
+          where:'id=? AND is_active=1', whereArgs:[effectiveStockLocationId], limit:1);
+        if (locationRows.isEmpty) throw StateError('Selected stock location is unavailable');
+      }
       final docId = await txn.insert('documents', {
         'document_no': '${kind == 'receipt' ? 'RCV' : (documentType == 'sale' ? 'SAL' : 'ISS')}-$stamp',
         'kind': kind, 'document_type': documentType, 'status': 'draft', 'party_type': partyType,
         'party_id': partyId, 'party_name_snapshot': partyName,
+        'stock_location_id':effectiveStockLocationId,
         'created_by': createdBy, 'created_at': now,
       });
       for (final line in lines) {
