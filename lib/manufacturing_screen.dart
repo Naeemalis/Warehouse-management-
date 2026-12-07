@@ -27,7 +27,7 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
   }
   void msg(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> newProduct() async{
-    final n=TextEditingController(),u=TextEditingController(),code=TextEditingController();
+    final n=TextEditingController(),u=TextEditingController(),code=TextEditingController(),price=TextEditingController(text:'0');
     String mode='count';
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
       title:Text(tr('منتج نهائي جديد','New finished product','Nouveau produit fini')),
@@ -35,12 +35,13 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
         TextField(controller:n,decoration:InputDecoration(labelText:tr('اسم المنتج','Product name','Nom du produit'))),
         TextField(controller:u,decoration:InputDecoration(labelText:tr('وحدة الأساس','Base unit','Unité de base'))),
         TextField(controller:code,decoration:InputDecoration(labelText:tr('الباركود (اختياري)','Barcode (optional)','Code-barres (facultatif)'))),
+        TextField(controller:price,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('سعر البيع للوحدة الأساسية','Base-unit selling price','Prix de vente unité de base'))),
         DropdownButtonFormField<String>(value:mode,items:const [DropdownMenuItem(value:'count',child:Text('Count')),DropdownMenuItem(value:'weight',child:Text('Weight')),DropdownMenuItem(value:'volume',child:Text('Volume'))],onChanged:(v)=>ss(()=>mode=v??'count')),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('حفظ','Save','Enregistrer')))],
     )));
-    if(ok==true){try{await db.createManufacturingProduct(name:n.text,baseUnitName:u.text,code:code.text,trackingMode:mode);await refresh();}catch(e){msg(e.toString());}}
-    n.dispose();u.dispose();code.dispose();
+    if(ok==true){try{await db.createManufacturingProduct(name:n.text,baseUnitName:u.text,code:code.text,trackingMode:mode,salePriceMinor:moneyMinor(price.text));await refresh();}catch(e){msg(e.toString());}}
+    n.dispose();u.dispose();code.dispose();price.dispose();
   }
   Future<void> newRecipe() async{
     if(products.length<2){msg(tr('أضف المنتج النهائي والمواد أولاً','Add products and materials first','Ajoutez les produits et matières'));return;}
