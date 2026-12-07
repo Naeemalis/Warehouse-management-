@@ -938,6 +938,10 @@ class WmsDatabase {
       if (doc['document_type']=='production_issue') {
         await txn.update('manufacturing_orders', {'status':'materials_issued'},
           where:'issue_document_id=?', whereArgs:[documentId]);
+      } else if (doc['document_type']=='manufacturing_output') {
+        await txn.update('manufacturing_orders', {
+          'status':'completed','completed_at':now,
+        }, where:'output_document_id=?', whereArgs:[documentId]);
       }
     });
   }
