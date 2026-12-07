@@ -45,34 +45,34 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
   Future<void> newRecipe() async{
     if(products.length<2){msg(tr('أضف المنتج النهائي والمواد أولاً','Add products and materials first','Ajoutez les produits et matières'));return;}
     int? output=products.first['id'] as int,component;
-    final yield=TextEditingController(text:'1'),quantity=TextEditingController();
+    final outputQty=TextEditingController(text:'1'),quantity=TextEditingController();
     final parts=<Map<String,Object?>>[];
     await showDialog<void>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
       title:Text(tr('وصفة التصنيع','Manufacturing recipe','Recette de fabrication')),
       content:SizedBox(width:450,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         DropdownButtonFormField<int>(value:output,decoration:InputDecoration(labelText:tr('المنتج الناتج','Finished product','Produit fini')),items:products.map((p)=>DropdownMenuItem(value:p['id'] as int,child:Text(p['name'].toString()))).toList(),onChanged:(v)=>ss(()=>output=v)),
-        TextField(controller:yield,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('كمية الناتج القياسية','Standard output','Sortie standard'))),
+        TextField(controller:outputQty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('كمية الناتج القياسية','Standard output','Sortie standard'))),
         DropdownButtonFormField<int>(value:component,decoration:InputDecoration(labelText:tr('المادة الخام','Raw material','Matière première')),items:products.where((p)=>p['id']!=output).map((p)=>DropdownMenuItem(value:p['id'] as int,child:Text(p['name'].toString()))).toList(),onChanged:(v)=>ss(()=>component=v)),
         TextField(controller:quantity,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('كمية المادة بوحدة الأساس','Material quantity in base unit','Quantité matière en unité de base'))),
         TextButton.icon(onPressed:(){final q=double.tryParse(quantity.text.replaceAll(',','.'))??0;if(component==null||q<=0)return;if(parts.any((x)=>x['product_id']==component))return;final p=products.firstWhere((x)=>x['id']==component);ss(()=>parts.add({'product_id':component,'quantity_base':q,'name':p['name'],'unit':p['base_unit_name']}));quantity.clear();component=null;},icon:const Icon(Icons.add),label:Text(tr('إضافة المادة للوصفة','Add component','Ajouter composant'))),
         ...parts.map((p)=>ListTile(dense:true,title:Text(p['name'].toString()),subtitle:Text(p['quantity_base'].toString()+' '+p['unit'].toString()),trailing:IconButton(icon:const Icon(Icons.close),onPressed:()=>ss(()=>parts.remove(p))))),
       ]))),
-      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:Text(tr('إغلاق','Close','Fermer'))),FilledButton(onPressed:parts.isEmpty?null:()async{final q=double.tryParse(yield.text.replaceAll(',','.'))??0;if(output==null||q<=0)return;try{await db.saveManufacturingBom(outputProductId:output!,standardOutputQuantity:q,components:parts,createdBy:widget.userId);if(c.mounted)Navigator.pop(c);await refresh();}catch(e){msg(e.toString());}},child:Text(tr('حفظ الوصفة','Save recipe','Enregistrer recette')))],
+      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:Text(tr('إغلاق','Close','Fermer'))),FilledButton(onPressed:parts.isEmpty?null:()async{final q=double.tryParse(outputQty.text.replaceAll(',','.'))??0;if(output==null||q<=0)return;try{await db.saveManufacturingBom(outputProductId:output!,standardOutputQuantity:q,components:parts,createdBy:widget.userId);if(c.mounted)Navigator.pop(c);await refresh();}catch(e){msg(e.toString());}},child:Text(tr('حفظ الوصفة','Save recipe','Enregistrer recette')))],
     )));
-    yield.dispose();quantity.dispose();
+    outputQty.dispose();quantity.dispose();
   }
   Future<void> newOrder() async{
     if(boms.isEmpty){msg(tr('أنشئ وصفة أولاً','Create a recipe first','Créez une recette'));return;}
-    final factory=locations.where((x)=>x['location_type']=='factory').toList();
-    if(factory.isEmpty){msg(tr('مخزن المصنع غير مهيأ','Factory warehouse missing','Entrepôt usine absent'));return;}
-    int? bom=boms.first['id'] as int,loc=factory.first['id'] as int;
+    final factoryLocations=locations.where((x)=>x['location_type']=='factory').toList();
+    if(factoryLocations.isEmpty){msg(tr('مخزن المصنع غير مهيأ','Factory warehouse missing','Entrepôt usine absent'));return;}
+    int? bom=boms.first['id'] as int,loc=factoryLocations.first['id'] as int;
     final qty=TextEditingController(text:'1');
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
       title:Text(tr('أمر إنتاج جديد','New production order','Nouvel ordre de production')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         DropdownButtonFormField<int>(value:bom,items:boms.map((b)=>DropdownMenuItem(value:b['id'] as int,child:Text(b['output_product_name'].toString()+' V'+b['version'].toString()))).toList(),onChanged:(v)=>ss(()=>bom=v)),
         TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية المطلوبة','Target quantity','Quantité cible'))),
-        DropdownButtonFormField<int>(value:loc,items:factory.map((l)=>DropdownMenuItem(value:l['id'] as int,child:Text(l['name'].toString()))).toList(),onChanged:(v)=>ss(()=>loc=v)),
+        DropdownButtonFormField<int>(value:loc,items:factoryLocations.map((l)=>DropdownMenuItem(value:l['id'] as int,child:Text(l['name'].toString()))).toList(),onChanged:(v)=>ss(()=>loc=v)),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('إرسال صرف المواد للاعتماد','Submit material issue','Soumettre sortie matière')))],
     )));
