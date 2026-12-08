@@ -2264,6 +2264,18 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   pw.TextDirection get pdfTextDirection =>
       rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
 
+  pw.Widget pdfTableCell(Object? value, {pw.TextStyle? style}) {
+    final text = value?.toString() ?? '';
+    final hasArabic = RegExp(r'[\\u0600-\\u06FF]').hasMatch(text);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(4),
+      child: pw.Directionality(
+        textDirection: hasArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+        child: pw.Text(text, textAlign: hasArabic ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+      ),
+    );
+  }
+
   pw.Widget pdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
     final valueText = value?.toString() ?? '';
     return pw.Directionality(
@@ -2406,7 +2418,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     '${row['line_count']??0}',
                     pdfMoney(amount),
                     pdfMoney(amount-returns),
-                  ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:const pw.TextStyle(fontSize:7)))).toList());
+                  ].map((v)=>pdfTableCell(v,style:const pw.TextStyle(fontSize:7))).toList());
                 }),
               ],
             ),
@@ -2429,8 +2441,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                   '${line['document_no']}','${line['product_name_snapshot']}',
                   '${line['entered_quantity']}','${line['unit_name_snapshot']}',
                   pdfMoney(line['unit_price_minor']),pdfMoney(line['line_total_minor']),
-                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),
-                  child:pw.Text(v,style:const pw.TextStyle(fontSize:7)))).toList())),
+                ].map((v)=>pdfTableCell(v,style:const pw.TextStyle(fontSize:7))).toList())),
               ],
             ),
             pw.SizedBox(height:12),
@@ -2516,10 +2527,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     '${line['unit_name_snapshot']}',
                     pdfMoney(line['unit_price_minor']),
                     pdfMoney((line['entered_quantity'] as num) * (line['unit_price_minor'] as num)),
-                  ].map((v) => pw.Padding(
-                    padding: const pw.EdgeInsets.all(5),
-                    child: pw.Text(v, style: const pw.TextStyle(fontSize: 9)),
-                  )).toList())),
+                  ].map((v) => pdfTableCell(v, style: const pw.TextStyle(fontSize: 9))).toList())),
                 ],
               ),
               pw.SizedBox(height: 10),
@@ -2588,10 +2596,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     pdfMoney(e['debit_minor']),
                     pdfMoney(e['credit_minor']),
                     pdfMoney(e['balance_minor']),
-                  ].map((v) => pw.Padding(
-                    padding: const pw.EdgeInsets.all(4),
-                    child: pw.Text(v, style: const pw.TextStyle(fontSize: 8)),
-                  )).toList())),
+                  ].map((v) => pdfTableCell(v, style: const pw.TextStyle(fontSize: 8))).toList())),
                 ],
               ),
               pw.SizedBox(height: 10),
