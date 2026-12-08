@@ -1,4 +1,9 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:srag_printer/srag_printer.dart';
 import 'attendance_signature_pad.dart';
 import 'data/hr_operations.dart';
 import 'data/wms_database.dart';
@@ -316,6 +321,91 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     try{await db.decideHrDisciplinaryAction(actionId:action['id'] as int,approverId:(widget.currentUser['id'] as num?)?.toInt()??1,approve:approve);await refresh();}catch(e){_message(e.toString());}
   }
 
+  String _ledgerLabel(String type) {
+    const labels = {
+      'advance_issued': ['سلفة مصروفة','Advance issued','Avance versée'],
+      'advance_recovered': ['استرداد سلفة','Advance recovered','Remboursement avance'],
+      'salary_accrued': ['راتب مستحق','Salary accrued','Salaire dû'],
+      'salary_paid': ['راتب مدفوع','Salary paid','Salaire payé'],
+    };
+    final values = labels[type];
+    if (values == null) return type;
+    final index = widget.language == 'ar' ? 0 : (widget.language == 'fr' ? 2 : 1);
+    return values[index];
+  }
+
+  Future<Uint8List> _buildEmployeeLedgerPdf(Map<String,Object?> employee, List<Map<String,Object?>> rows) async {
+    await SragFonts.load();
+    final profile = await db.companyProfile();
+    final pdf = pw.Document();
+    final debit = rows.fold<int>(0, (sum, row) => sum + ((row['debit_minor'] as num?)?.toInt() ?? 0));
+    final credit = rows.fold<int>(0, (sum, row) => sum + ((row['credit_minor'] as num?)?.toInt() ?? 0));
+    final balance = credit - debit;
+    final rtl = widget.language == 'ar';
+    final direction = rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final title = rtl ? 'كشف حساب الموظف' : (widget.language == 'fr' ? 'Relevé de compte employé' : 'Employee Account Statement');
+    final pdf = pw.Document();
+    pdf.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      footer: (context) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text('Naeem Ali Saleh  |  +25377250484  |  engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
+          pw.Text('${rtl ? 'صفحة' : (widget.language == 'fr' ? 'Page' : 'Page')} ${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
+        ],
+      ),
+      build: (context) => [
+        pw.Directionality(textDirection: direction, child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            if ((profile['company_name'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_name']!, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 18))),
+            if ((profile['company_address'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_address']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+            if ((profile['company_phone'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_phone']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+            pw.SizedBox(height: 10),
+            pw.Center(child: pw.Text(title, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 16))),
+            pw.SizedBox(height: 8),
+            pw.Text('${rtl ? 'رقم الموظف' : (widget.language == 'fr' ? 'N° employé' : 'Employee No.')}: ${employee['employee_no'] ?? ''}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
+            pw.Text('${rtl ? 'اسم الموظف' : (widget.language == 'fr' ? 'Nom employé' : 'Employee name')}: ${employee['full_name'] ?? ''}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
+            pw.Text('${rtl ? 'تاريخ الطباعة' : (widget.language == 'fr' ? 'Date d’impression' : 'Print date')}: ${DateTime.now().toIso8601String().substring(0,16)}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            pw.SizedBox(height: 10),
+            pw.Table(
+              border: pw.TableBorder.all(color: PdfColors.grey700, width: 0.5),
+              columnWidths: {0: const pw.FlexColumnWidth(1.5), 1: const pw.FlexColumnWidth(3.5), 2: const pw.FlexColumnWidth(1.5), 3: const pw.FlexColumnWidth(1.5)},
+              children: [
+                pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey200), children: [
+                  for (final label in (rtl ? ['التاريخ','البيان','مدين','دائن'] : (widget.language == 'fr' ? ['Date','Description','Débit','Crédit'] : ['Date','Description','Debit','Credit'])))
+                    pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(label, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 8))),
+                ]),
+                ...rows.map((row) => pw.TableRow(children: [
+                  '${row['created_at'] ?? ''}'.split('.').first,
+                  '${row['description'] ?? _ledgerLabel('${row['entry_type'] ?? ''}')}',
+                  _money(row['debit_minor']),
+                  _money(row['credit_minor']),
+                ].map((value) => pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(value, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 7)))).toList())),
+              ],
+            ),
+            pw.SizedBox(height: 10),
+            pw.Text('${rtl ? 'إجمالي المدين' : (widget.language == 'fr' ? 'Total débit' : 'Total debit')}: ${_money(debit)}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            pw.Text('${rtl ? 'إجمالي الدائن' : (widget.language == 'fr' ? 'Total crédit' : 'Total credit')}: ${_money(credit)}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            pw.Text('${rtl ? 'الرصيد (الدائن - المدين)' : (widget.language == 'fr' ? 'Solde (crédit - débit)' : 'Balance (credit - debit)')}: ${_money(balance)}', style: pw.TextStyle(font: SragFonts.bold!, fontSize: 11)),
+          ],
+        )),
+      ],
+    ));
+    return pdf.save();
+  }
+
+  Future<void> _printEmployeeLedger(Map<String,Object?> employee, List<Map<String,Object?>> rows) async {
+    try {
+      final bytes = await _buildEmployeeLedgerPdf(employee, rows);
+      await Printing.layoutPdf(name: 'employee-ledger-${employee['employee_no'] ?? employee['id']}.pdf', onLayout: (_) => bytes);
+    } catch (e) {
+      _message('${tr('تعذر إنشاء كشف الحساب','Could not create employee statement','Impossible de créer le relevé')}: $e');
+    }
+  }
   Future<void> _showEmployeeLedger(Map<String,Object?> employee) async {
     final rows=await db.hrEmployeeLedger(employee['id'] as int);
     if(!mounted)return;
@@ -326,7 +416,10 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
         subtitle:Text('${r['created_at']} · ${r['entry_type']}'),
         trailing:Text('${_money(r['debit_minor'])} / ${_money(r['credit_minor'])}'),
       )).toList())),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer')))],
+      actions:[
+        OutlinedButton.icon(onPressed:()=>_printEmployeeLedger(employee,rows),icon:const Icon(Icons.print),label:Text(tr('طباعة الكشف','Print statement','Imprimer le relevé'))),
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer'))),
+      ],
     ));
   }
 
