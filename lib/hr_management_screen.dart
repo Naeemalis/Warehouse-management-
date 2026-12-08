@@ -334,6 +334,19 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     return values[index];
   }
 
+  pw.Widget _employeePdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
+    return pw.Directionality(
+      textDirection: widget.language == 'ar' ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+      child: pw.Row(children: [
+        pw.Text('$label: ', style: style),
+        pw.Expanded(child: pw.Directionality(
+          textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+          child: pw.Text(value?.toString() ?? '', textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+        )),
+      ]),
+    );
+  }
+
   Future<Uint8List> _buildEmployeeLedgerPdf(Map<String,Object?> employee, List<Map<String,Object?>> rows) async {
     await SragFonts.load();
     final profile = await db.companyProfile();
@@ -366,9 +379,9 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
             pw.SizedBox(height: 10),
             pw.Center(child: pw.Text(title, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 16))),
             pw.SizedBox(height: 8),
-            pw.Text('${rtl ? 'رقم الموظف' : (widget.language == 'fr' ? 'N° employé' : 'Employee No.')}: ${employee['employee_no'] ?? ''}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
-            pw.Text('${rtl ? 'اسم الموظف' : (widget.language == 'fr' ? 'Nom employé' : 'Employee name')}: ${employee['full_name'] ?? ''}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
-            pw.Text('${rtl ? 'تاريخ الطباعة' : (widget.language == 'fr' ? 'Date d’impression' : 'Print date')}: ${DateTime.now().toIso8601String().substring(0,16)}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'رقم الموظف' : (widget.language == 'fr' ? 'N° employé' : 'Employee No.'), employee['employee_no'], style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
+            _employeePdfLabelValue(rtl ? 'اسم الموظف' : (widget.language == 'fr' ? 'Nom employé' : 'Employee name'), employee['full_name'], valueIsRtl: rtl, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
+            _employeePdfLabelValue(rtl ? 'تاريخ الطباعة' : (widget.language == 'fr' ? 'Date d’impression' : 'Print date'), DateTime.now().toIso8601String().substring(0,16), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
             pw.SizedBox(height: 10),
             pw.Table(
               border: pw.TableBorder.all(color: PdfColors.grey700, width: 0.5),
@@ -387,9 +400,9 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
               ],
             ),
             pw.SizedBox(height: 10),
-            pw.Text('${rtl ? 'إجمالي المدين' : (widget.language == 'fr' ? 'Total débit' : 'Total debit')}: ${_money(debit)}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            pw.Text('${rtl ? 'إجمالي الدائن' : (widget.language == 'fr' ? 'Total crédit' : 'Total credit')}: ${_money(credit)}', style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            pw.Text('${rtl ? 'الرصيد (الدائن - المدين)' : (widget.language == 'fr' ? 'Solde (crédit - débit)' : 'Balance (credit - debit)')}: ${_money(balance)}', style: pw.TextStyle(font: SragFonts.bold!, fontSize: 11)),
+            _employeePdfLabelValue(rtl ? 'إجمالي المدين' : (widget.language == 'fr' ? 'Total débit' : 'Total debit'), _money(debit), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'إجمالي الدائن' : (widget.language == 'fr' ? 'Total crédit' : 'Total credit'), _money(credit), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'الرصيد (الدائن - المدين)' : (widget.language == 'fr' ? 'Solde (crédit - débit)' : 'Balance (credit - debit)'), _money(balance), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 11)),
           ],
         )),
       ],
