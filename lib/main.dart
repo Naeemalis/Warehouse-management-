@@ -2266,13 +2266,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   pw.Widget pdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
     final valueText = value?.toString() ?? '';
-    return pw.Row(textDirection: pdfTextDirection, children: [
-      pw.Text('$label: ', style: style),
-      pw.Expanded(child: pw.Directionality(
-        textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-        child: pw.Text(valueText, textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
-      )),
-    ]);
+    return pw.Directionality(
+      textDirection: pdfTextDirection,
+      child: pw.Row(children: [
+        pw.Text('$label: ', style: style),
+        pw.Expanded(child: pw.Directionality(
+          textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+          child: pw.Text(valueText, textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+        )),
+      ]),
+    );
   }
 
 
