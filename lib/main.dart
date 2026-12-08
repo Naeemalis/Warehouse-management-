@@ -2431,10 +2431,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               ],
             ),
             pw.SizedBox(height:12),
-            pw.Text('${tr3('عدد الفواتير','Invoice count','Nombre de factures')}: ${rows.length}'),
-            pw.Text('${tr3('إجمالي الفواتير','Gross invoices','Total brut')}: ${pdfMoney(gross)}'),
-            pw.Text('${tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés')}: ${pdfMoney(returned)}'),
-            pw.Text('${tr3('الصافي بعد المرتجعات','Net after returns','Net après retours')}: ${pdfMoney(net)}',
+            pdfLabelValue(tr3('عدد الفواتير','Invoice count','Nombre de factures'), rows.length),
+            pdfLabelValue(tr3('إجمالي الفواتير','Gross invoices','Total brut'), pdfMoney(gross)),
+            pdfLabelValue(tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés'), pdfMoney(returned)),
+            pdfLabelValue(tr3('الصافي بعد المرتجعات','Net after returns','Net après retours'), pdfMoney(net),
               style:pw.TextStyle(font:SragFonts.bold!,fontSize:13)),
           ]),
         ),
@@ -2522,8 +2522,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               pw.SizedBox(height: 10),
               pw.Align(
                 alignment: rtl ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
-                child: pw.Text(
-                  '${tr3('الإجمالي', 'Grand Total', 'Total général')}: ${pdfMoney(doc['total_minor'])}',
+                child: pdfLabelValue(
+                  tr3('الإجمالي', 'Grand Total', 'Total général'),
+                  pdfMoney(doc['total_minor']),
                   style: pw.TextStyle(font: SragFonts.bold!, fontSize: 14),
                 ),
               ),
