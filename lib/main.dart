@@ -2264,6 +2264,17 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   pw.TextDirection get pdfTextDirection =>
       rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
 
+  pw.Widget pdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
+    final valueText = value?.toString() ?? '';
+    return pw.Row(textDirection: pdfTextDirection, children: [
+      pw.Text('$label: ', style: style),
+      pw.Expanded(child: pw.Directionality(
+        textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+        child: pw.Text(valueText, textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+      )),
+    ]);
+  }
+
 
   pw.Widget companyPdfHeader(Map<String, String> profile) {
     final name = (profile['company_name'] ?? '').trim();
@@ -2366,9 +2377,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             companyPdfHeader(companyProfile),
             pw.Center(child:pw.Text(title,style:pw.TextStyle(font:SragFonts.bold!,fontSize:16))),
             pw.SizedBox(height:6),
-            pw.Text('${tr3('الفترة','Period','Période')}: ${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
-            if(partyName!=null)pw.Text('${tr3('الطرف','Party','Tiers')}: $partyName'),
-            pw.Text('${tr3('تاريخ الطباعة','Print date','Date d’impression')}: ${pdfDate(DateTime.now().toIso8601String())}'),
+            pdfLabelValue(tr3('الفترة','Period','Période'), '${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
+            if(partyName!=null)pdfLabelValue(tr3('الطرف','Party','Tiers'), partyName, valueIsRtl: rtl),
+            pdfLabelValue(tr3('تاريخ الطباعة','Print date','Date d’impression'), pdfDate(DateTime.now().toIso8601String())),
             pw.SizedBox(height:10),
             pw.Table(
               border:pw.TableBorder.all(),
@@ -2479,9 +2490,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 style: pw.TextStyle(font: SragFonts.bold!, fontSize: 16),
               )),
               pw.SizedBox(height: 10),
-              pw.Text('${tr3('رقم السند', 'Document No.', 'N° du document')}: ${doc['document_no']}'),
-              pw.Text('${tr3('التاريخ', 'Date', 'Date')}: ${pdfDate(doc['created_at'])}'),
-              pw.Text('${isSupplierDocument ? tr3('المورد', 'Supplier', 'Fournisseur') : tr3('العميل / الجهة', 'Customer / Department', 'Client / Service')}: ${doc['party_name_snapshot'] ?? ''}'),
+              pdfLabelValue(tr3('رقم السند', 'Document No.', 'N° du document'), doc['document_no']),
+              pdfLabelValue(tr3('التاريخ', 'Date', 'Date'), pdfDate(doc['created_at'])),
+              pdfLabelValue(isSupplierDocument ? tr3('المورد', 'Supplier', 'Fournisseur') : tr3('العميل / الجهة', 'Customer / Department', 'Client / Service'), doc['party_name_snapshot'], valueIsRtl: rtl),
               pw.SizedBox(height: 10),
               pw.Table(
                 border: pw.TableBorder.all(),
@@ -2551,8 +2562,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     : tr3('كشف حساب عميل', 'Customer Statement', 'Relevé client'),
                 style: pw.TextStyle(font: SragFonts.bold!, fontSize: 16),
               )),
-              pw.Text('${tr3('الطرف', 'Party', 'Tiers')}: ${party['name']}'),
-              pw.Text('${tr3('تاريخ الطباعة', 'Print Date', 'Date d’impression')}: ${pdfDate(DateTime.now().toIso8601String())}'),
+              pdfLabelValue(tr3('الطرف', 'Party', 'Tiers'), party['name'], valueIsRtl: rtl),
+              pdfLabelValue(tr3('تاريخ الطباعة', 'Print Date', 'Date d’impression'), pdfDate(DateTime.now().toIso8601String())),
               pw.SizedBox(height: 10),
               pw.Table(
                 border: pw.TableBorder.all(),
@@ -2580,13 +2591,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 ],
               ),
               pw.SizedBox(height: 10),
-              pw.Text('${tr3('إجمالي الفواتير', 'Total Invoices', 'Total des factures')}: ${pdfMoney(statement['total_debit_minor'])}'),
-              pw.Text('${tr3('إجمالي المرتجعات', 'Total Returns', 'Total des retours')}: ${pdfMoney(statement['total_returned_minor'])}'),
-              pw.Text('${tr3('إجمالي الدفعات', 'Total Payments', 'Total des paiements')}: ${pdfMoney(statement['total_paid_minor'])}'),
-              pw.Text(
-                '${tr3('الرصيد النهائي', 'Final Balance', 'Solde final')}: ${pdfMoney(statement['balance_minor'])}',
-                style: pw.TextStyle(font: SragFonts.bold!, fontSize: 13),
-              ),
+              pdfLabelValue(tr3('إجمالي الفواتير', 'Total Invoices', 'Total des factures'), pdfMoney(statement['total_debit_minor'])),
+              pdfLabelValue(tr3('إجمالي المرتجعات', 'Total Returns', 'Total des retours'), pdfMoney(statement['total_returned_minor'])),
+              pdfLabelValue(tr3('إجمالي الدفعات', 'Total Payments', 'Total des paiements'), pdfMoney(statement['total_paid_minor'])),
+              pdfLabelValue(tr3('الرصيد النهائي', 'Final Balance', 'Solde final'), pdfMoney(statement['balance_minor']), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 13)),
             ],
           ),
         ),
