@@ -337,7 +337,6 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
   Future<Uint8List> _buildEmployeeLedgerPdf(Map<String,Object?> employee, List<Map<String,Object?>> rows) async {
     await SragFonts.load();
     final profile = await db.companyProfile();
-    final pdf = pw.Document();
     final debit = rows.fold<int>(0, (sum, row) => sum + ((row['debit_minor'] as num?)?.toInt() ?? 0));
     final credit = rows.fold<int>(0, (sum, row) => sum + ((row['credit_minor'] as num?)?.toInt() ?? 0));
     final balance = credit - debit;
