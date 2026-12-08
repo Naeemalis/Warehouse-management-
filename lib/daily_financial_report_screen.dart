@@ -1,4 +1,9 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:srag_printer/srag_printer.dart';
 import 'package:sqflite/sqflite.dart';
 import 'data/wms_database.dart';
 
@@ -148,6 +153,109 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     }
   }
 
+  Future<Uint8List> _buildDailyReportPdf() async {
+    await SragFonts.load();
+    final profile = await db.companyProfile();
+    final pdf = pw.Document(theme: pw.ThemeData.withFont(
+      base: SragFonts.regular!, bold: SragFonts.bold!,
+    ));
+    final rtl = ar;
+    final direction = rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    pw.Widget line(String label, Object value, {bool bold = false}) {
+      final style = pw.TextStyle(
+        font: bold ? SragFonts.bold! : SragFonts.regular!,
+        fontSize: bold ? 10 : 9,
+      );
+      return pw.Directionality(
+        textDirection: direction,
+        child: pw.Row(children: [
+          pw.Text('$label: ', style: style),
+          pw.Expanded(child: pw.Directionality(
+            textDirection: pw.TextDirection.ltr,
+            child: pw.Text(value.toString(), textAlign: pw.TextAlign.left, style: style),
+          )),
+        ]),
+      );
+    }
+    final title = tr('الإقفال والنتيجة المالية اليومية','Daily close & financial result','Clôture et résultat financier quotidien');
+    final sections = <List<Object>>[
+      [tr('أولاً: نتيجة النشاط','1. Operating result','1. Résultat de l’activité'),
+        tr('إجمالي المبيعات المعتمدة','Approved sales','Ventes approuvées'),sales,
+        tr('مرتجعات العملاء','Customer returns','Retours clients'),customerReturns,
+        tr('صافي المبيعات','Net sales','Ventes nettes'),sales-customerReturns,
+        tr('تكلفة البضاعة المباعة FIFO','Cost of goods sold (FIFO)','Coût des ventes FIFO'),cogs,
+        tr('مجمل الربح','Gross profit','Marge brute'),grossProfit,
+        tr('المصروفات التشغيلية','Operating expenses','Charges d’exploitation'),operatingExpenses,
+        tr('الرواتب المدفوعة','Payroll paid','Salaires payés'),salaryPayments,
+        tr('صافي نتيجة اليوم','Daily net result','Résultat net du jour'),netProfit],
+      [tr('ثانياً: المشتريات والموردون','2. Purchases & suppliers','2. Achats et fournisseurs'),
+        tr('فواتير المشتريات المعتمدة','Approved purchase invoices','Factures d’achat approuvées'),purchases,
+        tr('مرتجعات الموردين','Supplier returns','Retours fournisseurs'),supplierReturns,
+        tr('صافي المشتريات','Net purchases','Achats nets'),purchases-supplierReturns,
+        tr('دفعات الموردين','Supplier payments','Paiements fournisseurs'),supplierPayments],
+      [tr('ثالثاً: حركة الصندوق','3. Cash movement','3. Mouvements de caisse'),
+        tr('رصيد أول اليوم','Opening cash balance','Solde initial'),cashOpening,
+        tr('المقبوضات النقدية','Cash received','Encaissements'),cashIn,
+        tr('المدفوعات النقدية','Cash paid','Décaissements'),cashOut,
+        tr('رصيد آخر اليوم','Closing cash balance','Solde final'),cashClosing],
+      [tr('رابعاً: تقييم المخزون','4. Inventory valuation','4. Valorisation du stock'),
+        tr('قيمة مخزون أول اليوم','Opening inventory value','Valeur du stock initial'),inventoryOpeningValue,
+        tr('قيمة مخزون آخر اليوم','Closing inventory value','Valeur du stock final'),inventoryClosingValue,
+        tr('عدد المنتجات أول اليوم','Products at opening','Produits à l’ouverture'),inventoryOpeningProducts,
+        tr('عدد المنتجات آخر اليوم','Products at closing','Produits à la clôture'),inventoryClosingProducts],
+    ];
+    pdf.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      footer: (context) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text('Naeem Ali Saleh | +25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
+          pw.Text('${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
+        ],
+      ),
+      build: (context) => [
+        pw.Directionality(textDirection: direction, child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            if ((profile['company_name'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_name']!, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 17))),
+            if ((profile['company_address'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_address']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+            if ((profile['company_phone'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_phone']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+            pw.SizedBox(height: 10),
+            pw.Center(child: pw.Text(title, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 15))),
+            pw.SizedBox(height: 5),
+            line(tr('تاريخ التقرير','Report date','Date du rapport'), day),
+            pw.SizedBox(height: 10),
+            for (final section in sections) ...[
+              pw.Text(section.first.toString(), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 11)),
+              pw.SizedBox(height: 4),
+              for (var i = 1; i + 1 < section.length; i += 2)
+                line(section[i].toString(), section[i+1], bold: i == section.length - 2),
+              pw.SizedBox(height: 9),
+            ],
+          ],
+        )),
+      ],
+    ));
+    return pdf.save();
+  }
+
+  Future<void> _printDailyReport() async {
+    try {
+      final bytes = await _buildDailyReportPdf();
+      await Printing.layoutPdf(
+        name: 'daily-financial-report-$day.pdf',
+        onLayout: (_) async => bytes,
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${tr('تعذر إنشاء التقرير','Could not create report','Impossible de créer le rapport')}: $e')),
+      );
+    }
+  }
+
   Future<void> chooseDate()async{
     final picked=await showDatePicker(context:context,initialDate:selected,firstDate:DateTime(2000),lastDate:DateTime.now());
     if(picked==null)return;
@@ -165,6 +273,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       appBar:AppBar(title:Text(tr('الإقفال والنتيجة المالية اليومية','Daily close & financial result','Clôture et résultat financier quotidien')),actions:[
         IconButton(onPressed:chooseDate,icon:const Icon(Icons.calendar_month),tooltip:tr('اختيار التاريخ','Choose date','Choisir la date')),
         IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),
+        IconButton(onPressed:loading?null:_printDailyReport,icon:const Icon(Icons.print),tooltip:tr('طباعة التقرير','Print report','Imprimer le rapport')),
       ]),
       body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(
         onRefresh:refresh,child:ListView(padding:const EdgeInsets.all(12),children:[
