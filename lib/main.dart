@@ -2266,7 +2266,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   pw.Widget pdfTableCell(Object? value, {pw.TextStyle? style}) {
     final text = value?.toString() ?? '';
-    final hasArabic = RegExp(r'[\\u0600-\\u06FF]').hasMatch(text);
+    final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(text);
     return pw.Padding(
       padding: const pw.EdgeInsets.all(4),
       child: pw.Directionality(
