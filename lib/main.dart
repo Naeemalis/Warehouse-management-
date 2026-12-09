@@ -2278,15 +2278,33 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   pw.Widget pdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
     final valueText = value?.toString() ?? '';
-    return pw.Directionality(
-      textDirection: pdfTextDirection,
-      child: pw.Row(children: [
-        pw.Text('$label: ', style: style),
-        pw.Expanded(child: pw.Directionality(
-          textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-          child: pw.Text(valueText, textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
-        )),
-      ]),
+    final labelStyle = style ?? pw.TextStyle(font: SragFonts.regular!, fontSize: 9);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 2),
+      child: pw.Row(
+        textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.SizedBox(
+            width: 105,
+            child: pw.Directionality(
+              textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+              child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: labelStyle),
+            ),
+          ),
+          pw.Text(': ', style: labelStyle),
+          pw.Expanded(
+            child: pw.Directionality(
+              textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+              child: pw.Text(
+                valueText,
+                textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left,
+                style: style ?? labelStyle,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
