@@ -51,6 +51,12 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     if(last!=null && now.difference(last).inDays>=30)return 'stagnant';
     return 'good';
   }
+  String sessionStatusLabel(String status)=>switch(status){
+    'draft'=>tr('مسودة','Draft','Brouillon'),
+    'approved'=>tr('معتمدة','Approved','Approuvé'),
+    'cancelled'=>tr('ملغاة','Cancelled','Annulé'),
+    _=>status,
+  };
   String label(String s)=>switch(s){
     'expired'=>tr('منتهي الصلاحية','Expired','Expiré'),
     'near'=>tr('قريب الانتهاء','Near expiry','Bientôt périmé'),
@@ -183,7 +189,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
               DropdownButtonFormField<int>(
                 value:selectedSessionId,
                 decoration:InputDecoration(labelText:tr('جلسة الجرد','Stocktake session','Session d’inventaire')),
-                items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${s['status']} · ${s['counted_count']}/${s['line_count']}'))).toList(),
+                items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${sessionStatusLabel(s['status'].toString())} · ${s['counted_count']}/${s['line_count']}'))).toList(),
                 onChanged:(v)async{if(v!=null){setState(()=>selectedSessionId=v);await _loadStocktakeLines(v);}},
               ),
               if(sessions.firstWhere((s)=>s['id']==selectedSessionId)['status']=='draft')
