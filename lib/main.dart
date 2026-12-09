@@ -35,18 +35,21 @@ import 'domain/unit_conversion.dart';
 /// Confirms each newly detected code with a short system click only.
 /// No vibration or haptic feedback is used.
 class BarcodeCameraScanner extends StatefulWidget {
-  const BarcodeCameraScanner({super.key, required this.onBarcode});
+  const BarcodeCameraScanner({super.key, required this.onBarcode, required this.language});
 
   final ValueChanged<String> onBarcode;
+  final String language;
+  String tr(String ar, String en, String fr) => language == 'ar' ? ar : (language == 'fr' ? fr : en);
 
   static Future<void> open(
     BuildContext context, {
     required ValueChanged<String> onBarcode,
+    required String language,
   }) {
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => BarcodeCameraScanner(onBarcode: onBarcode),
+      builder: (_) => BarcodeCameraScanner(onBarcode: onBarcode, language: language),
     );
   }
 
@@ -102,7 +105,7 @@ class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      'Camera unavailable: ${error.errorCode.name}',
+                      widget.tr('الكاميرا غير متاحة: ${error.errorCode.name}', 'Camera unavailable: ${error.errorCode.name}', 'Caméra indisponible : ${error.errorCode.name}'),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -113,12 +116,12 @@ class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
               top: 12,
               right: 12,
               child: IconButton.filledTonal(
-                tooltip: 'Close scanner',
+                tooltip: widget.tr('إغلاق الماسح','Close scanner','Fermer le scanner'),
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close),
               ),
             ),
-            const Positioned(
+            Positioned(
               left: 24,
               right: 24,
               bottom: 36,
@@ -131,9 +134,9 @@ class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
                   child: Padding(
                     padding: EdgeInsets.all(12),
                     child: Text(
-                      'Point the camera at a barcode',
+                      widget.tr('وجّه الكاميرا نحو الباركود','Point the camera at a barcode','Dirigez la caméra vers le code-barres'),
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white),
+                      style: const TextStyle(color: Colors.white),
                     ),
                   ),
                 ),
@@ -1138,6 +1141,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     onPressed:() async {
                       await BarcodeCameraScanner.open(
                         ctx,
+                        language: lang,
                         onBarcode:(scanned) async {
                           if(ctx.mounted) await handleBarcode(scanned,setLocal);
                         },
