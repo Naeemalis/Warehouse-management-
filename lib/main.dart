@@ -1377,6 +1377,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                   onPressed:() async {
                     await BarcodeCameraScanner.open(
                       ctx,
+                      language: lang,
                       onBarcode:(scanned) async {
                         if(!ctx.mounted)return;
                         final match=productRows.where((p)=>
