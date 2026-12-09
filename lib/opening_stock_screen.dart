@@ -22,6 +22,12 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
   int get userId=>(widget.user['id'] as num?)?.toInt()??1;
   String get today=>DateTime.now().toIso8601String().substring(0,10);
   String money(num value)=>'${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
+  String sessionStatusLabel(Object? status)=>switch(status?.toString()){
+    'draft'=>tr('مسودة','Draft','Brouillon'),
+    'approved'=>tr('معتمدة','Approved','Approuvé'),
+    'cancelled'=>tr('ملغاة','Cancelled','Annulé'),
+    _=>tr('حالة غير معروفة','Unknown status','Statut inconnu'),
+  };
 
   @override void initState(){super.initState();refresh();}
   Future<void> refresh()async{
@@ -106,8 +112,12 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
     )));
     if(ok==true){
       try{
-        final q=double.parse(qty.text.replaceAll(',','.'));
-        final c=double.parse(cost.text.replaceAll(',','.'));
+        final q=double.tryParse(qty.text.trim().replaceAll(',','.'));
+        final c=double.tryParse(cost.text.trim().replaceAll(',','.'));
+        if(q==null||!q.isFinite||q<=0||c==null||!c.isFinite||c<0||unitId==null){
+          message(tr('أدخل كمية أكبر من صفر وتكلفة غير سالبة واختر وحدة صحيحة.','Enter a quantity greater than zero, a non-negative cost and a valid unit.','Saisissez une quantité supérieure à zéro, un coût non négatif et une unité valide.'));
+          qty.dispose();cost.dispose();return;
+        }
         final selected=units.firstWhere((u)=>u['id']==unitId);
         await db.addOpeningStockLine(
           sessionId:selectedId!,productId:productId,
@@ -116,7 +126,7 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
           quantity:q,unitCostMinor:(c*1000).round(),expiryDate:expiry,
         );
         await loadLines(selectedId!);
-      }catch(e){message(tr('تحقق من الكمية والتكلفة والوحدة.','Check the quantity, cost and unit.','Vérifiez la quantité, le coût et l’unité.'));if(mounted)message(e.toString());}
+      }catch(e){message(tr('تعذر إضافة الدفعة. تحقق من البيانات وحاول مجدداً.','Could not add the batch. Check the values and try again.','Impossible d’ajouter le lot. Vérifiez les données et réessayez.'));}
     }
     qty.dispose();cost.dispose();
   }
@@ -154,7 +164,7 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
           DropdownButtonFormField<int>(
             value:selectedId,
             decoration:InputDecoration(labelText:tr('جلسة المخزون الافتتاحي','Opening inventory session','Session de stock initial')),
-            items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${s['effective_date']} · ${s['status']}'))).toList(),
+            items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${s['effective_date']} · ${sessionStatusLabel(s['status'])}'))).toList(),
             onChanged:(v)async{if(v!=null){setState(()=>selectedId=v);await loadLines(v);}},
           ),
           const SizedBox(height:10),
