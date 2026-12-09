@@ -257,13 +257,13 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
       title:Text(tr('تسجيل إجازة','Record leave','Enregistrer un congé')),
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         DropdownButtonFormField<int>(value:employeeId,items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);}),
-        DropdownButtonFormField<String>(value:type,items:['annual','sick','unpaid','emergency'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v){if(v!=null)setDialog(()=>type=v);}),
+        DropdownButtonFormField<String>(value:type,items:[DropdownMenuItem(value:'annual',child:Text(tr('سنوية','Annual','Annuel'))),DropdownMenuItem(value:'sick',child:Text(tr('مرضية','Sick','Maladie'))),DropdownMenuItem(value:'unpaid',child:Text(tr('بدون راتب','Unpaid','Sans solde'))),DropdownMenuItem(value:'emergency',child:Text(tr('طارئة','Emergency','Urgence')))],onChanged:(v){if(v!=null)setDialog(()=>type=v);}),
         TextField(controller:start,decoration:InputDecoration(labelText:tr('من تاريخ YYYY-MM-DD','Start date YYYY-MM-DD','Date de début'))),
         TextField(controller:end,decoration:InputDecoration(labelText:tr('إلى تاريخ YYYY-MM-DD','End date YYYY-MM-DD','Date de fin'))),
         CheckboxListTile(value:paid,onChanged:(v)=>setDialog(()=>paid=v??false),title:Text(tr('إجازة مدفوعة','Paid leave','Congé payé'))),
         TextField(controller:reason,decoration:InputDecoration(labelText:tr('السبب','Reason','Motif'))),
       ])),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ للإعتماد','Submit','Soumettre')))],
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ للاعتماد','Submit','Soumettre')))],
     )));
     if(ok==true){try{await db.createHrLeave(employeeId:employeeId,leaveType:type,startDate:start.text,endDate:end.text,paid:paid,reason:reason.text,createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);await refresh();}catch(e){_message(e.toString());}}
     start.dispose();end.dispose();reason.dispose();
@@ -280,7 +280,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
       title:Text(tr('تسجيل مخالفة أو إنذار','Record disciplinary action','Enregistrer une sanction')),
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         DropdownButtonFormField<int>(value:employeeId,items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);}),
-        DropdownButtonFormField<String>(value:type,items:['warning','penalty','other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v){if(v!=null)setDialog(()=>type=v);}),
+        DropdownButtonFormField<String>(value:type,items:[DropdownMenuItem(value:'warning',child:Text(tr('إنذار','Warning','Avertissement'))),DropdownMenuItem(value:'penalty',child:Text(tr('جزاء مالي','Financial penalty','Sanction financière'))),DropdownMenuItem(value:'other',child:Text(tr('إجراء آخر','Other action','Autre mesure')))],onChanged:(v){if(v!=null)setDialog(()=>type=v);}),
         TextField(controller:date,decoration:InputDecoration(labelText:tr('التاريخ YYYY-MM-DD','Date YYYY-MM-DD','Date'))),
         if(type=='penalty')TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة الجزاء','Penalty amount','Montant de la pénalité'))),
         TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب المخالفة','Reason','Motif'))),
