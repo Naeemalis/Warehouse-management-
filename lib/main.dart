@@ -2539,7 +2539,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     tr3('الإجمالي', 'Total', 'Total'),
                   ].map((v) => pw.Padding(
                     padding: const pw.EdgeInsets.all(5),
-                    child: pw.Text(v, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 9)),
+                    child: pdfTableCell(v, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 9)), 
                   )).toList()),
                   ...lines.map((line) => pw.TableRow(children: [
                     '${line['product_name_snapshot']}',
@@ -2608,7 +2608,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     tr3('الرصيد', 'Balance', 'Solde'),
                   ].map((v) => pw.Padding(
                     padding: const pw.EdgeInsets.all(4),
-                    child: pw.Text(v, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 8)),
+                    child: pdfTableCell(v, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 8)), 
                   )).toList()),
                   ...entries.map((e) => pw.TableRow(children: [
                     '${e['document_no']}',
