@@ -38,7 +38,7 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
         TextField(controller:u,decoration:InputDecoration(labelText:tr('وحدة الأساس','Base unit','Unité de base'))),
         TextField(controller:code,decoration:InputDecoration(labelText:tr('الباركود (اختياري)','Barcode (optional)','Code-barres (facultatif)'))),
         TextField(controller:price,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('سعر البيع للوحدة الأساسية','Base-unit selling price','Prix de vente unité de base'))),
-        DropdownButtonFormField<String>(value:mode,items:const [DropdownMenuItem(value:'count',child:Text('Count')),DropdownMenuItem(value:'weight',child:Text('Weight')),DropdownMenuItem(value:'volume',child:Text('Volume'))],onChanged:(v)=>ss(()=>mode=v??'count')),
+        DropdownButtonFormField<String>(value:mode,decoration:InputDecoration(labelText:tr('طريقة قياس الصنف','Product measurement type','Type de mesure du produit')),items:[DropdownMenuItem(value:'count',child:Text(tr('عددي','Count','Comptage'))),DropdownMenuItem(value:'weight',child:Text(tr('وزني','Weight','Poids'))),DropdownMenuItem(value:'volume',child:Text(tr('حجمي','Volume','Volume')))],onChanged:(v)=>ss(()=>mode=v??'count')),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('حفظ','Save','Enregistrer')))],
     )));
@@ -107,11 +107,11 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
     final id=order['id'] as int;
     String category='energy',basis='direct';
     final description=TextEditingController(),amount=TextEditingController();
-    const cats={'energy':'كهرباء / طاقة','water':'مياه','fuel':'غاز / وقود','packaging':'تغليف','maintenance':'صيانة','rent':'إيجار','license':'رخص','tax':'رسوم / ضرائب إنتاج','transport':'نقل','other':'أخرى'};
+    const cats={'energy':('كهرباء / طاقة','Electricity / energy','Électricité / énergie'),'water':('مياه','Water','Eau'),'fuel':('غاز / وقود','Gas / fuel','Gaz / carburant'),'packaging':('تغليف','Packaging','Emballage'),'maintenance':('صيانة','Maintenance','Maintenance'),'rent':('إيجار','Rent','Loyer'),'license':('رخص','Licenses','Licences'),'tax':('رسوم / ضرائب إنتاج','Production fees / taxes','Frais / taxes de production'),'transport':('نقل','Transport','Transport'),'other':('أخرى','Other','Autre')};
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
       title:Text(tr('إضافة مصروف إنتاج','Add production cost','Ajouter un coût de production')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
-        DropdownButtonFormField<String>(value:category,decoration:InputDecoration(labelText:tr('نوع المصروف','Cost category','Catégorie')),items:cats.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v)=>ss(()=>category=v??'energy')),
+        DropdownButtonFormField<String>(value:category,decoration:InputDecoration(labelText:tr('نوع المصروف','Cost category','Catégorie')),items:cats.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(tr(e.value.$1,e.value.$2,e.value.$3)))).toList(),onChanged:(v)=>ss(()=>category=v??'energy')),
         TextField(controller:description,decoration:InputDecoration(labelText:tr('وصف المصروف','Description','Description'))),
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('المبلغ','Amount','Montant'))),
         DropdownButtonFormField<String>(value:basis,decoration:InputDecoration(labelText:tr('أساس التوزيع','Allocation basis','Base de répartition')),items:[DropdownMenuItem(value:'direct',child:Text(tr('مباشر على هذه الدفعة','Direct to this batch','Direct'))),DropdownMenuItem(value:'machine_hours',child:Text(tr('ساعات تشغيل','Machine hours','Heures machine'))),DropdownMenuItem(value:'labor_hours',child:Text(tr('ساعات العمل','Labor hours','Heures de travail'))),DropdownMenuItem(value:'area',child:Text(tr('المساحة','Area','Surface'))),DropdownMenuItem(value:'production_quantity',child:Text(tr('كمية الإنتاج','Production quantity','Quantité produite')))],onChanged:(v)=>ss(()=>basis=v??'direct')),
