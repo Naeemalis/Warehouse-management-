@@ -2281,29 +2281,31 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final labelStyle = style ?? pw.TextStyle(font: SragFonts.regular!, fontSize: 9);
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 2),
-      child: pw.Row(
+      child: pw.Directionality(
         textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.SizedBox(
-            width: 105,
-            child: pw.Directionality(
-              textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-              child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: labelStyle),
-            ),
-          ),
-          pw.Text(': ', style: labelStyle),
-          pw.Expanded(
-            child: pw.Directionality(
-              textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-              child: pw.Text(
-                valueText,
-                textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left,
-                style: style ?? labelStyle,
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.SizedBox(
+              width: 105,
+              child: pw.Directionality(
+                textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: labelStyle),
               ),
             ),
-          ),
-        ],
+            pw.Text(': ', style: labelStyle),
+            pw.Expanded(
+              child: pw.Directionality(
+                textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                child: pw.Text(
+                  valueText,
+                  textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left,
+                  style: style ?? labelStyle,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
