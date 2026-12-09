@@ -335,15 +335,36 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
   }
 
   pw.Widget _employeePdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
+    final rtl = widget.language == 'ar';
     return pw.Directionality(
-      textDirection: widget.language == 'ar' ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-      child: pw.Row(children: [
-        pw.Text('$label: ', style: style),
-        pw.Expanded(child: pw.Directionality(
-          textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-          child: pw.Text(value?.toString() ?? '', textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
-        )),
-      ]),
+      textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+      child: pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text('$label: ', textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+          pw.Expanded(child: pw.Directionality(
+            textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+            child: pw.Text(value?.toString() ?? '',
+              textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+          )),
+        ],
+      ),
+    );
+  }
+
+  pw.Widget _employeePdfCell(Object? value, {pw.TextStyle? style, bool bold = false}) {
+    final text = value?.toString() ?? '';
+    final hasArabic = RegExp(r'[\\u0600-\\u06FF]').hasMatch(text);
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(5),
+      child: pw.Directionality(
+        textDirection: hasArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+        child: pw.Text(text,
+          textAlign: hasArabic ? pw.TextAlign.right : pw.TextAlign.left,
+          style: style ?? pw.TextStyle(
+            font: bold ? SragFonts.bold! : SragFonts.regular!, fontSize: 8),
+        ),
+      ),
     );
   }
 
@@ -389,14 +410,14 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
               children: [
                 pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey200), children: [
                   for (final label in (rtl ? ['التاريخ','البيان','مدين','دائن'] : (widget.language == 'fr' ? ['Date','Description','Débit','Crédit'] : ['Date','Description','Debit','Credit'])))
-                    pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(label, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 8))),
+                    _employeePdfCell(label, bold: true, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 8)),
                 ]),
                 ...rows.map((row) => pw.TableRow(children: [
                   '${row['created_at'] ?? ''}'.split('.').first,
                   '${row['description'] ?? _ledgerLabel('${row['entry_type'] ?? ''}')}',
                   _money(row['debit_minor']),
                   _money(row['credit_minor']),
-                ].map((value) => pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(value, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 7)))).toList())),
+                ].map((value) => _employeePdfCell(value, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 7))).toList())),
               ],
             ),
             pw.SizedBox(height: 10),
