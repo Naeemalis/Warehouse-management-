@@ -10,6 +10,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:srag_printer/srag_printer.dart';
+import 'pdf_fonts.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:intl/intl.dart';
@@ -2283,7 +2284,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   pw.Widget pdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
     final valueText = value?.toString() ?? '';
-    final labelStyle = style ?? pw.TextStyle(font: SragFonts.regular!, fontSize: 9);
+    final labelStyle = style ?? pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 9);
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 2),
       child: pw.Directionality(
@@ -2346,7 +2347,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           )),
         pw.Center(child: pw.Text(
           name.isEmpty ? 'NaeemSoft WMS' : name,
-          style: pw.TextStyle(font: SragFonts.bold!, fontSize: 20),
+          style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 20),
         )),
         ...details.map((line) => pw.Center(child: pw.Text(
           line, style: const pw.TextStyle(fontSize: 8),
@@ -2421,7 +2422,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     required DateTime until,
     String? partyName,
   }) async {
-    await SragFonts.load();
+    await NaeemPdfFonts.load();
     final companyProfile=await db.companyProfile();
     final title=reportType=='receipt'
       ?tr3('تقرير التوريد حسب المورد','Receiving report by supplier','Rapport des réceptions par fournisseur')
@@ -2431,7 +2432,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final gross=rows.fold<num>(0,(sum,row)=>sum+(row['total_minor'] as num? ?? 0));
     final returned=rows.fold<num>(0,(sum,row)=>sum+(row['returned_minor'] as num? ?? 0));
     final net=gross-returned;
-    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:SragFonts.regular!,bold:SragFonts.bold!));
+    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:NaeemPdfFonts.regular!,bold:NaeemPdfFonts.bold!));
     pdf.addPage(pw.MultiPage(
       pageFormat:PdfPageFormat.a4,
       footer: developerPdfFooter,
@@ -2440,7 +2441,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           textDirection:pdfTextDirection,
           child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
             companyPdfHeader(companyProfile),
-            pw.Center(child:pw.Text(title,style:pw.TextStyle(font:SragFonts.bold!,fontSize:16))),
+            pw.Center(child:pw.Text(title,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
             pw.SizedBox(height:6),
             pdfLabelValue(tr3('الفترة','Period','Période'), '${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
             if(partyName!=null)pdfLabelValue(tr3('الطرف','Party','Tiers'), partyName, valueIsRtl: rtl),
@@ -2457,7 +2458,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                   tr3('البنود','Lines','Lignes'),
                   tr3('الإجمالي','Gross','Brut'),
                   tr3('الصافي','Net','Net'),
-                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:pw.TextStyle(font:SragFonts.bold!,fontSize:7)))).toList()),
+                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7)))).toList()),
                 ...rows.map((row){
                   final amount=(row['total_minor'] as num? ?? 0);
                   final returns=(row['returned_minor'] as num? ?? 0);
@@ -2474,7 +2475,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             ),
             pw.SizedBox(height:12),
             pw.Text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
-              style:pw.TextStyle(font:SragFonts.bold!,fontSize:12)),
+              style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:12)),
             pw.Table(
               border:pw.TableBorder.all(),
               children:[
@@ -2486,7 +2487,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                   tr3('سعر الوحدة','Unit price','Prix unitaire'),
                   tr3('الإجمالي','Line total','Total ligne'),
                 ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),
-                  child:pw.Text(v,style:pw.TextStyle(font:SragFonts.bold!,fontSize:7)))).toList()),
+                  child:pw.Text(v,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7)))).toList()),
                 ...detailRows.map((line)=>pw.TableRow(children:[
                   '${line['document_no']}','${line['product_name_snapshot']}',
                   '${line['entered_quantity']}','${line['unit_name_snapshot']}',
@@ -2499,7 +2500,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             pdfLabelValue(tr3('إجمالي الفواتير','Gross invoices','Total brut'), pdfMoney(gross)),
             pdfLabelValue(tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés'), pdfMoney(returned)),
             pdfLabelValue(tr3('الصافي بعد المرتجعات','Net after returns','Net après retours'), pdfMoney(net),
-              style:pw.TextStyle(font:SragFonts.bold!,fontSize:13)),
+              style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13)),
           ]),
         ),
       ],
@@ -2521,13 +2522,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
   Future<Uint8List> buildDocumentPdf(int documentId) async {
-    await SragFonts.load();
+    await NaeemPdfFonts.load();
     final companyProfile=await db.companyProfile();
     final result = await db.documentDetails(documentId);
     final doc = result['document'] as Map<String, Object?>;
     final lines = result['lines'] as List<Map<String, Object?>>;
     final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: SragFonts.regular!, bold: SragFonts.bold!),
+      theme: pw.ThemeData.withFont(base: NaeemPdfFonts.regular!, bold: NaeemPdfFonts.bold!),
     );
     final documentKind = doc['kind'];
     final isSupplierDocument = documentKind == 'receipt' || documentKind == 'return_out';
@@ -2551,7 +2552,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                         : documentKind == 'return_in'
                             ? tr3('مرتجع عميل', 'Customer Return', 'Retour client')
                             : tr3('مرتجع مورد', 'Supplier Return', 'Retour fournisseur'),
-                style: pw.TextStyle(font: SragFonts.bold!, fontSize: 16),
+                style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 16),
               )),
               pw.SizedBox(height: 10),
               pdfLabelValue(tr3('رقم السند', 'Document No.', 'N° du document'), doc['document_no']),
@@ -2569,7 +2570,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     tr3('الإجمالي', 'Total', 'Total'),
                   ].map((v) => pw.Padding(
                     padding: const pw.EdgeInsets.all(5),
-                    child: pdfTableCell(v, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 9)), 
+                    child: pdfTableCell(v, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 9)), 
                   )).toList()),
                   ...lines.map((line) => pw.TableRow(children: [
                     '${line['product_name_snapshot']}',
@@ -2586,7 +2587,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 child: pdfLabelValue(
                   tr3('الإجمالي', 'Grand Total', 'Total général'),
                   pdfMoney(doc['total_minor']),
-                  style: pw.TextStyle(font: SragFonts.bold!, fontSize: 14),
+                  style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 14),
                 ),
               ),
             ],
@@ -2601,12 +2602,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     required bool supplier,
     required Map<String, Object?> statement,
   }) async {
-    await SragFonts.load();
+    await NaeemPdfFonts.load();
     final companyProfile=await db.companyProfile();
     final party = (supplier ? statement['supplier'] : statement['customer']) as Map<String, Object?>;
     final entries = statement['entries'] as List<Map<String, Object?>>;
     final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: SragFonts.regular!, bold: SragFonts.bold!),
+      theme: pw.ThemeData.withFont(base: NaeemPdfFonts.regular!, bold: NaeemPdfFonts.bold!),
     );
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -2622,7 +2623,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 supplier
                     ? tr3('كشف حساب مورد', 'Supplier Statement', 'Relevé fournisseur')
                     : tr3('كشف حساب عميل', 'Customer Statement', 'Relevé client'),
-                style: pw.TextStyle(font: SragFonts.bold!, fontSize: 16),
+                style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 16),
               )),
               pdfLabelValue(tr3('الطرف', 'Party', 'Tiers'), party['name'], valueIsRtl: rtl),
               pdfLabelValue(tr3('تاريخ الطباعة', 'Print Date', 'Date d’impression'), pdfDate(DateTime.now().toIso8601String())),
@@ -2638,7 +2639,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     tr3('الرصيد', 'Balance', 'Solde'),
                   ].map((v) => pw.Padding(
                     padding: const pw.EdgeInsets.all(4),
-                    child: pdfTableCell(v, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 8)), 
+                    child: pdfTableCell(v, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8)), 
                   )).toList()),
                   ...entries.map((e) => pw.TableRow(children: [
                     '${e['document_no']}',
@@ -2653,7 +2654,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               pdfLabelValue(tr3('إجمالي الفواتير', 'Total Invoices', 'Total des factures'), pdfMoney(statement['total_debit_minor'])),
               pdfLabelValue(tr3('إجمالي المرتجعات', 'Total Returns', 'Total des retours'), pdfMoney(statement['total_returned_minor'])),
               pdfLabelValue(tr3('إجمالي الدفعات', 'Total Payments', 'Total des paiements'), pdfMoney(statement['total_paid_minor'])),
-              pdfLabelValue(tr3('الرصيد النهائي', 'Final Balance', 'Solde final'), pdfMoney(statement['balance_minor']), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 13)),
+              pdfLabelValue(tr3('الرصيد النهائي', 'Final Balance', 'Solde final'), pdfMoney(statement['balance_minor']), style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 13)),
             ],
           ),
         ),
