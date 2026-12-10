@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:srag_printer/srag_printer.dart';
+import 'pdf_fonts.dart';
 import 'package:sqflite/sqflite.dart';
 import 'data/wms_database.dart';
 
@@ -154,16 +155,16 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   }
 
   Future<Uint8List> _buildDailyReportPdf() async {
-    await SragFonts.load();
+    await NaeemPdfFonts.load();
     final profile = await db.companyProfile();
     final pdf = pw.Document(theme: pw.ThemeData.withFont(
-      base: SragFonts.regular!, bold: SragFonts.bold!,
+      base: NaeemPdfFonts.regular!, bold: NaeemPdfFonts.bold!,
     ));
     final rtl = ar;
     final direction = rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
     pw.Widget line(String label, Object value, {bool bold = false}) {
       final style = pw.TextStyle(
-        font: bold ? SragFonts.bold! : SragFonts.regular!,
+        font: bold ? NaeemPdfFonts.bold! : NaeemPdfFonts.regular!,
         fontSize: bold ? 10 : 9,
       );
       return pw.Padding(
@@ -255,18 +256,18 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
             if ((profile['company_name'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_name']!, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 17))),
+              pw.Center(child: pw.Text(profile['company_name']!, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 17))),
             if ((profile['company_address'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_address']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+              pw.Center(child: pw.Text(profile['company_address']!, style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             if ((profile['company_phone'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_phone']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+              pw.Center(child: pw.Text(profile['company_phone']!, style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             pw.SizedBox(height: 10),
-            pw.Center(child: pw.Text(title, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 15))),
+            pw.Center(child: pw.Text(title, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 15))),
             pw.SizedBox(height: 5),
             line(tr('تاريخ التقرير','Report date','Date du rapport'), day),
             pw.SizedBox(height: 10),
             for (final section in sections) ...[
-              pw.Text(section.first.toString(), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 11)),
+              pw.Text(section.first.toString(), style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 11)),
               pw.SizedBox(height: 4),
               for (var i = 1; i + 1 < section.length; i += 2)
                 line(section[i].toString(), section[i+1], bold: i == section.length - 2),
