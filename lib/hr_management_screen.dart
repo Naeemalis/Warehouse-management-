@@ -336,17 +336,30 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
 
   pw.Widget _employeePdfLabelValue(String label, Object? value, {bool valueIsRtl = false, pw.TextStyle? style}) {
     final rtl = widget.language == 'ar';
-    return pw.Directionality(
-      textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-      child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Expanded(child: pw.Directionality(
-            textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-            child: pw.Text(value?.toString() ?? '',
-              textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
-          )),
-        ],
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 2),
+      child: pw.Directionality(
+        textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.SizedBox(
+              width: 112,
+              child: pw.Directionality(
+                textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+              ),
+            ),
+            pw.SizedBox(width: 8),
+            pw.Expanded(
+              child: pw.Directionality(
+                textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                child: pw.Text(value?.toString() ?? '',
+                  textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -379,12 +392,34 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     final pdf = pw.Document();
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      footer: (context) => pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text('Naeem Ali Saleh  |  +25377250484  |  engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
-          pw.Text('${rtl ? 'صفحة' : (widget.language == 'fr' ? 'Page' : 'Page')} ${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
-        ],
+      footer: (context) => pw.Directionality(
+        textDirection: pw.TextDirection.ltr,
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              mainAxisSize: pw.MainAxisSize.min,
+              children: [
+                pw.Directionality(
+                  textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                  child: pw.Text(rtl ? 'المطوّر' : 'Developer', style: const pw.TextStyle(fontSize: 8)),
+                ),
+                pw.Text('Naeem Ali Saleh', style: const pw.TextStyle(fontSize: 7)),
+                pw.Text('+25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
+              ],
+            ),
+            pw.Row(children: [
+              pw.Directionality(
+                textDirection: direction,
+                child: pw.Text(rtl ? 'صفحة' : 'Page', style: const pw.TextStyle(fontSize: 7)),
+              ),
+              pw.SizedBox(width: 4),
+              pw.Text('${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
+            ]),
+          ],
+        ),
       ),
       build: (context) => [
         pw.Directionality(textDirection: direction, child: pw.Column(
