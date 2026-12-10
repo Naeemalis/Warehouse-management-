@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 import 'pdf_fonts.dart';
 import 'attendance_signature_pad.dart';
 import 'data/hr_operations.dart';
+import 'data/hr_schedule_operations.dart';
 import 'data/wms_database.dart';
 
 class HrManagementScreen extends StatefulWidget {
@@ -119,6 +120,9 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     int? departmentId;
     final salary = TextEditingController();
     final newPin = TextEditingController();
+    final workLocation = TextEditingController(text:'المقر الرئيسي');
+    final workStart = TextEditingController(text:'08:00');
+    final workEnd = TextEditingController(text:'16:00');
     String payType = 'monthly';
     final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (ctx,setDialog) => AlertDialog(
@@ -144,6 +148,9 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
           ),
           TextField(controller:salary,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة الراتب','Salary amount','Montant du salaire'))),
           TextField(controller:newPin,keyboardType:TextInputType.number,obscureText:true,decoration:InputDecoration(labelText:tr('رمز الحضور (4 أرقام على الأقل)','Attendance PIN (4+ digits)','Code de présence (4 chiffres min.)'))),
+          TextField(controller:workLocation,decoration:InputDecoration(labelText:tr('مكان العمل','Work location','Lieu de travail'))),
+          TextField(controller:workStart,decoration:InputDecoration(labelText:tr('بداية الدوام HH:MM','Shift start HH:MM','Début HH:MM'))),
+          TextField(controller:workEnd,decoration:InputDecoration(labelText:tr('نهاية الدوام HH:MM','Shift end HH:MM','Fin HH:MM'))),
         ])),
         actions:[
           TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
@@ -153,16 +160,52 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     ));
     if(ok==true){
       try {
-        await db.addHrEmployee(
+        final employeeId=await db.addHrEmployee(
           employeeNo:no.text,fullName:name.text,attendancePin:newPin.text,
           payType:payType,baseSalaryMinor:_moneyMinor(salary.text),
           phone:phone.text,address:address.text,jobTitle:job.text,departmentId:departmentId,hireDate:hireDate.text.trim(),
         );
+        await db.saveHrWorkAssignment(employeeId:employeeId,workLocation:workLocation.text,workStart:workStart.text,workEnd:workEnd.text,workDays:[1,2,3,4,5,6],effectiveFrom:hireDate.text.trim(),createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);
         _message(tr('تمت إضافة الموظف','Employee added','Employé ajouté'));
         await refresh();
       } catch(e) { _message(e.toString()); }
     }
-    no.dispose(); name.dispose(); phone.dispose(); address.dispose(); hireDate.dispose(); job.dispose(); salary.dispose(); newPin.dispose();
+    no.dispose(); name.dispose(); phone.dispose(); address.dispose(); hireDate.dispose(); job.dispose(); salary.dispose(); newPin.dispose(); workLocation.dispose(); workStart.dispose(); workEnd.dispose();
+  }
+
+
+  Future<void> _editEmployeeShift(Map<String,Object?> employee) async {
+    final id=employee['id'] as int;
+    final assignment=await db.hrCurrentWorkAssignment(id);
+    final location=TextEditingController(text:'${assignment?['work_location']??''}');
+    final start=TextEditingController(text:'${assignment?['work_start']??'08:00'}');
+    final end=TextEditingController(text:'${assignment?['work_end']??'16:00'}');
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('تعديل مكان وفترة العمل','Edit work location and shift','Modifier lieu et horaire')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:location,decoration:InputDecoration(labelText:tr('مكان العمل','Work location','Lieu de travail'))),
+        TextField(controller:start,decoration:InputDecoration(labelText:tr('بداية الدوام HH:MM','Shift start HH:MM','Début HH:MM'))),
+        TextField(controller:end,decoration:InputDecoration(labelText:tr('نهاية الدوام HH:MM','Shift end HH:MM','Fin HH:MM'))),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ','Save','Enregistrer')))],
+    ));
+    if(ok==true){try{await db.saveHrWorkAssignment(employeeId:id,workLocation:location.text,workStart:start.text,workEnd:end.text,workDays:[1,2,3,4,5,6],effectiveFrom:DateTime.now().toIso8601String().substring(0,10),createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);await refresh();}catch(e){_message(e.toString());}}
+    location.dispose();start.dispose();end.dispose();
+  }
+
+  Future<void> _approveMissingCheckout(Map<String,Object?> event) async {
+    final id=event['employee_id'] as int;
+    final day=(event['event_at'] as String).substring(0,10);
+    final shift=await db.hrCurrentWorkAssignment(id);
+    final time=TextEditingController(text:'${shift?['work_end']??'16:00'}');
+    final reason=TextEditingController(text:tr('تمت مراجعة الدوام والموظف نسي الانصراف','Attendance reviewed; employee forgot checkout','Pointage vérifié; départ oublié'));
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('اعتماد انصراف منسي','Approve missed checkout','Approuver un départ oublié')),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[Text('${event['full_name']} · $day'),TextField(controller:time,decoration:InputDecoration(labelText:tr('وقت الانصراف HH:MM','Checkout time HH:MM','Heure HH:MM'))),TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب الاعتماد','Approval reason','Motif')))]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد','Approve','Approuver'))],
+    ));
+    if(ok==true){try{final p=time.text.split(':');if(p.length!=2)throw ArgumentError('Use HH:MM');final at=DateTime(int.parse(day.substring(0,4)),int.parse(day.substring(5,7)),int.parse(day.substring(8,10)),int.parse(p[0]),int.parse(p[1]));await db.approveMissingHrCheckout(employeeId:id,checkoutAt:at,approverId:(widget.currentUser['id'] as num?)?.toInt()??1,reason:reason.text);await refresh();}catch(e){_message(e.toString());}}
+    time.dispose();reason.dispose();
   }
 
   Future<void> _generatePayroll() async {
@@ -704,7 +747,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
               leading:const CircleAvatar(child:Icon(Icons.person)),
               title:Text('${e['full_name']}'),
               subtitle:Text('${e['employee_no']} · ${e['job_title']??''} · ${e['pay_type']=='daily'?tr('يومي','Daily','Journalier'):tr('شهري','Monthly','Mensuel')}'),
-              trailing:Wrap(children:[Text(_money(e['base_salary_minor']),style:const TextStyle(fontWeight:FontWeight.w600)),IconButton(tooltip:tr('كشف الحساب','Employee ledger','Grand livre'),icon:const Icon(Icons.receipt_long),onPressed:()=>_showEmployeeLedger(e))]),
+              trailing:Wrap(children:[Text(_money(e['base_salary_minor']),style:const TextStyle(fontWeight:FontWeight.w600)),IconButton(tooltip:tr('تعديل مكان وفترة العمل','Edit shift','Modifier horaire'),icon:const Icon(Icons.schedule),onPressed:()=>_editEmployeeShift(e)),IconButton(tooltip:tr('كشف الحساب','Employee ledger','Grand livre'),icon:const Icon(Icons.receipt_long),onPressed:()=>_showEmployeeLedger(e))]),
             )),
           ]))),
           Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -713,7 +756,8 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
             ...attendance.take(30).map((a)=>ListTile(
               dense:true,contentPadding:EdgeInsets.zero,
               title:Text('${a['full_name']} · ${a['event_type']=='check_in'?tr('حضور','Check-in','Arrivée'):tr('انصراف','Check-out','Départ')}'),
-              subtitle:Text('${a['event_at']} · ${a['device_label']??a['device_key']}'),
+              subtitle:Text('${a['event_at']} · ${a['device_label']??a['device_key']} · ${a['source']=='admin_correction'?tr('اعتماد إداري','Admin approved','Validé RH'):tr('تسجيل موظف','Employee punch','Pointage')}'),
+              trailing:(a['event_type']=='check_in' && !attendance.any((x)=>x['employee_id']==a['employee_id'] && x['event_type']=='check_out' && (x['event_at'] as String).substring(0,10)==(a['event_at'] as String).substring(0,10)))?TextButton(onPressed:()=>_approveMissingCheckout(a),child:Text(tr('اعتماد الانصراف','Approve checkout','Approuver'))):null,
             )),
           ]))),
         ]),
