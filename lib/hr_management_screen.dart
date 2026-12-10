@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'package:srag_printer/srag_printer.dart';
 import 'pdf_fonts.dart';
 import 'attendance_signature_pad.dart';
 import 'data/hr_operations.dart';
