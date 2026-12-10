@@ -223,7 +223,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(tr('اعتماد انصراف منسي','Approve missed checkout','Approuver un départ oublié')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[Text('${event['full_name']} · $day'),TextField(controller:time,decoration:InputDecoration(labelText:tr('وقت الانصراف HH:MM','Checkout time HH:MM','Heure HH:MM'))),TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب الاعتماد','Approval reason','Motif')))]),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد','Approve','Approuver'))],
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد','Approve','Approuver')))],
     ));
     if(ok==true){try{final p=time.text.split(':');if(p.length!=2)throw ArgumentError('Use HH:MM');final at=DateTime(int.parse(day.substring(0,4)),int.parse(day.substring(5,7)),int.parse(day.substring(8,10)),int.parse(p[0]),int.parse(p[1]));await db.approveMissingHrCheckout(employeeId:id,checkoutAt:at,approverId:(widget.currentUser['id'] as num?)?.toInt()??1,reason:reason.text);await refresh();}catch(e){_message(e.toString());}}
     time.dispose();reason.dispose();
