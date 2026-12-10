@@ -169,7 +169,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       return pw.Directionality(
         textDirection: direction,
         child: pw.Row(children: [
-          pw.Text('$label: ', style: style),
+          pw.SizedBox(width: 8),
           pw.Expanded(child: pw.Directionality(
             textDirection: pw.TextDirection.ltr,
             child: pw.Text(value.toString(), textAlign: pw.TextAlign.left, style: style),
