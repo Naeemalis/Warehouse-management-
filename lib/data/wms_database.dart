@@ -255,7 +255,8 @@ class WmsDatabase {
           await db.execute('ALTER TABLE hr_advances ADD COLUMN installment_minor INTEGER NOT NULL DEFAULT 0');
         }
 
-        if (oldVersion < 31) { await createHrScheduleSchema(db); }      },
+        if (oldVersion < 31) { await createHrScheduleSchema(db); }
+      },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
     return _database!;
