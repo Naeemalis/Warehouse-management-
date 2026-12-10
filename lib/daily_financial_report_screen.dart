@@ -166,15 +166,30 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         font: bold ? SragFonts.bold! : SragFonts.regular!,
         fontSize: bold ? 10 : 9,
       );
-      return pw.Directionality(
-        textDirection: direction,
-        child: pw.Row(children: [
-          pw.SizedBox(width: 8),
-          pw.Expanded(child: pw.Directionality(
-            textDirection: pw.TextDirection.ltr,
-            child: pw.Text(value.toString(), textAlign: pw.TextAlign.left, style: style),
-          )),
-        ]),
+      return pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 2),
+        child: pw.Directionality(
+          textDirection: direction,
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.SizedBox(
+                width: 145,
+                child: pw.Directionality(
+                  textDirection: direction,
+                  child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+                ),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Expanded(
+                child: pw.Directionality(
+                  textDirection: pw.TextDirection.ltr,
+                  child: pw.Text(value.toString(), textAlign: pw.TextAlign.left, style: style),
+                ),
+              ),
+            ],
+          ),
+        ),
       );
     }
     final title = tr('الإقفال والنتيجة المالية اليومية','Daily close & financial result','Clôture et résultat financier quotidien');
@@ -206,12 +221,34 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     ];
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      footer: (context) => pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text('Naeem Ali Saleh | +25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
-          pw.Text('${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
-        ],
+      footer: (context) => pw.Directionality(
+        textDirection: pw.TextDirection.ltr,
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              mainAxisSize: pw.MainAxisSize.min,
+              children: [
+                pw.Directionality(
+                  textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                  child: pw.Text(rtl ? 'المطوّر' : 'Developer', style: const pw.TextStyle(fontSize: 8)),
+                ),
+                pw.Text('Naeem Ali Saleh', style: const pw.TextStyle(fontSize: 7)),
+                pw.Text('+25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
+              ],
+            ),
+            pw.Row(children: [
+              pw.Directionality(
+                textDirection: direction,
+                child: pw.Text(tr('صفحة','Page','Page'), style: const pw.TextStyle(fontSize: 7)),
+              ),
+              pw.SizedBox(width: 4),
+              pw.Text('${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
+            ]),
+          ],
+        ),
       ),
       build: (context) => [
         pw.Directionality(textDirection: direction, child: pw.Column(
