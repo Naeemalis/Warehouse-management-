@@ -341,7 +341,6 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
       child: pw.Row(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text('$label: ', textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
           pw.Expanded(child: pw.Directionality(
             textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
             child: pw.Text(value?.toString() ?? '',
