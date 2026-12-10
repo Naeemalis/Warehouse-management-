@@ -2358,7 +2358,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
   pw.Widget developerPdfFooter(pw.Context context) {
-    final developerLabel = lang == 'fr' ? 'Développeur'
+    final developerLabel = lang == 'fr' ? 'Developer'
         : lang == 'en' ? 'Developer' : 'المطوّر';
     final pageLabel = lang == 'fr' ? 'Page' : lang == 'en' ? 'Page' : 'صفحة';
     return pw.Container(
@@ -2367,23 +2367,48 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       decoration: const pw.BoxDecoration(
         border: pw.Border(top: pw.BorderSide(color: PdfColors.grey500, width: 0.5)),
       ),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: pw.CrossAxisAlignment.end,
-        children: [
-          pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            mainAxisSize: pw.MainAxisSize.min,
-            children: [
-              pw.Text('$developerLabel: Naeem Ali Saleh',
-                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
-              pw.Text('+25377250484  |  engnaeemsaleh@gmail.com',
-                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-            ],
-          ),
-          pw.Text('$pageLabel ${context.pageNumber} / ${context.pagesCount}',
-            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
-        ],
+      child: pw.Directionality(
+        textDirection: pw.TextDirection.ltr,
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              mainAxisSize: pw.MainAxisSize.min,
+              children: [
+                pw.Directionality(
+                  textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                  child: pw.Text(developerLabel, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left,
+                    style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                ),
+                pw.Directionality(
+                  textDirection: pw.TextDirection.ltr,
+                  child: pw.Text('Naeem Ali Saleh',
+                    style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                ),
+                pw.Directionality(
+                  textDirection: pw.TextDirection.ltr,
+                  child: pw.Text('+25377250484  |  engnaeemsaleh@gmail.com',
+                    style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+                ),
+              ],
+            ),
+            pw.Row(children: [
+              pw.Directionality(
+                textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+                child: pw.Text(pageLabel,
+                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+              ),
+              pw.SizedBox(width: 4),
+              pw.Directionality(
+                textDirection: pw.TextDirection.ltr,
+                child: pw.Text('${context.pageNumber}/${context.pagesCount}',
+                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+              ),
+            ]),
+          ],
+        ),
       ),
     );
   }
