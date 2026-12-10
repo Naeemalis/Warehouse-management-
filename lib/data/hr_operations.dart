@@ -317,6 +317,27 @@ extension WmsHrOperations on WmsDatabase {
     return db.query('hr_employee_ledger',where:'employee_id=?',whereArgs:[employeeId],orderBy:'created_at DESC,id DESC');
   }
 
+  /// All-time attendance and approved advance summary for one employee.
+  Future<Map<String,Object?>> hrEmployeeAccountSummary(int employeeId) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT
+        (SELECT COUNT(DISTINCT substr(event_at,1,10))
+         FROM hr_attendance_events
+         WHERE employee_id=? AND event_type='check_in') AS attendance_days,
+        (SELECT COALESCE(SUM(amount_minor),0)
+         FROM hr_advances
+         WHERE employee_id=? AND status IN ('approved','deducted')) AS advance_total_minor,
+        (SELECT COALESCE(SUM(deducted_minor),0)
+         FROM hr_advances
+         WHERE employee_id=? AND status IN ('approved','deducted')) AS advance_recovered_minor,
+        (SELECT COALESCE(SUM(amount_minor-deducted_minor),0)
+         FROM hr_advances
+         WHERE employee_id=? AND status IN ('approved','deducted')) AS advance_balance_minor
+    ''', [employeeId, employeeId, employeeId, employeeId]);
+    return rows.isEmpty ? <String,Object?>{} : rows.first;
+  }
+
   Future<void> approveHrAdvance({required int advanceId, required int approverId}) async {
     final db = await database;
     await db.transaction((txn) async {
