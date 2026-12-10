@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Prepare embedded Arabic PDF fonts
+        run: |
+          python3 -m pip install --disable-pip-version-check fonttools==4.59.0
+          python3 tooling/prepare_pdf_fonts.py
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
