@@ -367,7 +367,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     );
   }
 
-  Future<Uint8List> _buildEmployeeLedgerPdf(Map<String,Object?> employee, List<Map<String,Object?>> rows) async {
+  Future<Uint8List> _buildEmployeeLedgerPdf(Map<String,Object?> employee, List<Map<String,Object?>> rows, Map<String,Object?> summary) async {
     await SragFonts.load();
     final profile = await db.companyProfile();
     final debit = rows.fold<int>(0, (sum, row) => sum + ((row['debit_minor'] as num?)?.toInt() ?? 0));
@@ -402,6 +402,11 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
             _employeePdfLabelValue(rtl ? 'رقم الموظف' : (widget.language == 'fr' ? 'N° employé' : 'Employee No.'), employee['employee_no'], style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
             _employeePdfLabelValue(rtl ? 'اسم الموظف' : (widget.language == 'fr' ? 'Nom employé' : 'Employee name'), employee['full_name'], valueIsRtl: rtl, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
             _employeePdfLabelValue(rtl ? 'تاريخ الطباعة' : (widget.language == 'fr' ? 'Date d’impression' : 'Print date'), DateTime.now().toIso8601String().substring(0,16), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'أيام الحضور' : (widget.language == 'fr' ? 'Jours de présence' : 'Attendance days'), summary['attendance_days'] ?? 0, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'إجمالي السلف المصروفة' : (widget.language == 'fr' ? 'Avances versées' : 'Advances issued'), _money(summary['advance_total_minor']), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'المسترد من السلف' : (widget.language == 'fr' ? 'Avances récupérées' : 'Advances recovered'), _money(summary['advance_recovered_minor']), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'رصيد السلف المتبقي' : (widget.language == 'fr' ? 'Solde des avances' : 'Outstanding advances'), _money(summary['advance_balance_minor']), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 9)),
+
             pw.SizedBox(height: 10),
             pw.Table(
               border: pw.TableBorder.all(color: PdfColors.grey700, width: 0.5),
@@ -430,30 +435,50 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     return pdf.save();
   }
 
-  Future<void> _printEmployeeLedger(Map<String,Object?> employee, List<Map<String,Object?>> rows) async {
+  Future<void> _printEmployeeLedger(Map<String,Object?> employee, List<Map<String,Object?>> rows, Map<String,Object?> summary) async {
     try {
-      final bytes = await _buildEmployeeLedgerPdf(employee, rows);
+      final bytes = await _buildEmployeeLedgerPdf(employee, rows, summary);
       await Printing.layoutPdf(name: 'employee-ledger-${employee['employee_no'] ?? employee['id']}.pdf', onLayout: (_) => bytes);
     } catch (e) {
       _message('${tr('تعذر إنشاء كشف الحساب','Could not create employee statement','Impossible de créer le relevé')}: $e');
     }
   }
   Future<void> _showEmployeeLedger(Map<String,Object?> employee) async {
-    final rows=await db.hrEmployeeLedger(employee['id'] as int);
+    final employeeId=employee['id'] as int;
+    final values=await Future.wait([
+      db.hrEmployeeLedger(employeeId),
+      db.hrEmployeeAccountSummary(employeeId),
+    ]);
+    final rows=values[0] as List<Map<String,Object?>>;
+    final summary=values[1] as Map<String,Object?>;
     if(!mounted)return;
     await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
       title:Text('${tr('كشف حساب الموظف','Employee ledger','Grand livre employé')}: ${employee['full_name']}'),
-      content:SizedBox(width:480,height:420,child:rows.isEmpty?Center(child:Text(tr('لا توجد حركات','No ledger entries','Aucune écriture'))):ListView(children:rows.map((r)=>ListTile(
-        dense:true,title:Text('${r['description']}'),
-        subtitle:Text('${r['created_at']} · ${r['entry_type']}'),
-        trailing:Text('${_money(r['debit_minor'])} / ${_money(r['credit_minor'])}'),
-      )).toList())),
+      content:SizedBox(width:480,height:520,child:Column(children:[
+        Wrap(spacing:8,runSpacing:8,children:[
+          _employeeSummaryChip(tr('أيام الحضور','Attendance days','Jours de présence'), '${summary['attendance_days'] ?? 0}'),
+          _employeeSummaryChip(tr('إجمالي السلف','Advances issued','Avances versées'), _money(summary['advance_total_minor'])),
+          _employeeSummaryChip(tr('المسترد','Recovered','Récupéré'), _money(summary['advance_recovered_minor'])),
+          _employeeSummaryChip(tr('المتبقي','Outstanding','Restant'), _money(summary['advance_balance_minor'])),
+        ]),
+        const Divider(),
+        Expanded(child:rows.isEmpty?Center(child:Text(tr('لا توجد حركات مالية','No financial entries','Aucune écriture financière'))):ListView(children:rows.map((r)=>ListTile(
+          dense:true,title:Text('${r['description']}'),
+          subtitle:Text('${r['created_at']} · ${r['entry_type']}'),
+          trailing:Text('${_money(r['debit_minor'])} / ${_money(r['credit_minor'])}'),
+        )).toList())),
+      ])),
       actions:[
-        OutlinedButton.icon(onPressed:()=>_printEmployeeLedger(employee,rows),icon:const Icon(Icons.print),label:Text(tr('طباعة الكشف','Print statement','Imprimer le relevé'))),
+        OutlinedButton.icon(onPressed:()=>_printEmployeeLedger(employee,rows,summary),icon:const Icon(Icons.print),label:Text(tr('طباعة الكشف','Print statement','Imprimer le relevé'))),
         TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer'))),
       ],
     ));
   }
+
+  Widget _employeeSummaryChip(String label, String value) => Chip(
+    label:Text('$label: $value'),
+    visualDensity:VisualDensity.compact,
+  );
 
   Future<void> _approveAdvance(Map<String,Object?> advance) async {
     try {
