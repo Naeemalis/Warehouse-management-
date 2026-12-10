@@ -2298,7 +2298,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: labelStyle),
               ),
             ),
-            pw.Text(': ', style: labelStyle),
+            pw.SizedBox(width: 8),
             pw.Expanded(
               child: pw.Directionality(
                 textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
