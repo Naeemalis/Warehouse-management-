@@ -9,7 +9,6 @@ import 'package:flutter_globe_picker/flutter_globe_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'package:srag_printer/srag_printer.dart';
 import 'pdf_fonts.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:sqflite/sqflite.dart';
