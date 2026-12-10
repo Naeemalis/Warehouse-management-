@@ -176,21 +176,42 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
 
   Future<void> _editEmployeeShift(Map<String,Object?> employee) async {
     final id=employee['id'] as int;
+    final empNo=TextEditingController(text:'${employee['employee_no']}');
+    final fullName=TextEditingController(text:'${employee['full_name']}');
+    final phone=TextEditingController(text:'${employee['phone']??''}');
+    final address=TextEditingController(text:'${employee['address']??''}');
+    final job=TextEditingController(text:'${employee['job_title']??''}');
+    final salary=TextEditingController(text:((employee['base_salary_minor'] as num).toDouble()/1000).toString());
     final assignment=await db.hrCurrentWorkAssignment(id);
     final location=TextEditingController(text:'${assignment?['work_location']??''}');
     final start=TextEditingController(text:'${assignment?['work_start']??'08:00'}');
     final end=TextEditingController(text:'${assignment?['work_end']??'16:00'}');
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text(tr('تعديل مكان وفترة العمل','Edit work location and shift','Modifier lieu et horaire')),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[
+      title:Text(tr('تعديل بيانات الموظف والدوام','Edit employee profile and shift','Modifier profil et horaire')),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:empNo,decoration:InputDecoration(labelText:tr('رقم الموظف','Employee number','Numéro employé'))),
+        TextField(controller:fullName,decoration:InputDecoration(labelText:tr('اسم الموظف','Full name','Nom complet'))),
+        TextField(controller:phone,decoration:InputDecoration(labelText:tr('الهاتف','Phone','Téléphone'))),
+        TextField(controller:address,decoration:InputDecoration(labelText:tr('العنوان','Address','Adresse'))),
+        TextField(controller:job,decoration:InputDecoration(labelText:tr('الوظيفة','Job title','Poste'))),
+        TextField(controller:salary,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الأجر اليومي أو الشهري','Daily or monthly wage','Salaire'))),
         TextField(controller:location,decoration:InputDecoration(labelText:tr('مكان العمل','Work location','Lieu de travail'))),
         TextField(controller:start,decoration:InputDecoration(labelText:tr('بداية الدوام HH:MM','Shift start HH:MM','Début HH:MM'))),
         TextField(controller:end,decoration:InputDecoration(labelText:tr('نهاية الدوام HH:MM','Shift end HH:MM','Fin HH:MM'))),
-      ]),
+      ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('حفظ','Save','Enregistrer')))],
     ));
-    if(ok==true){try{await db.saveHrWorkAssignment(employeeId:id,workLocation:location.text,workStart:start.text,workEnd:end.text,workDays:[1,2,3,4,5,6],effectiveFrom:DateTime.now().toIso8601String().substring(0,10),createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);await refresh();}catch(e){_message(e.toString());}}
-    location.dispose();start.dispose();end.dispose();
+    if(ok==true){try{await db.updateHrEmployeeProfile(employeeId:id,employeeNo:empNo.text,fullName:fullName.text,phone:phone.text,address:address.text,jobTitle:job.text,departmentId:employee['department_id'] as int?,payType:employee['pay_type'] as String,baseSalaryMinor:_moneyMinor(salary.text));await db.saveHrWorkAssignment(employeeId:id,workLocation:location.text,workStart:start.text,workEnd:end.text,workDays:[1,2,3,4,5,6],effectiveFrom:DateTime.now().toIso8601String().substring(0,10),createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);await refresh();}catch(e){_message(e.toString());}}
+    empNo.dispose();fullName.dispose();phone.dispose();address.dispose();job.dispose();salary.dispose();location.dispose();start.dispose();end.dispose();
+  }
+
+  Future<void> _archiveEmployee(Map<String,Object?> employee) async {
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('أرشفة الموظف','Archive employee','Archiver employé')),
+      content:Text(tr('سيتم إيقاف الموظف ومنع تسجيل حضوره الجديد مع الاحتفاظ بكشوف حسابه ورواتبه السابقة.','The employee will be deactivated while all historical attendance and payroll records are preserved.','Employé désactivé; historique conservé.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('تأكيد الأرشفة','Confirm archive','Confirmer')))],
+    ));
+    if(ok==true){try{await db.deactivateHrEmployee(employee['id'] as int);await refresh();}catch(e){_message(e.toString());}}
   }
 
   Future<void> _approveMissingCheckout(Map<String,Object?> event) async {
@@ -747,7 +768,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
               leading:const CircleAvatar(child:Icon(Icons.person)),
               title:Text('${e['full_name']}'),
               subtitle:Text('${e['employee_no']} · ${e['job_title']??''} · ${e['pay_type']=='daily'?tr('يومي','Daily','Journalier'):tr('شهري','Monthly','Mensuel')}'),
-              trailing:Wrap(children:[Text(_money(e['base_salary_minor']),style:const TextStyle(fontWeight:FontWeight.w600)),IconButton(tooltip:tr('تعديل مكان وفترة العمل','Edit shift','Modifier horaire'),icon:const Icon(Icons.schedule),onPressed:()=>_editEmployeeShift(e)),IconButton(tooltip:tr('كشف الحساب','Employee ledger','Grand livre'),icon:const Icon(Icons.receipt_long),onPressed:()=>_showEmployeeLedger(e))]),
+              trailing:Wrap(children:[Text(_money(e['base_salary_minor']),style:const TextStyle(fontWeight:FontWeight.w600)),IconButton(tooltip:tr('تعديل بيانات الموظف والدوام','Edit employee','Modifier'),icon:const Icon(Icons.edit),onPressed:()=>_editEmployeeShift(e)),IconButton(tooltip:tr('أرشفة الموظف','Archive employee','Archiver'),icon:const Icon(Icons.person_off),onPressed:()=>_archiveEmployee(e)),IconButton(tooltip:tr('كشف الحساب','Employee ledger','Grand livre'),icon:const Icon(Icons.receipt_long),onPressed:()=>_showEmployeeLedger(e))]),
             )),
           ]))),
           Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
