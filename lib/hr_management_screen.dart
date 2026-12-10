@@ -218,29 +218,47 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
 
   Future<void> _addAdvance() async {
     if(employees.isEmpty){_message(tr('أضف موظفاً أولاً','Add an employee first','Ajoutez d’abord un employé'));return;}
-    int employeeId=employees.first['id'] as int;
+    int? employeeId;
     final amount=TextEditingController();
     final installment=TextEditingController();
     final reason=TextEditingController();
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
       title:Text(tr('تسجيل سلفة موظف','Record employee advance','Enregistrer une avance')),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         DropdownButtonFormField<int>(
           value:employeeId,
-          items:employees.map((e)=>DropdownMenuItem(value:e['id'] as int,child:Text('${e['full_name']}'))).toList(),
-          onChanged:(v){if(v!=null)setDialog(()=>employeeId=v);},
+          decoration:InputDecoration(
+            labelText:tr('صاحب السلفة','Employee receiving the advance','Employé bénéficiaire'),
+            hintText:tr('حدد الموظف صراحةً','Select the employee explicitly','Sélectionnez explicitement l’employé'),
+          ),
+          items:employees.map((e)=>DropdownMenuItem(
+            value:e['id'] as int,
+            child:Text('${e['employee_no']} · ${e['full_name']}'),
+          )).toList(),
+          onChanged:(v)=>setDialog(()=>employeeId=v),
         ),
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قيمة السلفة','Advance amount','Montant de l’avance'))),
         TextField(controller:installment,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('قسط الخصم من كل راتب (اتركه فارغاً للرصيد كاملاً)','Deduction per payroll (blank = full balance)','Retenue par paie (vide = solde total)'))),
         TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب السلفة','Reason','Motif'))),
-      ]),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إرسال للاعتماد','Submit for approval','Soumettre')))],
+      ])),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),
+        FilledButton(
+          onPressed:employeeId==null?null:()=>Navigator.pop(ctx,true),
+          child:Text(tr('إرسال للاعتماد','Submit for approval','Soumettre')),
+        ),
+      ],
     )));
     if(ok==true){
-      try {
-        await db.createHrAdvance(employeeId:employeeId,amountMinor:_moneyMinor(amount.text),reason:reason.text,installmentMinor:installment.text.trim().isEmpty?0:_moneyMinor(installment.text),createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);
-        await refresh();
-      } catch(e) { _message(e.toString()); }
+      final selectedEmployeeId=employeeId;
+      if(selectedEmployeeId==null){
+        _message(tr('يجب تحديد الموظف صاحب السلفة','Select the employee receiving the advance','Sélectionnez l’employé bénéficiaire'));
+      } else {
+        try {
+          await db.createHrAdvance(employeeId:selectedEmployeeId,amountMinor:_moneyMinor(amount.text),reason:reason.text,installmentMinor:installment.text.trim().isEmpty?0:_moneyMinor(installment.text),createdBy:(widget.currentUser['id'] as num?)?.toInt()??1);
+          await refresh();
+        } catch(e) { _message(e.toString()); }
+      }
     }
     amount.dispose();installment.dispose();reason.dispose();
   }
