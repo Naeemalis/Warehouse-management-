@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:srag_printer/srag_printer.dart';
+import 'pdf_fonts.dart';
 import 'attendance_signature_pad.dart';
 import 'data/hr_operations.dart';
 import 'data/wms_database.dart';
@@ -366,7 +367,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
 
   pw.Widget _employeePdfCell(Object? value, {pw.TextStyle? style, bool bold = false}) {
     final text = value?.toString() ?? '';
-    final hasArabic = RegExp(r'[\\u0600-\\u06FF]').hasMatch(text);
+    final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(text);
     return pw.Padding(
       padding: const pw.EdgeInsets.all(5),
       child: pw.Directionality(
@@ -374,14 +375,14 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
         child: pw.Text(text,
           textAlign: hasArabic ? pw.TextAlign.right : pw.TextAlign.left,
           style: style ?? pw.TextStyle(
-            font: bold ? SragFonts.bold! : SragFonts.regular!, fontSize: 8),
+            font: bold ? NaeemPdfFonts.bold! : NaeemPdfFonts.regular!, fontSize: 8),
         ),
       ),
     );
   }
 
   Future<Uint8List> _buildEmployeeLedgerPdf(Map<String,Object?> employee, List<Map<String,Object?>> rows, Map<String,Object?> summary) async {
-    await SragFonts.load();
+    await NaeemPdfFonts.load();
     final profile = await db.companyProfile();
     final debit = rows.fold<int>(0, (sum, row) => sum + ((row['debit_minor'] as num?)?.toInt() ?? 0));
     final credit = rows.fold<int>(0, (sum, row) => sum + ((row['credit_minor'] as num?)?.toInt() ?? 0));
@@ -426,21 +427,21 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
             if ((profile['company_name'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_name']!, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 18))),
+              pw.Center(child: pw.Text(profile['company_name']!, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 18))),
             if ((profile['company_address'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_address']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+              pw.Center(child: pw.Text(profile['company_address']!, style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             if ((profile['company_phone'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_phone']!, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 8))),
+              pw.Center(child: pw.Text(profile['company_phone']!, style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             pw.SizedBox(height: 10),
-            pw.Center(child: pw.Text(title, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 16))),
+            pw.Center(child: pw.Text(title, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 16))),
             pw.SizedBox(height: 8),
-            _employeePdfLabelValue(rtl ? 'رقم الموظف' : (widget.language == 'fr' ? 'N° employé' : 'Employee No.'), employee['employee_no'], style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
-            _employeePdfLabelValue(rtl ? 'اسم الموظف' : (widget.language == 'fr' ? 'Nom employé' : 'Employee name'), employee['full_name'], valueIsRtl: rtl, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 10)),
-            _employeePdfLabelValue(rtl ? 'تاريخ الطباعة' : (widget.language == 'fr' ? 'Date d’impression' : 'Print date'), DateTime.now().toIso8601String().substring(0,16), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            _employeePdfLabelValue(rtl ? 'أيام الحضور' : (widget.language == 'fr' ? 'Jours de présence' : 'Attendance days'), summary['attendance_days'] ?? 0, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            _employeePdfLabelValue(rtl ? 'إجمالي السلف المصروفة' : (widget.language == 'fr' ? 'Avances versées' : 'Advances issued'), _money(summary['advance_total_minor']), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            _employeePdfLabelValue(rtl ? 'المسترد من السلف' : (widget.language == 'fr' ? 'Avances récupérées' : 'Advances recovered'), _money(summary['advance_recovered_minor']), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            _employeePdfLabelValue(rtl ? 'رصيد السلف المتبقي' : (widget.language == 'fr' ? 'Solde des avances' : 'Outstanding advances'), _money(summary['advance_balance_minor']), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'رقم الموظف' : (widget.language == 'fr' ? 'N° employé' : 'Employee No.'), employee['employee_no'], style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 10)),
+            _employeePdfLabelValue(rtl ? 'اسم الموظف' : (widget.language == 'fr' ? 'Nom employé' : 'Employee name'), employee['full_name'], valueIsRtl: rtl, style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 10)),
+            _employeePdfLabelValue(rtl ? 'تاريخ الطباعة' : (widget.language == 'fr' ? 'Date d’impression' : 'Print date'), DateTime.now().toIso8601String().substring(0,16), style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'أيام الحضور' : (widget.language == 'fr' ? 'Jours de présence' : 'Attendance days'), summary['attendance_days'] ?? 0, style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'إجمالي السلف المصروفة' : (widget.language == 'fr' ? 'Avances versées' : 'Advances issued'), _money(summary['advance_total_minor']), style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'المسترد من السلف' : (widget.language == 'fr' ? 'Avances récupérées' : 'Advances recovered'), _money(summary['advance_recovered_minor']), style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'رصيد السلف المتبقي' : (widget.language == 'fr' ? 'Solde des avances' : 'Outstanding advances'), _money(summary['advance_balance_minor']), style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 9)),
 
             pw.SizedBox(height: 10),
             pw.Table(
@@ -449,20 +450,20 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
               children: [
                 pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey200), children: [
                   for (final label in (rtl ? ['التاريخ','البيان','مدين','دائن'] : (widget.language == 'fr' ? ['Date','Description','Débit','Crédit'] : ['Date','Description','Debit','Credit'])))
-                    _employeePdfCell(label, bold: true, style: pw.TextStyle(font: SragFonts.bold!, fontSize: 8)),
+                    _employeePdfCell(label, bold: true, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8)),
                 ]),
                 ...rows.map((row) => pw.TableRow(children: [
                   '${row['created_at'] ?? ''}'.split('.').first,
                   '${row['description'] ?? _ledgerLabel('${row['entry_type'] ?? ''}')}',
                   _money(row['debit_minor']),
                   _money(row['credit_minor']),
-                ].map((value) => _employeePdfCell(value, style: pw.TextStyle(font: SragFonts.regular!, fontSize: 7))).toList())),
+                ].map((value) => _employeePdfCell(value, style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 7))).toList())),
               ],
             ),
             pw.SizedBox(height: 10),
-            _employeePdfLabelValue(rtl ? 'إجمالي المدين' : (widget.language == 'fr' ? 'Total débit' : 'Total debit'), _money(debit), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            _employeePdfLabelValue(rtl ? 'إجمالي الدائن' : (widget.language == 'fr' ? 'Total crédit' : 'Total credit'), _money(credit), style: pw.TextStyle(font: SragFonts.regular!, fontSize: 9)),
-            _employeePdfLabelValue(rtl ? 'الرصيد (الدائن - المدين)' : (widget.language == 'fr' ? 'Solde (crédit - débit)' : 'Balance (credit - debit)'), _money(balance), style: pw.TextStyle(font: SragFonts.bold!, fontSize: 11)),
+            _employeePdfLabelValue(rtl ? 'إجمالي المدين' : (widget.language == 'fr' ? 'Total débit' : 'Total debit'), _money(debit), style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'إجمالي الدائن' : (widget.language == 'fr' ? 'Total crédit' : 'Total credit'), _money(credit), style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 9)),
+            _employeePdfLabelValue(rtl ? 'الرصيد (الدائن - المدين)' : (widget.language == 'fr' ? 'Solde (crédit - débit)' : 'Balance (credit - debit)'), _money(balance), style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 11)),
           ],
         )),
       ],
