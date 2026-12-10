@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'wms_database.dart';
 extension HrScheduleOperations on WmsDatabase {
  Future<void> saveHrWorkAssignment({required int employeeId,required String workLocation,required String workStart,required String workEnd,required List<int> workDays,required String effectiveFrom,required int createdBy}) async {
-  final re=RegExp(r'^([01]\d|2[0-3]):[0-5]\d;
+  final re=RegExp(r'^([01]\\d|2[0-3]):[0-5]\\d$');
   if(workLocation.trim().isEmpty||!re.hasMatch(workStart)||!re.hasMatch(workEnd)||workStart==workEnd||workDays.isEmpty||workDays.any((d)=>d<1||d>7)) throw ArgumentError('Enter valid work location, shift times and working days');
   final db=await database;
   await db.transaction((t) async {
