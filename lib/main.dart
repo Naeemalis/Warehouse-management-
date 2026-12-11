@@ -14,7 +14,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
-import 'data/daily_backup_service.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
 import 'supply_chain_screen.dart';
@@ -443,10 +442,8 @@ class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await DailyBackupService.initialize();
   await GlobeData.load();
   final database = await WmsDatabase.instance.database;
-  await DailyBackupService.createBackupIfDue();
   final languageRows = await database.query(
     'app_settings',
     columns: ['setting_value'],
