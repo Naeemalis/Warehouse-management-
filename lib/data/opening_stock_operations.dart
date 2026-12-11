@@ -93,6 +93,63 @@ extension WmsOpeningStockOperations on WmsDatabase {
     });
   }
 
+
+  /// Imports opening stock rows into a draft session. Expected columns:
+  /// product_code, product_name, unit_name, quantity, unit_cost, expiry_date.
+  /// Each valid row is inserted independently; invalid rows are reported.
+  Future<Map<String,Object?>> importOpeningStockRows({
+    required int sessionId,
+    required List<Map<String,String>> rows,
+  }) async {
+    final db=await database;
+    var inserted=0, skipped=0;
+    final errors=<String>[];
+    await db.transaction((txn) async {
+      final sessions=await txn.query('opening_stock_sessions',where:'id=?',whereArgs:[sessionId],limit:1);
+      if(sessions.isEmpty || sessions.first['status']!='draft') {
+        throw StateError('Only a draft opening stock session can receive imported rows');
+      }
+      for(var i=0;i<rows.length;i++) {
+        final row=rows[i];
+        try {
+          final code=(row['product_code']??row['code']??'').trim();
+          final name=(row['product_name']??row['name']??'').trim();
+          final unitName=(row['unit_name']??row['unit']??'').trim();
+          final quantity=double.tryParse((row['quantity']??'').trim().replaceAll(',','.'));
+          final cost=double.tryParse((row['unit_cost']??row['cost']??'').trim().replaceAll(',','.'));
+          final expiry=(row['expiry_date']??'').trim();
+          if(code.isEmpty && name.isEmpty) throw const FormatException('product_code or product_name is required');
+          if(unitName.isEmpty) throw const FormatException('unit_name is required');
+          if(quantity==null || !quantity.isFinite || quantity<=0) throw const FormatException('quantity must be greater than zero');
+          if(cost==null || !cost.isFinite || cost<0) throw const FormatException('unit_cost must be zero or greater');
+          if(expiry.isNotEmpty && DateTime.tryParse(expiry)==null) throw const FormatException('expiry_date must use YYYY-MM-DD');
+          List<Map<String,Object?>> products=[];
+          if(code.isNotEmpty) products=await txn.query('products',where:'code=? AND is_active=1',whereArgs:[code],limit:2);
+          if(products.isEmpty && name.isNotEmpty) products=await txn.query('products',where:'name=? COLLATE NOCASE AND is_active=1',whereArgs:[name],limit:2);
+          if(products.length!=1) throw StateError(products.isEmpty?'product not found':'product code/name is ambiguous');
+          final product=products.first;
+          final units=await txn.query('product_units',where:'product_id=? AND unit_name=? AND is_active=1',whereArgs:[product['id'],unitName],limit:2);
+          if(units.length!=1) throw StateError('unit not found or ambiguous for product');
+          final factor=(units.first['factor_to_base'] as num).toDouble();
+          await txn.insert('opening_stock_lines',{
+            'session_id':sessionId,'product_id':product['id'],
+            'product_name_snapshot':product['name'],'unit_name_snapshot':unitName,
+            'entered_quantity':quantity,'factor_to_base_snapshot':factor,
+            'base_quantity':quantity*factor,'unit_cost_minor':(cost*1000).round(),
+            'expiry_date':expiry.isEmpty?null:expiry,
+            'created_at':DateTime.now().toIso8601String(),
+          });
+          inserted++;
+        } catch(e) {
+          skipped++;
+          errors.add('Row ${i+2}: ${e.toString()}');
+        }
+      }
+    });
+    return {'inserted':inserted,'skipped':skipped,'errors':errors};
+  }
+
+
   Future<void> approveOpeningStockSession({
     required int sessionId,
     required int approvedBy,
