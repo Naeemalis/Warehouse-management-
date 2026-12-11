@@ -445,36 +445,24 @@ extension WmsHrOperations on WmsDatabase {
           paidLeaveDays+=end.difference(start).inDays+1;
         }
         final periodDays=DateTime.parse(periodEnd).difference(DateTime.parse(periodStart)).inDays+1;
-        final absenceDays=(periodDays-attended-paidLeaveDays).clamp(0,periodDays);
+        final absenceDays=(scheduledWorkdays-attended-paidLeaveDays).clamp(0,scheduledWorkdays);
         final payType=employee['pay_type'] as String;
         final rate=employee['base_salary_minor'] as int;
-        final paidDays=(attended+paidLeaveDays).clamp(0,periodDays).toInt();
+        final paidDays=(attended+paidLeaveDays).clamp(0,scheduledWorkdays).toInt();
         var monthlyBase=0;
         var absenceDeduction=0;
         if(payType=='monthly'){
-          // Prorate every calendar day using the actual length of its month (28/29/30/31).
+          // Monthly salary is prorated by actual calendar days (28/29/30/31).
+          // Absence count still follows the configured working-day schedule.
           var day=DateTime.parse(periodStart);
           final end=DateTime.parse(periodEnd);
-          final attendedDates=daily.entries
-            .where((entry)=>entry.value.contains('check_in')&&entry.value.contains('check_out'))
-            .map((entry)=>entry.key).toSet();
-          final paidLeaveDates=<String>{};
-          for(final leave in leaves){
-            var leaveDay=DateTime.parse(leave['start_date'] as String);
-            final leaveEnd=DateTime.parse(leave['end_date'] as String);
-            while(!leaveDay.isAfter(leaveEnd) && !leaveDay.isAfter(end)){
-              if(!leaveDay.isBefore(DateTime.parse(periodStart))) paidLeaveDates.add(leaveDay.toIso8601String().substring(0,10));
-              leaveDay=leaveDay.add(const Duration(days:1));
-            }
-          }
           while(!day.isAfter(end)){
             final monthDays=DateTime(day.year,day.month+1,0).day;
-            final dailyRate=(rate/monthDays).round();
-            monthlyBase+=dailyRate;
-            final key=day.toIso8601String().substring(0,10);
-            if(!attendedDates.contains(key)&&!paidLeaveDates.contains(key)) absenceDeduction+=dailyRate;
+            monthlyBase+=(rate/monthDays).round();
             day=day.add(const Duration(days:1));
           }
+          final monthDays=DateTime(DateTime.parse(periodStart).year,DateTime.parse(periodStart).month+1,0).day;
+          absenceDeduction=((rate/monthDays)*absenceDays).round();
         }
         final base=payType=='daily' ? rate*paidDays : monthlyBase;
         final components=await txn.query('hr_salary_components',
