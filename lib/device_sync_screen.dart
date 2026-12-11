@@ -24,6 +24,24 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   List<Map<String,Object?>> devices = [];
   String status = '';
   String deviceRole = 'cashier';
+  String hostConnectionMode = 'hotspot';
+  String clientConnectionMode = 'hotspot';
+  String? selectedAddress;
+
+  static const connectionModes = <String, String>{
+    'hotspot': 'نقطة اتصال الهاتف',
+    'wifi': 'شبكة Wi-Fi',
+    'lan': 'الشبكة المحلية LAN',
+    'sim': 'بيانات SIM / الإنترنت',
+  };
+
+  String modeLabel(String mode) => switch (mode) {
+    'hotspot' => tr('نقطة اتصال الهاتف','Phone hotspot','Point d’accès du téléphone'),
+    'wifi' => 'Wi-Fi',
+    'lan' => tr('الشبكة المحلية LAN','Local network LAN','Réseau local LAN'),
+    'sim' => tr('بيانات SIM / الإنترنت','SIM mobile data / Internet','Données SIM / Internet'),
+    _ => mode,
+  };
 
   bool get ar => widget.language == 'ar';
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
@@ -50,7 +68,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       if (!mounted) return;
       setState(() {
         pairingCode = code;
-        addresses = ips;
+        addresses = ips;\n        selectedAddress = ips.isNotEmpty ? ips.first : null;
         status = tr('الخادم يعمل. فعّل نقطة الاتصال أولاً.','Host is running. Enable Android hotspot first.','Le serveur fonctionne. Activez d’abord le point d’accès.');
       });
     } catch (e) {
@@ -74,7 +92,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onDetect: (capture) {
               for (final barcode in capture.barcodes) {
                 final value = barcode.rawValue;
-                if (value != null && value.startsWith('NWM1|')) {
+                if (value != null && value.startsWith('NWM2|')) {
                   Navigator.of(dialogContext).pop(value);
                   break;
                 }
@@ -150,10 +168,37 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('الهاتف الرئيسي – المدير','Main phone – Administrator','Téléphone principal – Administrateur'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           Text(tr(
-            'فعّل نقطة اتصال الهاتف من إعدادات Android، ثم شغّل خادم NaeemSoft هنا. أبقِ الشاشة مفتوحة أثناء الربط.',
-            'Enable Android hotspot in system settings, then start the NaeemSoft host here. Keep this screen open while pairing.',
-            'Activez le point d’accès Android, puis démarrez le serveur NaeemSoft ici. Gardez cet écran ouvert pendant l’association.',
+            'اختر نوع الاتصال أولاً. سيُنشأ رمز QR مستقل للطريقة المختارة. أبقِ الهاتفين على الشبكة المناسبة أثناء الربط.',
+            'Choose the connection type first. A separate QR code is generated for the selected method.',
+            'Choisissez d’abord le type de connexion. Un QR distinct sera généré pour la méthode choisie.',
           )),
+          const SizedBox(height:10),
+          DropdownButtonFormField<String>(
+            value: hostConnectionMode,
+            decoration: InputDecoration(labelText: tr('طريقة اتصال الهاتف الرئيسي','Main phone connection method','Méthode de connexion du téléphone principal')),
+            items: [
+              for (final mode in ['hotspot','wifi','lan','sim'])
+                DropdownMenuItem(value: mode, child: Text(modeLabel(mode))),
+            ],
+            onChanged: (v) => setState(() => hostConnectionMode = v ?? 'hotspot'),
+          ),
+          if (hostConnectionMode == 'sim')
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                tr('الاتصال عبر بيانات SIM يتطلب خادم وسيطًا آمنًا على الإنترنت. هذه البنية غير مهيأة في المشروع حاليًا؛ لذلك لن نعرض QR غير قابل للعمل.',
+                   'SIM Internet connectivity requires a secure relay server. That infrastructure is not configured yet, so no non-working QR will be shown.',
+                   'La connexion Internet SIM nécessite un relais sécurisé. Cette infrastructure n’est pas encore configurée; aucun QR non fonctionnel ne sera affiché.'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (hostConnectionMode != 'sim' && addresses.isNotEmpty)
+            DropdownButtonFormField<String>(
+              value: selectedAddress,
+              decoration: InputDecoration(labelText: tr('عنوان الشبكة لهذا الاتصال','Network address for this connection','Adresse réseau pour cette connexion')),
+              items: addresses.map((ip) => DropdownMenuItem(value: ip, child: Text(ip))).toList(),
+              onChanged: (v) => setState(() => selectedAddress = v),
+            ),
           const SizedBox(height:10),
           FilledButton.icon(
             onPressed:busy||service.isHosting?null:_startHost,
@@ -162,18 +207,25 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           ),
           if(pairingCode!=null)...[
             Text(tr('امسح صورة QR من الهاتفين الآخرين للاتصال','Scan this QR image from the other two phones to connect','Scannez cette image QR depuis les deux autres téléphones pour vous connecter')),
-            ...addresses.map((ip) {
-              final connectionCode = 'NWM1|http://' + ip + ':8787|' + pairingCode!;
-              return Center(child:Padding(
-                padding:const EdgeInsets.symmetric(vertical:12),
-                child:Column(children:[
-                  QrImageView(data:connectionCode,size:230,backgroundColor:Colors.white),
-                  const SizedBox(height:8),
-                  SelectableText(ip + ':8787',textAlign:TextAlign.center),
-                  IconButton(tooltip:tr('نسخ كود الاتصال','Copy connection code','Copier le code'),onPressed:()=>Clipboard.setData(ClipboardData(text:connectionCode)),icon:const Icon(Icons.copy)),
-                ]),
-              ));
-            }),
+            if (hostConnectionMode != 'sim' && selectedAddress != null) ...[
+              Builder(builder: (context) {
+                final connectionCode = 'NWM2|' + hostConnectionMode + '|http://' + selectedAddress! + ':8787|' + pairingCode!;
+                return Center(child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(children: [
+                    Text(modeLabel(hostConnectionMode), style: Theme.of(context).textTheme.titleMedium),
+                    QrImageView(data: connectionCode, size: 230, backgroundColor: Colors.white),
+                    const SizedBox(height: 8),
+                    SelectableText(selectedAddress! + ':8787', textAlign: TextAlign.center),
+                    IconButton(
+                      tooltip: tr('نسخ كود الاتصال','Copy connection code','Copier le code'),
+                      onPressed: () => Clipboard.setData(ClipboardData(text: connectionCode)),
+                      icon: const Icon(Icons.copy),
+                    ),
+                  ]),
+                ));
+              }),
+            ],
             Text(tr(
               'على كل هاتف تابع: الصق كود الاتصال كاملًا في الخانة أدناه. يجب أن تكون الهواتف على الشبكة المحلية نفسها أثناء الربط.',
               'On each client phone, paste the complete connection code below. Phones must be on the same local network while pairing.',
@@ -187,8 +239,26 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('تسجيل هاتف تابع','Register a client phone','Enregistrer un téléphone client'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
+          DropdownButtonFormField<String>(
+            value: clientConnectionMode,
+            decoration: InputDecoration(labelText: tr('اختر طريقة الاتصال','Choose connection method','Choisir le type de connexion')),
+            items: [
+              for (final mode in ['hotspot','wifi','lan','sim'])
+                DropdownMenuItem(value: mode, child: Text(modeLabel(mode))),
+            ],
+            onChanged: (v) => setState(() => clientConnectionMode = v ?? 'hotspot'),
+          ),
+          if (clientConnectionMode == 'sim')
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(tr(
+                'اتصال SIM يحتاج خادمًا وسيطًا آمنًا. لم يتم تفعيله بعد.',
+                'SIM connection needs a secure relay server and is not enabled yet.',
+                'La connexion SIM nécessite un relais sécurisé et n’est pas encore activée.',
+              ), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
           OutlinedButton.icon(
-            onPressed:busy?null:_scanConnectionQr,
+            onPressed:busy || clientConnectionMode == 'sim' ? null : _scanConnectionQr,
             icon:const Icon(Icons.qr_code_scanner),
             label:Text(tr('مسح QR للاتصال','Scan QR to connect','Scanner le QR pour se connecter')),
           ),
