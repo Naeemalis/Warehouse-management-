@@ -444,7 +444,6 @@ extension WmsHrOperations on WmsDatabase {
           final end=DateTime.parse(leave['end_date'] as String).isAfter(DateTime.parse(periodEnd))?DateTime.parse(periodEnd):DateTime.parse(leave['end_date'] as String);
           paidLeaveDays+=end.difference(start).inDays+1;
         }
-        final periodDays=DateTime.parse(periodEnd).difference(DateTime.parse(periodStart)).inDays+1;
         final absenceDays=(scheduledWorkdays-attended-paidLeaveDays).clamp(0,scheduledWorkdays);
         final payType=employee['pay_type'] as String;
         final rate=employee['base_salary_minor'] as int;
