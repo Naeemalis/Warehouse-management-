@@ -15,6 +15,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/daily_backup_service.dart';
+import 'data/device_sync_service.dart';
 import 'data/access_control.dart';
 import 'product_market_analytics_screen.dart';
 import 'supply_chain_screen.dart';
