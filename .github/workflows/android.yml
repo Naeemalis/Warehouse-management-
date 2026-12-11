@@ -43,7 +43,7 @@ jobs:
           PY
       - name: Apply NaeemSoft WMS app name and launcher icon
         run: python3 tooling/generate_android_branding.py
-      - name: Configure local hotspot networking permissions
+      - name: Configure camera and local-network permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -53,6 +53,7 @@ jobs:
           permissions = [
               'android.permission.INTERNET',
               'android.permission.ACCESS_NETWORK_STATE',
+              'android.permission.CAMERA',
           ]
           for permission in permissions:
               tag = f'<uses-permission android:name="{permission}" />'
@@ -65,7 +66,7 @@ jobs:
               if count != 1:
                   raise SystemExit('Could not configure Android application networking')
           manifest.write_text(text)
-          print('Configured Android local-network permissions')
+          print('Configured Android camera and local-network permissions')
           PY
       - name: Remove generated sample widget test
         run: rm -f test/widget_test.dart
