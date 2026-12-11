@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'wms_database.dart';
+import 'device_sync_service.dart';
 
 const String _dailyBackupTask = 'naeemsoftWmsDailyBackup';
 const String _dailyBackupUniqueName = 'naeemsoft-wms-daily-backup';
@@ -17,6 +18,8 @@ void dailyBackupCallbackDispatcher() {
     try {
       WidgetsFlutterBinding.ensureInitialized();
       await DailyBackupService.createBackupIfDue();
+      // A client retries its newest archive whenever the periodic worker runs.
+      try { await DeviceSyncService.instance.uploadLatestBackup(); } catch (_) {}
       return true;
     } catch (_) {
       return false;
