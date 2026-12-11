@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:barcode/barcode.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_globe_picker/flutter_globe_picker.dart';
@@ -35,10 +36,11 @@ import 'domain/unit_conversion.dart';
 /// Confirms each newly detected code with a short system click only.
 /// No vibration or haptic feedback is used.
 class BarcodeCameraScanner extends StatefulWidget {
-  const BarcodeCameraScanner({super.key, required this.onBarcode, required this.language});
+  const BarcodeCameraScanner({super.key, required this.onBarcode, required this.language, this.closeOnDetect = false});
 
   final ValueChanged<String> onBarcode;
   final String language;
+  final bool closeOnDetect;
   String tr(String ar, String en, String fr) => language == 'ar' ? ar : (language == 'fr' ? fr : en);
 
   static Future<void> open(
@@ -80,6 +82,7 @@ class _BarcodeCameraScannerState extends State<BarcodeCameraScanner> {
       _lastAcceptedAt = now;
       SystemSound.play(SystemSoundType.click);
       widget.onBarcode(code);
+      if (widget.closeOnDetect && mounted) Navigator.of(context).pop();
       return;
     }
   }
@@ -2081,16 +2084,85 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
   Future<void> showDeliveries() async {
+    Future<void> confirmScannedDelivery(Map<String,Object?> doc) async {
+      if (doc['kind'] != 'issue' || doc['document_type'] != 'standard' || doc['status'] != 'approved') {
+        message(tr3('هذا الرمز لا يخص سند صرف معتمداً','This QR code is not for an approved issue document','Ce QR code ne correspond pas à une sortie approuvée'));
+        return;
+      }
+      if (doc['delivery_status'] == 'delivered') {
+        message(tr3('تم تأكيد تسليم هذا السند مسبقاً','This delivery has already been confirmed','Cette livraison a déjà été confirmée'));
+        return;
+      }
+      if (doc['delivery_status'] != 'awaiting_delivery') {
+        message(tr3('السند غير جاهز للتسليم','This document is not ready for delivery','Ce document n’est pas prêt pour livraison'));
+        return;
+      }
+      final recipient=TextEditingController(text:'${doc['party_name_snapshot'] ?? ''}');
+      final note=TextEditingController();
+      final ok=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
+        title:Text(tr3('تأكيد التسليم عبر الباركود','Confirm delivery from QR code','Confirmer la livraison par QR code')),
+        content:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('${doc['document_no']}'),
+          TextField(controller:recipient,decoration:InputDecoration(labelText:tr3('اسم المستلم','Recipient name','Nom du destinataire'))),
+          const SizedBox(height:8),
+          TextField(controller:note,decoration:InputDecoration(labelText:tr3('ملاحظة / إثبات التوقيع','Delivery note / signature record','Note / preuve de signature'))),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:Text(t('cancel'))),
+          FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:Text(t('confirm'))),
+        ]));
+      if(ok==true && recipient.text.trim().isNotEmpty) {
+        try {
+          await db.confirmDelivery(documentId:doc['id'] as int,userId:1,
+            recipientName:recipient.text.trim(),signatureNote:note.text.trim());
+          await refresh();
+          message(tr3('تم تسجيل التسليم بنجاح','Delivery confirmed successfully','Livraison confirmée avec succès'));
+        } catch(e) {
+          message(tr3('تعذر تأكيد التسليم: ${e.toString()}','Could not confirm delivery: ${e.toString()}','Impossible de confirmer la livraison : ${e.toString()}'));
+        }
+      }
+      recipient.dispose();
+      note.dispose();
+    }
+
     final docs=await db.awaitingDeliveryDocuments();
     if(!mounted)return;
     await showModalBottomSheet<void>(
       context:context,isScrollControlled:true,
       builder:(ctx)=>Directionality(textDirection:rtl?ui.TextDirection.rtl:ui.TextDirection.ltr,
         child:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(
-          height:MediaQuery.of(ctx).size.height*.65,
+          height:MediaQuery.of(ctx).size.height*.72,
           child:Column(children:[
             Text(tr3('طلبات صرف معتمدة بانتظار التسليم','Approved issues awaiting delivery','Sorties approuvées en attente de livraison'),
               style:Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:Text(tr3('امسح رمز QR الموجود على سند التوصيل','Scan the QR code printed on the delivery document','Scannez le QR code imprimé sur le bon de livraison'))),
+              FilledButton.tonalIcon(
+                onPressed:() async {
+                  await BarcodeCameraScanner.open(context,language:lang,closeOnDetect:true,onBarcode:(raw) async {
+                    final parts=raw.split('|');
+                    if(parts.length!=3 || parts[0]!='NAEEMSOFT-WMS' || parts[1]!='DELIVERY') {
+                      message(tr3('رمز توصيل غير صالح','Invalid delivery QR code','QR de livraison invalide'));
+                      return;
+                    }
+                    try {
+                      final found=await db.deliveryDocumentByNumber(parts[2]);
+                      if(!mounted)return;
+                      if(found==null) {
+                        message(tr3('لم يتم العثور على سند التوصيل في هذا الجهاز','Delivery document not found on this device','Bon de livraison introuvable sur cet appareil'));
+                        return;
+                      }
+                      await confirmScannedDelivery(found);
+                    } catch(e) {
+                      message(tr3('تعذر قراءة سند التوصيل','Could not read delivery document','Impossible de lire le bon de livraison'));
+                    }
+                  });
+                },
+                icon:const Icon(Icons.qr_code_scanner),
+                label:Text(tr3('مسح QR','Scan QR','Scanner QR')),
+              ),
+            ]),
             const SizedBox(height:12),
             Expanded(child:docs.isEmpty
               ?Center(child:Text(tr3('لا توجد تسليمات معلقة','No pending deliveries','Aucune livraison en attente')))
@@ -2099,29 +2171,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 return Card(child:ListTile(
                   title:Text('${doc['document_no']} · ${doc['party_name_snapshot']}'),
                   subtitle:Text(tr3('معتمد — لم يؤكد التسليم','Approved — delivery not confirmed','Approuvé — livraison non confirmée')),
+                  leading:IconButton(
+                    tooltip:tr3('طباعة سند التوصيل مع QR','Print delivery document with QR','Imprimer le bon avec QR'),
+                    icon:const Icon(Icons.qr_code_2),
+                    onPressed:()=>printDocumentPdf(doc['id'] as int),
+                  ),
                   trailing:FilledButton.tonal(
-                    onPressed:() async {
-                      final recipient=TextEditingController(text:'${doc['party_name_snapshot']}');
-                      final note=TextEditingController();
-                      final ok=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(
-                        title:Text(tr3('تأكيد التسليم الفعلي','Confirm physical delivery','Confirmer la livraison physique')),
-                        content:Column(mainAxisSize:MainAxisSize.min,children:[
-                          TextField(controller:recipient,decoration:InputDecoration(labelText:tr3('اسم المستلم','Recipient name','Nom du destinataire'))),
-                          const SizedBox(height:8),
-                          TextField(controller:note,decoration:InputDecoration(labelText:tr3('ملاحظة / إثبات التوقيع','Delivery note / signature record','Note de livraison / preuve de signature'))),
-                        ]),
-                        actions:[
-                          TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(t('cancel'))),
-                          FilledButton(onPressed:()=>Navigator.pop(d,true),child:Text(t('confirm'))),
-                        ]));
-                      if(ok==true&&recipient.text.trim().isNotEmpty){
-                        await db.confirmDelivery(documentId:doc['id'] as int,userId:1,
-                          recipientName:recipient.text.trim(),signatureNote:note.text.trim());
-                        await refresh();
-                        if(ctx.mounted)Navigator.pop(ctx);
-                        message(tr3('تم تسجيل التسليم','Delivery recorded','Livraison enregistrée'));
-                      }
-                    },
+                    onPressed:()=>confirmScannedDelivery(doc),
                     child:Text(tr3('تأكيد التسليم','Confirm delivery','Confirmer la livraison')),
                   ),
                 ));
@@ -2557,6 +2613,39 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               pdfLabelValue(tr3('رقم السند', 'Document No.', 'N° du document'), doc['document_no']),
               pdfLabelValue(tr3('التاريخ', 'Date', 'Date'), pdfDate(doc['created_at'])),
               pdfLabelValue(isSupplierDocument ? tr3('المورد', 'Supplier', 'Fournisseur') : tr3('العميل / الجهة', 'Customer / Department', 'Client / Service'), doc['party_name_snapshot'], valueIsRtl: rtl),
+              if (documentKind == 'issue' && doc['document_type'] == 'standard')
+                pw.Container(
+                  margin: const pw.EdgeInsets.symmetric(vertical: 8),
+                  padding: const pw.EdgeInsets.all(8),
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey500)),
+                  child: pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: pw.CrossAxisAlignment.center,
+                    children: [
+                      pw.Expanded(child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Text(tr3('رمز التوصيل والتحقق','Delivery and verification code','Code de livraison et de vérification'),
+                            style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 10)),
+                          pw.SizedBox(height: 4),
+                          pw.Text(tr3('امسح الرمز عند التسليم لفتح السند وتأكيد الاستلام.','Scan this code at delivery to open the document and confirm receipt.','Scannez ce code à la livraison pour ouvrir le bon et confirmer la réception.'),
+                            style: const pw.TextStyle(fontSize: 8)),
+                          pw.SizedBox(height: 4),
+                          pw.Text('NAEEMSOFT-WMS|DELIVERY|${doc['document_no']}',
+                            style: const pw.TextStyle(fontSize: 7)),
+                        ],
+                      )),
+                      pw.SizedBox(width: 12),
+                      pw.BarcodeWidget(
+                        barcode: Barcode.qrCode(),
+                        data: 'NAEEMSOFT-WMS|DELIVERY|${doc['document_no']}',
+                        width: 88,
+                        height: 88,
+                        drawText: false,
+                      ),
+                    ],
+                  ),
+                ),
               pw.SizedBox(height: 10),
               pw.Table(
                 border: pw.TableBorder.all(),
