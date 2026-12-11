@@ -483,30 +483,94 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     final values=await Future.wait([
       db.hrEmployeeLedger(employeeId),
       db.hrEmployeeAccountSummary(employeeId),
+      db.hrEmployeeActivity(employeeId),
     ]);
     final rows=values[0] as List<Map<String,Object?>>;
     final summary=values[1] as Map<String,Object?>;
+    final activity=values[2] as Map<String,List<Map<String,Object?>>>;
+    final attendanceRows=activity['attendance'] ?? <Map<String,Object?>>[];
+    final advanceRows=activity['advances'] ?? <Map<String,Object?>>[];
+    final disciplinaryRows=activity['disciplinary'] ?? <Map<String,Object?>>[];
+    final payrollRows=activity['payroll'] ?? <Map<String,Object?>>[];
     if(!mounted)return;
-    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text('${tr('كشف حساب الموظف','Employee ledger','Grand livre employé')}: ${employee['full_name']}'),
-      content:SizedBox(width:480,height:520,child:Column(children:[
-        Wrap(spacing:8,runSpacing:8,children:[
-          _employeeSummaryChip(tr('أيام الحضور','Attendance days','Jours de présence'), '${summary['attendance_days'] ?? 0}'),
-          _employeeSummaryChip(tr('إجمالي السلف','Advances issued','Avances versées'), _money(summary['advance_total_minor'])),
-          _employeeSummaryChip(tr('المسترد','Recovered','Récupéré'), _money(summary['advance_recovered_minor'])),
-          _employeeSummaryChip(tr('المتبقي','Outstanding','Restant'), _money(summary['advance_balance_minor'])),
-        ]),
-        const Divider(),
-        Expanded(child:rows.isEmpty?Center(child:Text(tr('لا توجد حركات مالية','No financial entries','Aucune écriture financière'))):ListView(children:rows.map((r)=>ListTile(
-          dense:true,title:Text('${r['description']}'),
-          subtitle:Text('${r['created_at']} · ${r['entry_type']}'),
-          trailing:Text('${_money(r['debit_minor'])} / ${_money(r['credit_minor'])}'),
-        )).toList())),
-      ])),
-      actions:[
-        OutlinedButton.icon(onPressed:()=>_printEmployeeLedger(employee,rows,summary),icon:const Icon(Icons.print),label:Text(tr('طباعة الكشف','Print statement','Imprimer le relevé'))),
-        TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer'))),
-      ],
+    final debit=rows.fold<int>(0,(sum,r)=>sum+((r['debit_minor'] as num?)?.toInt()??0));
+    final credit=rows.fold<int>(0,(sum,r)=>sum+((r['credit_minor'] as num?)?.toInt()??0));
+    final balance=credit-debit;
+    await showDialog<void>(context:context,builder:(ctx)=>DefaultTabController(
+      length:4,
+      child:AlertDialog(
+        title:Text('${tr('ملف الموظف وكشف حسابه','Employee profile and statement','Dossier et relevé employé')}: ${employee['full_name']}'),
+        content:SizedBox(width:540,height:590,child:Column(children:[
+          Wrap(spacing:6,runSpacing:4,children:[
+            _employeeSummaryChip(tr('الراتب الأساسي','Base salary','Salaire de base'),_money(employee['base_salary_minor'])),
+            _employeeSummaryChip(tr('الحضور','Attendance','Présence'),' ${summary['attendance_days'] ?? 0}'),
+            _employeeSummaryChip(tr('السلف المتبقية','Advance balance','Solde avances'),_money(summary['advance_balance_minor'])),
+            _employeeSummaryChip(balance>=0?tr('مستحق للموظف','Due to employee','Dû à l’employé'):tr('مستحق على الموظف','Due from employee','Dû par employé'),_money(balance.abs())),
+          ]),
+          const SizedBox(height:8),
+          TabBar(isScrollable:true,tabs:[
+            Tab(text:tr('الحضور والغياب','Attendance','Présence')),
+            Tab(text:tr('السلف','Advances','Avances')),
+            Tab(text:tr('الخصومات والمخالفات','Deductions','Retenues')),
+            Tab(text:tr('الحساب والراتب','Account','Compte')),
+          ]),
+          Expanded(child:TabBarView(children:[
+            attendanceRows.isEmpty
+              ? Center(child:Text(tr('لا توجد حركات حضور','No attendance movements','Aucun pointage')))
+              : ListView(children:attendanceRows.map((r)=>ListTile(
+                  dense:true,
+                  leading:Icon(r['event_type']=='check_in'?Icons.login:Icons.logout),
+                  title:Text(r['event_type']=='check_in'?tr('تسجيل حضور','Check-in','Arrivée'):tr('تسجيل انصراف','Check-out','Départ')),
+                  subtitle:Text('${r['event_at']} · ${r['device_label']??r['source']??''}'),
+                )).toList()),
+            advanceRows.isEmpty
+              ? Center(child:Text(tr('لا توجد سلف','No advances','Aucune avance')))
+              : ListView(children:advanceRows.map((r){
+                  final amount=(r['amount_minor'] as num?)?.toInt()??0;
+                  final recovered=(r['deducted_minor'] as num?)?.toInt()??0;
+                  return ListTile(dense:true,
+                    title:Text('${_money(amount)} · ${r['status']}'),
+                    subtitle:Text('${r['advance_date']} · ${r['reason']}'),
+                    trailing:Text(tr('متبقي','Balance','Solde')+'\n${_money(amount-recovered)}'),
+                  );
+                }).toList()),
+            disciplinaryRows.isEmpty
+              ? Center(child:Text(tr('لا توجد مخالفات أو جزاءات','No violations or penalties','Aucune sanction')))
+              : ListView(children:disciplinaryRows.map((r)=>ListTile(
+                  dense:true,
+                  leading:Icon(r['action_type']=='penalty'?Icons.money_off:Icons.gavel),
+                  title:Text('${r['action_type']=='penalty'?tr('جزاء مالي','Financial penalty','Sanction financière'):r['action_type']=='warning'?tr('إنذار','Warning','Avertissement'):tr('إجراء آخر','Other action','Autre mesure')} · ${_money(r['penalty_minor'])}'),
+                  subtitle:Text('${r['action_date']} · ${r['reason']} · ${r['status']}'),
+                )).toList()),
+            rows.isEmpty && payrollRows.isEmpty
+              ? Center(child:Text(tr('لا توجد حركات مالية','No financial entries','Aucune écriture financière')))
+              : ListView(children:[
+                  ...rows.map((r)=>ListTile(
+                    dense:true,
+                    title:Text('${r['description']}'),
+                    subtitle:Text('${r['created_at']} · ${r['entry_type']}'),
+                    trailing:Text('${_money(r['debit_minor'])} / ${_money(r['credit_minor'])}'),
+                  )),
+                  const Divider(),
+                  ...payrollRows.where((r)=>r['item_type']!=null).map((r)=>ListTile(
+                    dense:true,
+                    title:Text('${r['description']}'),
+                    subtitle:Text('${r['period_start']} — ${r['period_end']} · ${r['item_type']}'),
+                    trailing:Text(_money(r['amount_minor'])),
+                  )),
+                  Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                    Text('${tr('إجمالي المدين','Total debit','Total débit')}: ${_money(debit)}'),
+                    Text('${tr('إجمالي الدائن','Total credit','Total crédit')}: ${_money(credit)}'),
+                    Text('${tr('الرصيد','Balance','Solde')}: ${_money(balance)}',style:const TextStyle(fontWeight:FontWeight.bold)),
+                  ])),
+                ]),
+          ])),
+        ])),
+        actions:[
+          OutlinedButton.icon(onPressed:()=>_printEmployeeLedger(employee,rows,summary),icon:const Icon(Icons.print),label:Text(tr('طباعة الكشف المالي','Print financial statement','Imprimer le relevé financier'))),
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer'))),
+        ],
+      ),
     ));
   }
 
