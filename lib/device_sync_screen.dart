@@ -69,7 +69,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       setState(() {
         pairingCode = code;
         addresses = ips;\n        selectedAddress = ips.isNotEmpty ? ips.first : null;
-        status = tr('الخادم يعمل. فعّل نقطة الاتصال أولاً.','Host is running. Enable Android hotspot first.','Le serveur fonctionne. Activez d’abord le point d’accès.');
+        status = tr('الخادم يعمل. تأكد من اتصال الهاتفين بالطريقة المختارة.','Host is running. Ensure both phones use the selected connection method.','Le serveur fonctionne. Vérifiez que les deux téléphones utilisent la méthode choisie.');
       });
     } catch (e) {
       if (mounted) setState(() => status = e.toString());
