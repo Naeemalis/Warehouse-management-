@@ -1612,6 +1612,17 @@ extension WmsDeliveryOperations on WmsDatabase {
       where: "kind='issue' AND document_type='standard' AND status='approved' AND delivery_status='awaiting_delivery'",
       orderBy: 'approved_at ASC');
   }
+
+  Future<Map<String, Object?>?> deliveryDocumentByNumber(String documentNo) async {
+    final db = await database;
+    final rows = await db.query(
+      'documents',
+      where: 'document_no=?',
+      whereArgs: [documentNo.trim()],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
 }
 
 extension WmsProductMaintenance on WmsDatabase {
