@@ -195,7 +195,7 @@ class DeviceSyncService {
     final filename = request.headers.value('x-backup-filename') ?? '';
     final declaredHash = (request.headers.value('x-backup-sha256') ?? '').toLowerCase();
     if (!RegExp(r'^[A-Za-z0-9_-]{16,96}$').hasMatch(deviceId) ||
-        !RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{12,15}\.db$').hasMatch(filename) ||
+        !RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{9}\.db$').hasMatch(filename) ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(declaredHash) ||
         request.contentLength <= 0 ||
         request.contentLength > 512 * 1024 * 1024) {
@@ -287,7 +287,7 @@ class DeviceSyncService {
     final backups = <File>[];
     await for (final entity in directory.list(followLinks: false)) {
       if (entity is File &&
-          RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{12,15}\.db$')
+          RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{9}\.db$')
               .hasMatch(p.basename(entity.path))) {
         backups.add(entity);
       }
