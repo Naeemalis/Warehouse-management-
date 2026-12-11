@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'data/device_sync_service.dart';
 
 class DeviceSyncScreen extends StatefulWidget {
@@ -59,6 +61,34 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   Future<void> _stopHost() async {
     await service.stopHost();
     if (mounted) setState(() { pairingCode = null; addresses = []; });
+  }
+
+  Future<void> _scanConnectionQr() async {
+    final scanned = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr('امسح QR من الهاتف الرئيسي','Scan the QR from the main phone','Scannez le QR du téléphone principal')),
+        content: SizedBox(
+          width: 300, height: 320,
+          child: MobileScanner(
+            onDetect: (capture) {
+              for (final barcode in capture.barcodes) {
+                final value = barcode.rawValue;
+                if (value != null && value.startsWith('NWM1|')) {
+                  Navigator.of(dialogContext).pop(value);
+                  break;
+                }
+              }
+            },
+          ),
+        ),
+        actions: [TextButton(onPressed:()=>Navigator.of(dialogContext).pop(),child:Text(tr('إلغاء','Cancel','Annuler')))],
+      ),
+    );
+    if (scanned != null && mounted) {
+      connectionCodeController.text = scanned;
+      await _pairClient();
+    }
   }
 
   Future<void> _pairClient() async {
@@ -131,14 +161,18 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             label:Text(tr('تشغيل الخادم وإظهار رمز الربط','Start host and show pairing code','Démarrer et afficher le code')),
           ),
           if(pairingCode!=null)...[
-            Text(tr('انسخ كود الاتصال الكامل وأرسله للهاتفين الآخرين','Copy the complete connection code and send it to the other two phones','Copiez le code de connexion complet et envoyez-le aux deux autres téléphones')),
-            Center(child:Text(pairingCode!,style:Theme.of(context).textTheme.headlineLarge)),
+            Text(tr('امسح صورة QR من الهاتفين الآخرين للاتصال','Scan this QR image from the other two phones to connect','Scannez cette image QR depuis les deux autres téléphones pour vous connecter')),
             ...addresses.map((ip) {
               final connectionCode = 'NWM1|http://' + ip + ':8787|' + pairingCode!;
-              return Card(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
-                Expanded(child:SelectableText(connectionCode)),
-                IconButton(tooltip:tr('نسخ كود الاتصال','Copy connection code','Copier le code'),onPressed:()=>Clipboard.setData(ClipboardData(text:connectionCode)),icon:const Icon(Icons.copy)),
-              ])));
+              return Center(child:Padding(
+                padding:const EdgeInsets.symmetric(vertical:12),
+                child:Column(children:[
+                  QrImageView(data:connectionCode,size:230,backgroundColor:Colors.white),
+                  const SizedBox(height:8),
+                  SelectableText(ip + ':8787',textAlign:TextAlign.center),
+                  IconButton(tooltip:tr('نسخ كود الاتصال','Copy connection code','Copier le code'),onPressed:()=>Clipboard.setData(ClipboardData(text:connectionCode)),icon:const Icon(Icons.copy)),
+                ]),
+              ));
             }),
             Text(tr(
               'على كل هاتف تابع: الصق كود الاتصال كاملًا في الخانة أدناه. يجب أن تكون الهواتف على الشبكة المحلية نفسها أثناء الربط.',
@@ -153,7 +187,12 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('تسجيل هاتف تابع','Register a client phone','Enregistrer un téléphone client'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
-          TextField(controller:connectionCodeController,maxLines:3,decoration:InputDecoration(labelText:tr('الصق كود الاتصال المنسوخ من الهاتف الرئيسي','Paste the connection code copied from the main phone','Collez le code de connexion copié depuis le téléphone principal'))),
+          OutlinedButton.icon(
+            onPressed:busy?_scanConnectionQr:null,
+            icon:const Icon(Icons.qr_code_scanner),
+            label:Text(tr('مسح QR للاتصال','Scan QR to connect','Scanner le QR pour se connecter')),
+          ),
+          TextField(controller:connectionCodeController,maxLines:3,decoration:InputDecoration(labelText:tr('أو الصق كود الاتصال يدويًا','Or paste the connection code manually','Ou collez le code de connexion manuellement'))),
           TextField(controller:labelController,decoration:InputDecoration(labelText:tr('اسم الهاتف','Phone label','Nom du téléphone'))),
           DropdownButtonFormField<String>(
             value:deviceRole,
