@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'data/master_data_transfer.dart';
 import 'data/opening_stock_operations.dart';
 import 'data/wms_database.dart';
 
@@ -131,6 +132,50 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
     qty.dispose();cost.dispose();
   }
 
+
+  Future<void> importRows() async {
+    if(selectedId==null)return;
+    try {
+      final picked=await MasterDataTransfer.pickImportFile();
+      if(picked==null)return;
+      final rows=MasterDataTransfer.readRows(picked.bytes,picked.name);
+      if(rows.isEmpty){message(tr('الملف لا يحتوي على بيانات.','The file contains no data.','Le fichier ne contient aucune donnée.'));return;}
+      final result=await db.importOpeningStockRows(sessionId:selectedId!,rows:rows);
+      await loadLines(selectedId!);
+      final inserted=result['inserted'] as int;
+      final skipped=result['skipped'] as int;
+      message(tr('تم استيراد '+inserted.toString()+' صف، وتجاوز '+skipped.toString(),
+        'Imported '+inserted.toString()+' rows; skipped '+skipped.toString(),
+        inserted.toString()+' lignes importées ; '+skipped.toString()+' ignorées'));
+      final errors=(result['errors'] as List).cast<String>();
+      if(errors.isNotEmpty && mounted) {
+        await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+          title:Text(tr('تفاصيل الصفوف المتجاوزة','Skipped rows','Lignes ignorées')),
+          content:SizedBox(width:420,child:SingleChildScrollView(child:Text(errors.join('\\n')))),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(tr('إغلاق','Close','Fermer')))],
+        ));
+      }
+    } catch(e) { message(tr('تعذر استيراد الملف: ','Import failed: ','Échec de l’import : ')+e.toString()); }
+  }
+
+  Future<void> exportRows() async {
+    if(selectedId==null)return;
+    try {
+      final rows=await db.openingStockLines(selectedId!);
+      final exportRows=rows.map((line)=> <String,String>{
+        'product_name':line['product_name_snapshot']?.toString()??'',
+        'unit_name':line['unit_name_snapshot']?.toString()??'',
+        'quantity':line['entered_quantity']?.toString()??'',
+        'unit_cost':((line['unit_cost_minor'] as num? ?? 0)/1000).toStringAsFixed(3),
+        'base_quantity':line['base_quantity']?.toString()??'',
+        'expiry_date':line['expiry_date']?.toString()??'',
+      }).toList();
+      final headers=['product_name','unit_name','quantity','unit_cost','base_quantity','expiry_date'];
+      final bytes=MasterDataTransfer.encodeRows(headers,exportRows,csv:false);
+      await MasterDataTransfer.shareExport(bytes:bytes,filename:'opening_stock_${selectedId}.xlsx',csv:false);
+    } catch(e) { message(tr('تعذر تصدير البيانات: ','Export failed: ','Échec de l’export : ')+e.toString()); }
+  }
+
   Future<void> approve()async{
     if(selectedId==null)return;
     final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
@@ -168,11 +213,14 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
             onChanged:(v)async{if(v!=null){setState(()=>selectedId=v);await loadLines(v);}},
           ),
           const SizedBox(height:10),
-          if(sessions.firstWhere((s)=>s['id']==selectedId)['status']=='draft')
-            Wrap(spacing:8,children:[
+          Wrap(spacing:8,runSpacing:8,children:[
+            if(sessions.firstWhere((s)=>s['id']==selectedId)['status']=='draft') ...[
               FilledButton.icon(onPressed:addLine,icon:const Icon(Icons.add),label:Text(tr('إضافة دفعة','Add batch','Ajouter un lot'))),
+              OutlinedButton.icon(onPressed:importRows,icon:const Icon(Icons.file_upload_outlined),label:Text(tr('استيراد Excel / CSV','Import Excel / CSV','Importer Excel / CSV'))),
               OutlinedButton.icon(onPressed:approve,icon:const Icon(Icons.verified),label:Text(tr('اعتماد وترحيل','Approve & post','Approuver et comptabiliser'))),
-            ]),
+            ],
+            OutlinedButton.icon(onPressed:exportRows,icon:const Icon(Icons.file_download_outlined),label:Text(tr('تصدير Excel','Export Excel','Exporter Excel'))),
+          ]),
           const SizedBox(height:8),
           ...lines.map((line)=>Card(child:ListTile(
             leading:const Icon(Icons.inventory_2),
