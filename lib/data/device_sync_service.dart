@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'package:path/path.dart' as p;
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'wms_database.dart';
 
@@ -88,8 +88,7 @@ class DeviceSyncService {
       buffer.addAll(chunk);
       return buffer;
     });
-    final text = utf8.decode(bytes);
-    final decoded = jsonDecode(text);
+    final decoded = jsonDecode(utf8.decode(bytes));
     if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid request');
     return decoded;
   }
@@ -187,246 +186,17 @@ class DeviceSyncService {
     }
   }
 
-  /// Receives an independently archived SQLite database from an approved
-  /// client phone. It never imports or merges the archive into the live DB.
+  /// Stores a verified device archive separately; it never merges it into
+  /// the main phone's live SQLite database.
   Future<void> _receiveBackup(HttpRequest request) async {
     final deviceId = request.headers.value('x-device-id') ?? '';
     final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
     final bearer = authorization.startsWith('Bearer ') ? authorization.substring(7) : '';
     final filename = request.headers.value('x-backup-filename') ?? '';
     final declaredHash = (request.headers.value('x-backup-sha256') ?? '').toLowerCase();
-    if (!RegExp(r'^[A-Za-z0-9_-]{16,96} async {
-    final db = await WmsDatabase.instance.database;
-    return db.query('sync_devices', orderBy: 'created_at DESC');
-  }
-
-  Future<void> setDeviceStatus({
-    required int id, required String status, required int adminId,
-    String? deviceRole,
-  }) async {
-    if (!{'approved','revoked'}.contains(status)) throw ArgumentError('Invalid device status');
-    if (deviceRole != null && !{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final db = await WmsDatabase.instance.database;
-    final changed = await db.update('sync_devices', {
-      'status': status,
-      'approved_by': adminId,
-      'approved_at': status == 'approved' ? DateTime.now().toUtc().toIso8601String() : null,
-      if (deviceRole != null) 'device_role': deviceRole,
-    }, where: 'id=?', whereArgs: [id]);
-    if (changed != 1) throw StateError('Device not found');
-  }
-
-  Future<Map<String,Object?>> registerWithHost({
-    required String host, required String pairingCode,
-    required String deviceLabel, required String deviceRole,
-  }) async {
-    final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
-    final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty || uri.port != port) {
-      throw ArgumentError('Host must use http://IP:8787');
-    }
-    if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final request = await client.postUrl(uri.replace(path: '/v1/register'));
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({
-        'pairing_code': pairingCode.trim(), 'device_id': deviceId,
-        'device_label': deviceLabel.trim(), 'device_role': deviceRole,
-      }));
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? 'Pairing failed');
-      }
-      await _storage.write(key: 'wms_sync_host', value: normalized);
-      await _storage.write(key: 'wms_sync_device_id', value: deviceId);
-      await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
-      await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
-      return {'status': payload['status'], 'device_id': deviceId};
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  Future<Map<String,Object?>> checkClientStatus() async {
-    final host = await _storage.read(key: 'wms_sync_host');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id');
-    final token = await _storage.read(key: 'wms_sync_device_token');
-    if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
-    final uri = Uri.parse(host).replace(path: '/v1/device-status');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.getUrl(uri);
-      request.headers.set('x-device-id', deviceId);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + token);
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? payload['status']?.toString() ?? 'Connection failed');
-      }
-      return payload;
-    } finally {
-      client.close(force: true);
-    }
-  }
-}
-).hasMatch(deviceId) ||
-        !RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{12,15}\\.db async {
-    final db = await WmsDatabase.instance.database;
-    return db.query('sync_devices', orderBy: 'created_at DESC');
-  }
-
-  Future<void> setDeviceStatus({
-    required int id, required String status, required int adminId,
-    String? deviceRole,
-  }) async {
-    if (!{'approved','revoked'}.contains(status)) throw ArgumentError('Invalid device status');
-    if (deviceRole != null && !{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final db = await WmsDatabase.instance.database;
-    final changed = await db.update('sync_devices', {
-      'status': status,
-      'approved_by': adminId,
-      'approved_at': status == 'approved' ? DateTime.now().toUtc().toIso8601String() : null,
-      if (deviceRole != null) 'device_role': deviceRole,
-    }, where: 'id=?', whereArgs: [id]);
-    if (changed != 1) throw StateError('Device not found');
-  }
-
-  Future<Map<String,Object?>> registerWithHost({
-    required String host, required String pairingCode,
-    required String deviceLabel, required String deviceRole,
-  }) async {
-    final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
-    final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty || uri.port != port) {
-      throw ArgumentError('Host must use http://IP:8787');
-    }
-    if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final request = await client.postUrl(uri.replace(path: '/v1/register'));
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({
-        'pairing_code': pairingCode.trim(), 'device_id': deviceId,
-        'device_label': deviceLabel.trim(), 'device_role': deviceRole,
-      }));
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? 'Pairing failed');
-      }
-      await _storage.write(key: 'wms_sync_host', value: normalized);
-      await _storage.write(key: 'wms_sync_device_id', value: deviceId);
-      await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
-      return {'status': payload['status'], 'device_id': deviceId};
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  Future<Map<String,Object?>> checkClientStatus() async {
-    final host = await _storage.read(key: 'wms_sync_host');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id');
-    final token = await _storage.read(key: 'wms_sync_device_token');
-    if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
-    final uri = Uri.parse(host).replace(path: '/v1/device-status');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.getUrl(uri);
-      request.headers.set('x-device-id', deviceId);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + token);
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? payload['status']?.toString() ?? 'Connection failed');
-      }
-      return payload;
-    } finally {
-      client.close(force: true);
-    }
-  }
-}
-).hasMatch(filename) ||
-        !RegExp(r'^[a-f0-9]{64} async {
-    final db = await WmsDatabase.instance.database;
-    return db.query('sync_devices', orderBy: 'created_at DESC');
-  }
-
-  Future<void> setDeviceStatus({
-    required int id, required String status, required int adminId,
-    String? deviceRole,
-  }) async {
-    if (!{'approved','revoked'}.contains(status)) throw ArgumentError('Invalid device status');
-    if (deviceRole != null && !{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final db = await WmsDatabase.instance.database;
-    final changed = await db.update('sync_devices', {
-      'status': status,
-      'approved_by': adminId,
-      'approved_at': status == 'approved' ? DateTime.now().toUtc().toIso8601String() : null,
-      if (deviceRole != null) 'device_role': deviceRole,
-    }, where: 'id=?', whereArgs: [id]);
-    if (changed != 1) throw StateError('Device not found');
-  }
-
-  Future<Map<String,Object?>> registerWithHost({
-    required String host, required String pairingCode,
-    required String deviceLabel, required String deviceRole,
-  }) async {
-    final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
-    final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty || uri.port != port) {
-      throw ArgumentError('Host must use http://IP:8787');
-    }
-    if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final request = await client.postUrl(uri.replace(path: '/v1/register'));
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({
-        'pairing_code': pairingCode.trim(), 'device_id': deviceId,
-        'device_label': deviceLabel.trim(), 'device_role': deviceRole,
-      }));
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? 'Pairing failed');
-      }
-      await _storage.write(key: 'wms_sync_host', value: normalized);
-      await _storage.write(key: 'wms_sync_device_id', value: deviceId);
-      await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
-      return {'status': payload['status'], 'device_id': deviceId};
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  Future<Map<String,Object?>> checkClientStatus() async {
-    final host = await _storage.read(key: 'wms_sync_host');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id');
-    final token = await _storage.read(key: 'wms_sync_device_token');
-    if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
-    final uri = Uri.parse(host).replace(path: '/v1/device-status');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.getUrl(uri);
-      request.headers.set('x-device-id', deviceId);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + token);
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? payload['status']?.toString() ?? 'Connection failed');
-      }
-      return payload;
-    } finally {
-      client.close(force: true);
-    }
-  }
-}
-).hasMatch(declaredHash) ||
+    if (!RegExp(r'^[A-Za-z0-9_-]{16,96}$').hasMatch(deviceId) ||
+        !RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{12,15}\.db$').hasMatch(filename) ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(declaredHash) ||
         request.contentLength <= 0 ||
         request.contentLength > 512 * 1024 * 1024) {
       await _reply(request, HttpStatus.badRequest, {'error': 'Invalid backup metadata or size'});
@@ -443,10 +213,10 @@ class DeviceSyncService {
     }
 
     final root = await getDatabasesPath();
-    final deviceDirectory = Directory(p.join(root, 'received_backups', deviceId));
-    await deviceDirectory.create(recursive: true);
-    final temporary = File(p.join(deviceDirectory.path, '.$filename.uploading'));
-    final destination = File(p.join(deviceDirectory.path, filename));
+    final directory = Directory(p.join(root, 'received_backups', deviceId));
+    await directory.create(recursive: true);
+    final temporary = File(p.join(directory.path, '.$filename.uploading'));
+    final destination = File(p.join(directory.path, filename));
     var received = 0;
     final sink = temporary.openWrite();
     try {
@@ -467,7 +237,6 @@ class DeviceSyncService {
       if (!_constantTimeEquals(actualHash, declaredHash)) {
         throw const FormatException('Backup checksum mismatch');
       }
-
       final verificationDb = await openDatabase(temporary.path, readOnly: true);
       try {
         final check = await verificationDb.rawQuery('PRAGMA quick_check');
@@ -490,7 +259,7 @@ class DeviceSyncService {
         'received_at': DateTime.now().toUtc().toIso8601String(),
         'integrity': 'ok',
       };
-      await File(p.join(deviceDirectory.path, '$filename.json'))
+      await File(p.join(directory.path, '$filename.json'))
           .writeAsString(jsonEncode(metadata), flush: true);
       await db.update('sync_devices', {
         'last_seen_at': DateTime.now().toUtc().toIso8601String(),
@@ -506,97 +275,19 @@ class DeviceSyncService {
     }
   }
 
-  /// Sends the newest local snapshot to the paired main phone, if this phone
-  /// is an approved client and that snapshot has not already been accepted.
+  /// Uploads the newest local backup once the main phone has approved this device.
   Future<bool> uploadLatestBackup() async {
     final host = await _storage.read(key: 'wms_sync_host');
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
     final token = await _storage.read(key: 'wms_sync_device_token');
     if (host == null || deviceId == null || token == null) return false;
 
-    final root = await getDatabasesPath();
-    final directory = Directory(p.join(root, 'daily_backups'));
+    final directory = Directory(p.join(await getDatabasesPath(), 'daily_backups'));
     if (!await directory.exists()) return false;
     final backups = <File>[];
     await for (final entity in directory.list(followLinks: false)) {
       if (entity is File &&
-          RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{12,15}\\.db async {
-    final db = await WmsDatabase.instance.database;
-    return db.query('sync_devices', orderBy: 'created_at DESC');
-  }
-
-  Future<void> setDeviceStatus({
-    required int id, required String status, required int adminId,
-    String? deviceRole,
-  }) async {
-    if (!{'approved','revoked'}.contains(status)) throw ArgumentError('Invalid device status');
-    if (deviceRole != null && !{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final db = await WmsDatabase.instance.database;
-    final changed = await db.update('sync_devices', {
-      'status': status,
-      'approved_by': adminId,
-      'approved_at': status == 'approved' ? DateTime.now().toUtc().toIso8601String() : null,
-      if (deviceRole != null) 'device_role': deviceRole,
-    }, where: 'id=?', whereArgs: [id]);
-    if (changed != 1) throw StateError('Device not found');
-  }
-
-  Future<Map<String,Object?>> registerWithHost({
-    required String host, required String pairingCode,
-    required String deviceLabel, required String deviceRole,
-  }) async {
-    final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
-    final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty || uri.port != port) {
-      throw ArgumentError('Host must use http://IP:8787');
-    }
-    if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    try {
-      final request = await client.postUrl(uri.replace(path: '/v1/register'));
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({
-        'pairing_code': pairingCode.trim(), 'device_id': deviceId,
-        'device_label': deviceLabel.trim(), 'device_role': deviceRole,
-      }));
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? 'Pairing failed');
-      }
-      await _storage.write(key: 'wms_sync_host', value: normalized);
-      await _storage.write(key: 'wms_sync_device_id', value: deviceId);
-      await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
-      return {'status': payload['status'], 'device_id': deviceId};
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  Future<Map<String,Object?>> checkClientStatus() async {
-    final host = await _storage.read(key: 'wms_sync_host');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id');
-    final token = await _storage.read(key: 'wms_sync_device_token');
-    if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
-    final uri = Uri.parse(host).replace(path: '/v1/device-status');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final request = await client.getUrl(uri);
-      request.headers.set('x-device-id', deviceId);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + token);
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok) {
-        throw StateError(payload['error']?.toString() ?? payload['status']?.toString() ?? 'Connection failed');
-      }
-      return payload;
-    } finally {
-      client.close(force: true);
-    }
-  }
-}
-)
+          RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{12,15}\.db$')
               .hasMatch(p.basename(entity.path))) {
         backups.add(entity);
       }
@@ -607,8 +298,7 @@ class DeviceSyncService {
     final filename = p.basename(backup.path);
     final digest = (await sha256.bind(backup.openRead()).first).toString();
     final uploadKey = 'wms_backup_uploaded_$deviceId';
-    final lastUploaded = await _storage.read(key: uploadKey);
-    if (lastUploaded == '$filename|$digest') return false;
+    if (await _storage.read(key: uploadKey) == '$filename|$digest') return false;
 
     final uri = Uri.parse(host).replace(path: '/v1/backups');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
@@ -683,6 +373,7 @@ class DeviceSyncService {
       await _storage.write(key: 'wms_sync_host', value: normalized);
       await _storage.write(key: 'wms_sync_device_id', value: deviceId);
       await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
+      await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
       return {'status': payload['status'], 'device_id': deviceId};
     } finally {
       client.close(force: true);
