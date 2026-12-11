@@ -312,6 +312,34 @@ extension WmsHrOperations on WmsDatabase {
     """);
   }
 
+  /// Returns employee-scoped HR activity. Every query is constrained to one employee ID.
+  Future<Map<String,List<Map<String,Object?>>>> hrEmployeeActivity(int employeeId) async {
+    final db=await database;
+    final attendance=await db.query('hr_attendance_events',
+      where:'employee_id=?',whereArgs:[employeeId],orderBy:'event_at DESC,id DESC');
+    final advances=await db.query('hr_advances',
+      where:'employee_id=?',whereArgs:[employeeId],orderBy:'advance_date DESC,id DESC');
+    final disciplinary=await db.query('hr_disciplinary_actions',
+      where:'employee_id=?',whereArgs:[employeeId],orderBy:'action_date DESC,id DESC');
+    final payroll=await db.rawQuery('''
+      SELECT r.id AS payroll_record_id,r.period_id,r.pay_type,r.base_minor,
+        r.additions_minor,r.deductions_minor,r.advances_minor,r.net_minor,
+        r.paid_minor,r.status,p.period_start,p.period_end,
+        i.item_type,i.description,i.amount_minor,i.source_table,i.source_id
+      FROM hr_payroll_records r
+      JOIN hr_payroll_periods p ON p.id=r.period_id
+      LEFT JOIN hr_payroll_items i ON i.payroll_record_id=r.id
+      WHERE r.employee_id=?
+      ORDER BY p.period_start DESC,r.id DESC,i.id DESC
+    ''',[employeeId]);
+    return {
+      'attendance':attendance,
+      'advances':advances,
+      'disciplinary':disciplinary,
+      'payroll':payroll,
+    };
+  }
+
   Future<List<Map<String,Object?>>> hrEmployeeLedger(int employeeId) async {
     final db=await database;
     return db.query('hr_employee_ledger',where:'employee_id=?',whereArgs:[employeeId],orderBy:'created_at DESC,id DESC');
@@ -416,12 +444,39 @@ extension WmsHrOperations on WmsDatabase {
           final end=DateTime.parse(leave['end_date'] as String).isAfter(DateTime.parse(periodEnd))?DateTime.parse(periodEnd):DateTime.parse(leave['end_date'] as String);
           paidLeaveDays+=end.difference(start).inDays+1;
         }
-        final absenceDays=(scheduledWorkdays-attended-paidLeaveDays).clamp(0,scheduledWorkdays);
+        final periodDays=DateTime.parse(periodEnd).difference(DateTime.parse(periodStart)).inDays+1;
+        final absenceDays=(periodDays-attended-paidLeaveDays).clamp(0,periodDays);
         final payType=employee['pay_type'] as String;
         final rate=employee['base_salary_minor'] as int;
-        final paidDays=(attended+paidLeaveDays).clamp(0,scheduledWorkdays).toInt();
-        final base=payType=='daily' ? rate*paidDays : rate;
-        final absenceDeduction=payType=='monthly' ? ((rate/scheduledWorkdays)*absenceDays).round() : 0;
+        final paidDays=(attended+paidLeaveDays).clamp(0,periodDays).toInt();
+        var monthlyBase=0;
+        var absenceDeduction=0;
+        if(payType=='monthly'){
+          // Prorate every calendar day using the actual length of its month (28/29/30/31).
+          var day=DateTime.parse(periodStart);
+          final end=DateTime.parse(periodEnd);
+          final attendedDates=daily.entries
+            .where((entry)=>entry.value.contains('check_in')&&entry.value.contains('check_out'))
+            .map((entry)=>entry.key).toSet();
+          final paidLeaveDates=<String>{};
+          for(final leave in leaves){
+            var leaveDay=DateTime.parse(leave['start_date'] as String);
+            final leaveEnd=DateTime.parse(leave['end_date'] as String);
+            while(!leaveDay.isAfter(leaveEnd) && !leaveDay.isAfter(end)){
+              if(!leaveDay.isBefore(DateTime.parse(periodStart))) paidLeaveDates.add(leaveDay.toIso8601String().substring(0,10));
+              leaveDay=leaveDay.add(const Duration(days:1));
+            }
+          }
+          while(!day.isAfter(end)){
+            final monthDays=DateTime(day.year,day.month+1,0).day;
+            final dailyRate=(rate/monthDays).round();
+            monthlyBase+=dailyRate;
+            final key=day.toIso8601String().substring(0,10);
+            if(!attendedDates.contains(key)&&!paidLeaveDates.contains(key)) absenceDeduction+=dailyRate;
+            day=day.add(const Duration(days:1));
+          }
+        }
+        final base=payType=='daily' ? rate*paidDays : monthlyBase;
         final components=await txn.query('hr_salary_components',
           where:'employee_id=? AND is_active=1 AND (recurring=1 OR (created_at>=? AND created_at<?))',
           whereArgs:[employeeId,'${periodStart}T00:00:00',DateTime.parse(periodEnd).add(const Duration(days:1)).toIso8601String()]);
