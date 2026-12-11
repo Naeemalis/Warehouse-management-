@@ -28,12 +28,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   String clientConnectionMode = 'hotspot';
   String? selectedAddress;
 
-  static const connectionModes = <String, String>{
-    'hotspot': 'نقطة اتصال الهاتف',
-    'wifi': 'شبكة Wi-Fi',
-    'lan': 'الشبكة المحلية LAN',
-    'sim': 'بيانات SIM / الإنترنت',
-  };
 
   String modeLabel(String mode) => switch (mode) {
     'hotspot' => tr('نقطة اتصال الهاتف','Phone hotspot','Point d’accès du téléphone'),
