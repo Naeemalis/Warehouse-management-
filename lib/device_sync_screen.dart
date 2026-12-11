@@ -322,7 +322,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             leading:const Icon(Icons.verified_outlined),
             title:Text((b['device_label'] ?? b['device_id'] ?? '').toString()),
             subtitle:Text(
-              (b['filename'] ?? '').toString() + '\\n' +
+              (b['filename'] ?? '').toString() + '\n' +
               tr('وصلت: ','Received: ','Reçue : ') + (b['received_at'] ?? '').toString() +
               ' • ' + (((b['size_bytes'] as num?)?.toDouble() ?? 0) / (1024*1024)).toStringAsFixed(1) + ' MB',
             ),
