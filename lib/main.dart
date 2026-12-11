@@ -2117,6 +2117,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             recipientName:recipient.text.trim(),signatureNote:note.text.trim());
           await refresh();
           message(tr3('تم تسجيل التسليم بنجاح','Delivery confirmed successfully','Livraison confirmée avec succès'));
+          if (mounted) Navigator.of(context).pop();
         } catch(e) {
           message(tr3('تعذر تأكيد التسليم: ${e.toString()}','Could not confirm delivery: ${e.toString()}','Impossible de confirmer la livraison : ${e.toString()}'));
         }
@@ -2613,7 +2614,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               pdfLabelValue(tr3('رقم السند', 'Document No.', 'N° du document'), doc['document_no']),
               pdfLabelValue(tr3('التاريخ', 'Date', 'Date'), pdfDate(doc['created_at'])),
               pdfLabelValue(isSupplierDocument ? tr3('المورد', 'Supplier', 'Fournisseur') : tr3('العميل / الجهة', 'Customer / Department', 'Client / Service'), doc['party_name_snapshot'], valueIsRtl: rtl),
-              if (documentKind == 'issue' && doc['document_type'] == 'standard')
+              if (documentKind == 'issue' && doc['document_type'] == 'standard' && doc['status'] == 'approved')
                 pw.Container(
                   margin: const pw.EdgeInsets.symmetric(vertical: 8),
                   padding: const pw.EdgeInsets.all(8),
