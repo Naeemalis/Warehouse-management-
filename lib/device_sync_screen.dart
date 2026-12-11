@@ -188,7 +188,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('تسجيل هاتف تابع','Register a client phone','Enregistrer un téléphone client'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           OutlinedButton.icon(
-            onPressed:busy?_scanConnectionQr:null,
+            onPressed:busy?null:_scanConnectionQr,
             icon:const Icon(Icons.qr_code_scanner),
             label:Text(tr('مسح QR للاتصال','Scan QR to connect','Scanner le QR pour se connecter')),
           ),
