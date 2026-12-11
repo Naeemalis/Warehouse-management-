@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'wms_database.dart';
@@ -13,6 +12,7 @@ const String _dailyBackupUniqueName = 'naeemsoft-wms-daily-backup';
 @pragma('vm:entry-point')
 void dailyBackupCallbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
+    if (task != _dailyBackupTask) return true;
     try {
       WidgetsFlutterBinding.ensureInitialized();
       await DailyBackupService.createBackupIfDue(force: true);
