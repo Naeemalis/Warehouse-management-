@@ -14,8 +14,7 @@ class DeviceSyncScreen extends StatefulWidget {
 
 class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   final service = DeviceSyncService.instance;
-  final hostController = TextEditingController(text: 'http://192.168.43.1:8787');
-  final codeController = TextEditingController();
+  final connectionCodeController = TextEditingController();
   final labelController = TextEditingController();
   bool busy = false;
   String? pairingCode;
@@ -65,8 +64,12 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   Future<void> _pairClient() async {
     setState(() { busy = true; status = ''; });
     try {
+      final parts = connectionCodeController.text.trim().split('|');
+      if (parts.length != 3 || parts[0] != 'NWM1') {
+        throw const FormatException('كود الاتصال غير صحيح. انسخ الكود كاملًا من الهاتف الرئيسي.');
+      }
       await service.registerWithHost(
-        host: hostController.text, pairingCode: codeController.text,
+        host: parts[1], pairingCode: parts[2],
         deviceLabel: labelController.text, deviceRole: deviceRole,
       );
       if (mounted) setState(() => status = tr(
@@ -104,7 +107,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
 
   @override
   void dispose() {
-    hostController.dispose(); codeController.dispose(); labelController.dispose();
+    connectionCodeController.dispose(); labelController.dispose();
     super.dispose();
   }
 
@@ -128,16 +131,19 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             label:Text(tr('تشغيل الخادم وإظهار رمز الربط','Start host and show pairing code','Démarrer et afficher le code')),
           ),
           if(pairingCode!=null)...[
-            Text(tr('رمز ربط مؤقت لمرة واحدة','Temporary one-time pairing code','Code temporaire à usage unique')),
+            Text(tr('انسخ كود الاتصال الكامل وأرسله للهاتفين الآخرين','Copy the complete connection code and send it to the other two phones','Copiez le code de connexion complet et envoyez-le aux deux autres téléphones')),
             Center(child:Text(pairingCode!,style:Theme.of(context).textTheme.headlineLarge)),
-            ...addresses.map((ip)=>Row(children:[
-              Expanded(child:SelectableText('http://' + ip + ':8787')),
-              IconButton(onPressed:()=>Clipboard.setData(ClipboardData(text:'http://' + ip + ':8787')),icon:const Icon(Icons.copy)),
-            ])),
+            ...addresses.map((ip) {
+              final connectionCode = 'NWM1|http://' + ip + ':8787|' + pairingCode!;
+              return Card(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
+                Expanded(child:SelectableText(connectionCode)),
+                IconButton(tooltip:tr('نسخ كود الاتصال','Copy connection code','Copier le code'),onPressed:()=>Clipboard.setData(ClipboardData(text:connectionCode)),icon:const Icon(Icons.copy)),
+              ])));
+            }),
             Text(tr(
-              'أدخل عنوان IP والرمز في الهاتفين الآخرين. لا تشارك الرمز خارج المؤسسة.',
-              'Enter the IP address and code on the other two phones. Do not share the code outside the organization.',
-              'Saisissez l’adresse IP et le code sur les deux autres téléphones. Ne partagez pas le code hors de l’organisation.',
+              'على كل هاتف تابع: الصق كود الاتصال كاملًا في الخانة أدناه. يجب أن تكون الهواتف على الشبكة المحلية نفسها أثناء الربط.',
+              'On each client phone, paste the complete connection code below. Phones must be on the same local network while pairing.',
+              'Sur chaque téléphone client, collez le code complet ci-dessous. Les téléphones doivent être sur le même réseau local pendant l’association.',
             )),
             OutlinedButton(onPressed:busy?null:_stopHost,child:Text(tr('إيقاف الخادم','Stop host','Arrêter le serveur'))),
           ],
@@ -147,8 +153,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('تسجيل هاتف تابع','Register a client phone','Enregistrer un téléphone client'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
-          TextField(controller:hostController,decoration:InputDecoration(labelText:tr('عنوان الهاتف الرئيسي','Main phone address','Adresse du téléphone principal'))),
-          TextField(controller:codeController,keyboardType:TextInputType.number,maxLength:6,decoration:InputDecoration(labelText:tr('رمز الربط','Pairing code','Code d’association'))),
+          TextField(controller:connectionCodeController,maxLines:3,decoration:InputDecoration(labelText:tr('الصق كود الاتصال المنسوخ من الهاتف الرئيسي','Paste the connection code copied from the main phone','Collez le code de connexion copié depuis le téléphone principal'))),
           TextField(controller:labelController,decoration:InputDecoration(labelText:tr('اسم الهاتف','Phone label','Nom du téléphone'))),
           DropdownButtonFormField<String>(
             value:deviceRole,
