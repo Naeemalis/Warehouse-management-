@@ -68,7 +68,8 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       if (!mounted) return;
       setState(() {
         pairingCode = code;
-        addresses = ips;\n        selectedAddress = ips.isNotEmpty ? ips.first : null;
+        addresses = ips;
+        selectedAddress = ips.isNotEmpty ? ips.first : null;
         status = tr('الخادم يعمل. تأكد من اتصال الهاتفين بالطريقة المختارة.','Host is running. Ensure both phones use the selected connection method.','Le serveur fonctionne. Vérifiez que les deux téléphones utilisent la méthode choisie.');
       });
     } catch (e) {
