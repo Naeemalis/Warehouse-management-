@@ -275,7 +275,8 @@ class DeviceSyncService {
     }
   }
 
-  /// Uploads the newest local backup once the main phone has approved this device.
+  /// Uploads every not-yet-confirmed local archive to the approved main phone.
+  /// A per-archive receipt marker lets the client retry safely after interruptions.
   Future<bool> uploadLatestBackup() async {
     final host = await _storage.read(key: 'wms_sync_host');
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
@@ -287,44 +288,54 @@ class DeviceSyncService {
     final backups = <File>[];
     await for (final entity in directory.list(followLinks: false)) {
       if (entity is File &&
-          RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{9}\.db$')
-              .hasMatch(p.basename(entity.path))) {
+          RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{9}[.]db$').hasMatch(p.basename(entity.path))) {
         backups.add(entity);
       }
     }
     if (backups.isEmpty) return false;
-    backups.sort((a, b) => b.path.compareTo(a.path));
-    final backup = backups.first;
-    final filename = p.basename(backup.path);
-    final digest = (await sha256.bind(backup.openRead()).first).toString();
-    final uploadKey = 'wms_backup_uploaded_$deviceId';
-    if (await _storage.read(key: uploadKey) == '$filename|$digest') return false;
-
+    // Oldest first: after a long offline period, deliver the complete retained history.
+    backups.sort((a,b) => a.path.compareTo(b.path));
+    final legacyMarker = 'wms_backup_uploaded_' + deviceId;
+    final legacyValue = await _storage.read(key: legacyMarker);
     final uri = Uri.parse(host).replace(path: '/v1/backups');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    var uploadedAny = false;
     try {
-      final request = await client.putUrl(uri);
-      request.headers.contentType = ContentType('application', 'octet-stream');
-      request.headers.contentLength = await backup.length();
-      request.headers.set('x-device-id', deviceId);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      request.headers.set('x-backup-filename', filename);
-      request.headers.set('x-backup-sha256', digest);
-      await request.addStream(backup.openRead());
-      final response = await request.close();
-      final payload = jsonDecode(await utf8.decoder.bind(response).join())
-          as Map<String, dynamic>;
-      if (response.statusCode != HttpStatus.ok ||
-          payload['status'] != 'received' || payload['integrity'] != 'ok') {
-        throw StateError(payload['error']?.toString() ?? 'Main phone rejected backup');
+      for (final backup in backups) {
+        final filename = p.basename(backup.path);
+        final digest = (await sha256.bind(backup.openRead()).first).toString();
+        final uploadKey = 'wms_backup_uploaded_' + deviceId + '_' + filename;
+        final confirmed = await _storage.read(key: uploadKey);
+        if (confirmed == digest || legacyValue == '$filename|$digest') continue;
+
+        final request = await client.putUrl(uri);
+        request.headers.contentType = ContentType('application', 'octet-stream');
+        request.headers.contentLength = await backup.length();
+        request.headers.set('x-device-id', deviceId);
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        request.headers.set('x-backup-filename', filename);
+        request.headers.set('x-backup-sha256', digest);
+        await request.addStream(backup.openRead());
+        final response = await request.close();
+        final payload = jsonDecode(await utf8.decoder.bind(response).join())
+            as Map<String, dynamic>;
+        if (response.statusCode != HttpStatus.ok ||
+            payload['status'] != 'received' || payload['integrity'] != 'ok') {
+          throw StateError(payload['error']?.toString() ?? 'Main phone rejected backup');
+        }
+        await _storage.write(key: uploadKey, value: digest);
+        uploadedAny = true;
       }
-      await _storage.write(key: uploadKey, value: '$filename|$digest');
-      return true;
+      if (uploadedAny && backups.isNotEmpty) {
+        final newest = backups.last;
+        final newestDigest = (await sha256.bind(newest.openRead()).first).toString();
+        await _storage.write(key: legacyMarker, value: '${p.basename(newest.path)}|$newestDigest');
+      }
+      return uploadedAny;
     } finally {
       client.close(force: true);
     }
   }
-
   /// Lists device-specific archives received by this main phone.
   /// Archives remain separate from the live database and are never merged automatically.
   Future<List<Map<String,Object?>>> receivedBackups() async {
