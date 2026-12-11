@@ -47,11 +47,16 @@ class BarcodeCameraScanner extends StatefulWidget {
     BuildContext context, {
     required ValueChanged<String> onBarcode,
     required String language,
+    bool closeOnDetect = false,
   }) {
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => BarcodeCameraScanner(onBarcode: onBarcode, language: language),
+      builder: (_) => BarcodeCameraScanner(
+        onBarcode: onBarcode,
+        language: language,
+        closeOnDetect: closeOnDetect,
+      ),
     );
   }
 
