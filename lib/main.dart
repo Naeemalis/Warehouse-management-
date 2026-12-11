@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:barcode/barcode.dart';
+import 'package:barcode/barcode.dart' as barcode;
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_globe_picker/flutter_globe_picker.dart';
@@ -2637,7 +2637,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                       )),
                       pw.SizedBox(width: 12),
                       pw.BarcodeWidget(
-                        barcode: Barcode.qrCode(),
+                        barcode: barcode.Barcode.qrCode(),
                         data: 'NAEEMSOFT-WMS|DELIVERY|${doc['document_no']}',
                         width: 88,
                         height: 88,
