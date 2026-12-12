@@ -378,7 +378,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
       '${row['description']??_ledgerLabel('${row['entry_type']??''}')}',
       _money(row['debit_minor']),_money(row['credit_minor']),
     ]).toList();
-    final pdf=pw.Document();
+    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:NaeemPdfFonts.regular!,bold:NaeemPdfFonts.bold!));
     pdf.addPage(pw.MultiPage(
       pageFormat:PdfPageFormat.a4,
       footer:(context)=>pw.Directionality(
