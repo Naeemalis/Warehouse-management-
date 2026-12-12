@@ -218,7 +218,6 @@ class WmsDatabase {
         }
         if (oldVersion < 21) {
           await createDeviceSyncSchema(db);
-    await createTransactionSyncSchema(db);
         }
         if (oldVersion < 22) {
           await createOpeningStockSchema(db);
