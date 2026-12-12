@@ -380,6 +380,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     ]).toList();
     final pdf=pw.Document(theme:pw.ThemeData.withFont(base:NaeemPdfFonts.regular!,bold:NaeemPdfFonts.bold!));
     pdf.addPage(pw.MultiPage(
+      maxPages:1000,
       pageFormat:PdfPageFormat.a4,
       footer:(context)=>pw.Directionality(
         textDirection:pw.TextDirection.ltr,
@@ -419,16 +420,16 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
         _employeePdfLabelValue(rtl?'المسترد من السلف':(widget.language=='fr'?'Avances récupérées':'Advances recovered'),_money(summary['advance_recovered_minor']),style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9)),
         _employeePdfLabelValue(rtl?'رصيد السلف المتبقي':(widget.language=='fr'?'Solde des avances':'Outstanding advances'),_money(summary['advance_balance_minor']),style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:9)),
         pw.SizedBox(height:10),
-        pw.Directionality(textDirection:direction,child:pw.TableHelper.fromTextArray(
-          headers:NaeemPdfFonts.shapeRow(rtl?['التاريخ','البيان','مدين','دائن']:(widget.language=='fr'?['Date','Description','Débit','Crédit']:['Date','Description','Debit','Credit'])),
-          data:NaeemPdfFonts.shapeRows(ledgerRows),headerCount:1,
+        ...NaeemPdfFonts.tableChunks(
+          headers:rtl?['التاريخ','البيان','مدين','دائن']:(widget.language=='fr'?['Date','Description','Débit','Crédit']:['Date','Description','Debit','Credit']),
+          rows:ledgerRows,textDirection:direction,rowsPerChunk:22,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey200),
           border:pw.TableBorder.all(color:PdfColors.grey700,width:0.5),
           cellAlignment:pw.Alignment.center,headerAlignment:pw.Alignment.center,
           cellPadding:const pw.EdgeInsets.all(5),
-          columnWidths:{0:const pw.FlexColumnWidth(1.5),1:const pw.FlexColumnWidth(3.5),2:const pw.FlexColumnWidth(1.5),3:const pw.FlexColumnWidth(1.5)})),
+          columnWidths:{0:const pw.FlexColumnWidth(1.5),1:const pw.FlexColumnWidth(3.5),2:const pw.FlexColumnWidth(1.5),3:const pw.FlexColumnWidth(1.5)}),
         pw.SizedBox(height:10),
         _employeePdfLabelValue(rtl?'إجمالي المدين':(widget.language=='fr'?'Total débit':'Total debit'),_money(debit),style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9)),
         _employeePdfLabelValue(rtl?'إجمالي الدائن':(widget.language=='fr'?'Total crédit':'Total credit'),_money(credit),style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9)),
