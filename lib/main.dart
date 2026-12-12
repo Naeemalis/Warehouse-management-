@@ -2524,23 +2524,30 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       '${line['unit_name_snapshot']}',pdfMoney(line['unit_price_minor']),
       pdfMoney((line['entered_quantity'] as num)*(line['unit_price_minor'] as num)),
     ]).toList();
+    final documentTitle =
+        documentKind=='receipt'?tr3('سند استلام بضاعة','Goods Receipt','Bon de réception')
+        :documentKind=='issue'&&doc['document_type']=='sale'?tr3('فاتورة مبيعات','Sales Invoice','Facture de vente')
+        :documentKind=='issue'?tr3('سند صرف بضاعة','Goods Issue','Bon de sortie')
+        :documentKind=='return_in'?tr3('مرتجع عميل','Customer Return','Retour client')
+        :tr3('مرتجع مورد','Supplier Return','Retour fournisseur');
+    // Keep the invoice identity visible on every page of a long document.
     pdf.addPage(pw.MultiPage(
       pageFormat:PdfPageFormat.a4,
       footer:developerPdfFooter,
+      header:(context)=>pw.Column(
+        crossAxisAlignment:pw.CrossAxisAlignment.stretch,
+        children:[
+          companyPdfHeader(companyProfile),
+          pw.Center(child:pw.Text(documentTitle,textDirection:pdfTextDirection,
+            style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
+          pw.SizedBox(height:6),
+          pdfLabelValue(tr3('رقم السند','Document No.','N° du document'),doc['document_no']),
+          pdfLabelValue(tr3('التاريخ','Date','Date'),pdfDate(doc['created_at'])),
+          pdfLabelValue(isSupplierDocument?tr3('المورد','Supplier','Fournisseur'):tr3('العميل / الجهة','Customer / Department','Client / Service'),doc['party_name_snapshot'],valueIsRtl:rtl),
+          pw.SizedBox(height:8),
+        ],
+      ),
       build:(context)=>[
-        companyPdfHeader(companyProfile),
-        pw.Center(child:pw.Text(
-          documentKind=='receipt'?tr3('سند استلام بضاعة','Goods Receipt','Bon de réception')
-          :documentKind=='issue'&&doc['document_type']=='sale'?tr3('فاتورة مبيعات','Sales Invoice','Facture de vente')
-          :documentKind=='issue'?tr3('سند صرف بضاعة','Goods Issue','Bon de sortie')
-          :documentKind=='return_in'?tr3('مرتجع عميل','Customer Return','Retour client')
-          :tr3('مرتجع مورد','Supplier Return','Retour fournisseur'),
-          textDirection:pdfTextDirection,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
-        pw.SizedBox(height:10),
-        pdfLabelValue(tr3('رقم السند','Document No.','N° du document'),doc['document_no']),
-        pdfLabelValue(tr3('التاريخ','Date','Date'),pdfDate(doc['created_at'])),
-        pdfLabelValue(isSupplierDocument?tr3('المورد','Supplier','Fournisseur'):tr3('العميل / الجهة','Customer / Department','Client / Service'),doc['party_name_snapshot'],valueIsRtl:rtl),
-        pw.SizedBox(height:10),
         pw.Directionality(textDirection:pdfTextDirection,child:pw.TableHelper.fromTextArray(
           headers:[tr3('الصنف','Product','Produit'),tr3('الكمية','Quantity','Quantité'),
             tr3('الوحدة','Unit','Unité'),tr3('سعر الوحدة','Unit Price','Prix unitaire'),
