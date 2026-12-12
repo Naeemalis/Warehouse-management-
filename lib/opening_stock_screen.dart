@@ -18,6 +18,7 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
   List<Map<String,Object?>> lines=[];
   int? selectedId;
   bool loading=true;
+  bool importing=false;
   bool get ar=>widget.language=='ar';
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   int get userId=>(widget.user['id'] as num?)?.toInt()??1;
@@ -138,7 +139,8 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
     try {
       final picked=await MasterDataTransfer.pickImportFile();
       if(picked==null)return;
-      final rows=MasterDataTransfer.readRows(picked.bytes,picked.name);
+      if(mounted)setState(()=>importing=true);
+      final rows=await MasterDataTransfer.readRowsInBackground(picked.bytes,picked.name);
       if(rows.isEmpty){message(tr('الملف لا يحتوي على بيانات.','The file contains no data.','Le fichier ne contient aucune donnée.'));return;}
       final result=await db.importOpeningStockRows(sessionId:selectedId!,rows:rows);
       await loadLines(selectedId!);
@@ -148,6 +150,9 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
         'Imported '+inserted.toString()+' rows; skipped '+skipped.toString(),
         inserted.toString()+' lignes importées ; '+skipped.toString()+' ignorées'));
       final errors=(result['errors'] as List).cast<String>();
+      if(result['errors_truncated']==true) {
+        errors.add(tr('تم إخفاء بقية الأخطاء لتجنب تجميد الشاشة. أصلح أول 100 خطأ ثم أعد الاستيراد.','Further errors were hidden to keep the screen responsive. Fix the first 100 errors and retry.','Les autres erreurs ont été masquées pour préserver la réactivité. Corrigez les 100 premières erreurs puis réessayez.'));
+      }
       if(errors.isNotEmpty && mounted) {
         await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
           title:Text(tr('تفاصيل الصفوف المتجاوزة','Skipped rows','Lignes ignorées')),
@@ -156,6 +161,7 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
         ));
       }
     } catch(e) { message(tr('تعذر استيراد الملف: ','Import failed: ','Échec de l’import : ')+e.toString()); }
+    finally { if(mounted)setState(()=>importing=false); }
   }
 
   Future<void> exportRows() async {
@@ -192,48 +198,99 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
   }
   void message(String value){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(value)));}
 
-  @override Widget build(BuildContext context)=>Directionality(
-    textDirection:ar?TextDirection.rtl:TextDirection.ltr,
-    child:Scaffold(
-      appBar:AppBar(title:Text(tr('مخزون أول المدة','Opening inventory','Stock initial')),actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh))]),
-      body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(12),children:[
-        if(sessions.isEmpty)
-          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
-            const Icon(Icons.inventory_2_outlined,size:42),
-            const SizedBox(height:8),
-            Text(tr('لم يتم تسجيل مخزون أول المدة. أدخل أرصدة المنتجات قبل بدء الحركات.','No opening inventory has been recorded. Enter product balances before posting stock movements.','Aucun stock initial enregistré. Saisissez les soldes avant les mouvements.')),
-            const SizedBox(height:12),
-            FilledButton.icon(onPressed:createSession,icon:const Icon(Icons.add),label:Text(tr('بدء إدخال المخزون','Start opening inventory','Saisir le stock initial'))),
-          ])))
-        else ...[
-          DropdownButtonFormField<int>(
-            value:selectedId,
-            decoration:InputDecoration(labelText:tr('جلسة المخزون الافتتاحي','Opening inventory session','Session de stock initial')),
-            items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${s['effective_date']} · ${sessionStatusLabel(s['status'])}'))).toList(),
-            onChanged:(v)async{if(v!=null){setState(()=>selectedId=v);await loadLines(v);}},
-          ),
-          const SizedBox(height:10),
-          Wrap(spacing:8,runSpacing:8,children:[
-            if(sessions.firstWhere((s)=>s['id']==selectedId)['status']=='draft') ...[
-              FilledButton.icon(onPressed:addLine,icon:const Icon(Icons.add),label:Text(tr('إضافة دفعة','Add batch','Ajouter un lot'))),
-              OutlinedButton.icon(onPressed:importRows,icon:const Icon(Icons.file_upload_outlined),label:Text(tr('استيراد Excel / CSV','Import Excel / CSV','Importer Excel / CSV'))),
-              OutlinedButton.icon(onPressed:approve,icon:const Icon(Icons.verified),label:Text(tr('اعتماد وترحيل','Approve & post','Approuver et comptabiliser'))),
+  @override
+  Widget build(BuildContext context) {
+    final selectedSession=sessions.isEmpty?null:sessions.firstWhere(
+      (s)=>s['id']==selectedId,orElse:()=>sessions.first,
+    );
+    final isDraft=selectedSession?['status']=='draft';
+    return Directionality(
+      textDirection:ar?TextDirection.rtl:TextDirection.ltr,
+      child:Scaffold(
+        appBar:AppBar(
+          title:Text(tr('مخزون أول المدة','Opening inventory','Stock initial')),
+          actions:[IconButton(onPressed:loading||importing?null:refresh,icon:const Icon(Icons.refresh))],
+        ),
+        body:loading
+          ?const Center(child:CircularProgressIndicator())
+          :Column(children:[
+            if(importing) const LinearProgressIndicator(minHeight:3),
+            if(sessions.isEmpty)
+              Expanded(child:Center(child:Card(
+                margin:const EdgeInsets.all(16),
+                child:Padding(padding:const EdgeInsets.all(18),child:Column(
+                  mainAxisSize:MainAxisSize.min,children:[
+                    const Icon(Icons.inventory_2_outlined,size:42),
+                    const SizedBox(height:8),
+                    Text(tr('لم يتم تسجيل مخزون أول المدة. أدخل أرصدة المنتجات قبل بدء الحركات.','No opening inventory has been recorded. Enter product balances before posting stock.','Aucun stock initial enregistré. Saisissez les soldes avant les mouvements.')),
+                    const SizedBox(height:12),
+                    FilledButton.icon(onPressed:createSession,icon:const Icon(Icons.add),label:Text(tr('بدء إدخال المخزون','Start opening inventory','Saisir le stock initial'))),
+                  ],
+                )),
+              )))
+            else ...[
+              Padding(
+                padding:const EdgeInsets.fromLTRB(12,10,12,4),
+                child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                  DropdownButtonFormField<int>(
+                    value:selectedId,
+                    decoration:InputDecoration(labelText:tr('جلسة المخزون الافتتاحي','Opening inventory session','Session de stock initial')),
+                    items:sessions.map((s)=>DropdownMenuItem(
+                      value:s['id'] as int,
+                      child:Text('${s['session_no']} · ${s['effective_date']} · ${sessionStatusLabel(s['status'])}'),
+                    )).toList(),
+                    onChanged:importing?null:(v)async{if(v!=null){setState(()=>selectedId=v);await loadLines(v);}},
+                  ),
+                  const SizedBox(height:8),
+                  Wrap(spacing:8,runSpacing:8,children:[
+                    if(isDraft==true) ...[
+                      FilledButton.icon(onPressed:importing?null:addLine,icon:const Icon(Icons.add),label:Text(tr('إضافة دفعة','Add batch','Ajouter un lot'))),
+                      OutlinedButton.icon(onPressed:importing?null:importRows,icon:const Icon(Icons.file_upload_outlined),label:Text(tr('استيراد Excel / CSV','Import Excel / CSV','Importer Excel / CSV'))),
+                      OutlinedButton.icon(onPressed:importing?null:approve,icon:const Icon(Icons.verified),label:Text(tr('اعتماد وترحيل','Approve & post','Approuver et comptabiliser'))),
+                    ],
+                    OutlinedButton.icon(onPressed:importing?null:exportRows,icon:const Icon(Icons.file_download_outlined),label:Text(tr('تصدير Excel','Export Excel','Exporter Excel'))),
+                  ]),
+                  const SizedBox(height:4),
+                  Text('${tr('عدد دفعات المخزون','Opening stock lines','Lignes de stock initial')}: ${lines.length}',
+                    style:Theme.of(context).textTheme.bodySmall),
+                ]),
+              ),
+              Expanded(
+                child:lines.isEmpty
+                  ?Center(child:Text(tr('لا توجد دفعات بعد.','No stock lines yet.','Aucune ligne pour le moment.')))
+                  :ListView.builder(
+                    padding:const EdgeInsets.fromLTRB(12,4,12,12),
+                    itemCount:lines.length,
+                    itemBuilder:(context,index){
+                      final line=lines[index];
+                      return Card(child:ListTile(
+                        leading:const Icon(Icons.inventory_2),
+                        title:Text('${line['product_name_snapshot']} · ${line['unit_name_snapshot']}'),
+                        subtitle:Text('${line['entered_quantity']} × ${money(line['unit_cost_minor'] as num)} · ${tr('الأساس','Base','Base')}: ${line['base_quantity']} · ${line['expiry_date']??tr('بلا صلاحية','No expiry','Sans expiration')}'),
+                        trailing:isDraft==true
+                          ?IconButton(
+                            icon:const Icon(Icons.delete_outline),
+                            onPressed:importing?null:()async{
+                              await db.removeOpeningStockLine(line['id'] as int);
+                              await loadLines(selectedId!);
+                            },
+                          )
+                          :const Icon(Icons.lock_outline),
+                      ));
+                    },
+                  ),
+              ),
             ],
-            OutlinedButton.icon(onPressed:exportRows,icon:const Icon(Icons.file_download_outlined),label:Text(tr('تصدير Excel','Export Excel','Exporter Excel'))),
+            Padding(
+              padding:const EdgeInsets.fromLTRB(12,4,12,10),
+              child:Text(tr(
+                'ملاحظة رقابية: لا يسمح النظام بترحيل مخزون أول المدة إذا كانت هناك حركات مخزون سابقة؛ لتجنب مضاعفة الرصيد. استخدم الجرد المعتمد لتصحيح المخزون بعد بدء التشغيل.',
+                'Control: posting is blocked if stock movements already exist, preventing duplicate opening stock. Use an approved stocktake for later corrections.',
+                'Contrôle : le report est bloqué si des mouvements existent déjà afin d’éviter un double comptage. Utilisez un inventaire approuvé pour les corrections.',
+              ),style:Theme.of(context).textTheme.bodySmall),
+            ),
           ]),
-          const SizedBox(height:8),
-          ...lines.map((line)=>Card(child:ListTile(
-            leading:const Icon(Icons.inventory_2),
-            title:Text('${line['product_name_snapshot']} · ${line['unit_name_snapshot']}'),
-            subtitle:Text('${line['entered_quantity']} × ${money(line['unit_cost_minor'] as num)} · ${tr('الأساس','Base','Base')}: ${line['base_quantity']} · ${line['expiry_date']??tr('بلا صلاحية','No expiry','Sans expiration')}'),
-            trailing:sessions.firstWhere((s)=>s['id']==selectedId)['status']=='draft'
-              ?IconButton(icon:const Icon(Icons.delete_outline),onPressed:()async{await db.removeOpeningStockLine(line['id'] as int);await loadLines(selectedId!);})
-              :const Icon(Icons.lock_outline),
-          ))),
-        ],
-        const SizedBox(height:12),
-        Text(tr('ملاحظة رقابية: لا يسمح النظام بترحيل مخزون أول المدة إذا كانت هناك حركات مخزون سابقة؛ لتجنب مضاعفة الرصيد. استخدم الجرد المعتمد لتصحيح المخزون بعد بدء التشغيل.','Control: posting is blocked if stock movements already exist, preventing duplicate opening stock. Use an approved stocktake for later corrections.','Contrôle : le report est bloqué si des mouvements existent déjà afin d’éviter un double comptage. Utilisez un inventaire approuvé pour les corrections.')),
-      ]),
-    ),
-  );
+      ),
+    );
+  }
 }
