@@ -164,40 +164,87 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   String get rangeUntil=>dateKey(rangeEnd);
 
   Future<void> loadStockMovementReport() async {
-    setState(()=>stockReportLoading=true);
+    if(mounted)setState(()=>stockReportLoading=true);
     try {
       final database=await db.database;
       final rows=await database.rawQuery("""
+        WITH bounds AS (SELECT ? AS from_day, ? AS to_day),
+        movement_cost AS (
+          SELECT m.id,m.product_id,m.direction,m.quantity_base,d.kind,d.document_type,d.party_type,
+            substr(COALESCE(d.approved_at,d.created_at),1,10) AS movement_day,
+            l.base_quantity,l.entered_quantity,l.unit_price_minor,
+            COALESCE(SUM(a.quantity_base*rl.unit_price_minor/NULLIF(rl.factor_to_base_snapshot,0)),0) AS allocated_cost
+          FROM stock_movements m
+          JOIN documents d ON d.id=m.document_id
+          JOIN document_lines l ON l.id=m.document_line_id
+          LEFT JOIN stock_movement_allocations a ON a.stock_movement_id=m.id
+          LEFT JOIN stock_batches b ON b.id=a.batch_id
+          LEFT JOIN document_lines rl ON rl.id=b.receipt_document_line_id
+          WHERE d.status='approved'
+            AND substr(COALESCE(d.approved_at,d.created_at),1,10)<=(SELECT to_day FROM bounds)
+          GROUP BY m.id
+        )
         SELECT p.id,p.code,p.name,p.base_unit_name,
-          COALESCE(SUM(CASE WHEN d.kind='receipt'
-            AND COALESCE(d.document_type,'standard')<>'opening_stock'
-            AND substr(COALESCE(d.approved_at,d.created_at),1,10) BETWEEN ? AND ?
-            THEN m.quantity_base ELSE 0 END),0) received_base,
-          COALESCE(SUM(CASE WHEN d.kind='issue' AND d.document_type='sale'
-            AND substr(COALESCE(d.approved_at,d.created_at),1,10) BETWEEN ? AND ?
-            THEN m.quantity_base ELSE 0 END),0) sold_base,
-          COALESCE(SUM(CASE WHEN d.kind='issue' AND COALESCE(d.document_type,'standard')='standard'
-            AND substr(COALESCE(d.approved_at,d.created_at),1,10) BETWEEN ? AND ?
-            THEN m.quantity_base ELSE 0 END),0) issued_base,
-          COALESCE((SELECT SUM(CASE WHEN sm2.direction='IN' THEN sm2.quantity_base ELSE -sm2.quantity_base END)
-            FROM stock_movements sm2 JOIN documents d2 ON d2.id=sm2.document_id
-            WHERE sm2.product_id=p.id AND d2.status='approved'
-              AND substr(COALESCE(d2.approved_at,d2.created_at),1,10)<?),0) opening_base,
-          COALESCE((SELECT SUM(CASE WHEN sm3.direction='IN' THEN sm3.quantity_base ELSE -sm3.quantity_base END)
-            FROM stock_movements sm3 JOIN documents d3 ON d3.id=sm3.document_id
-            WHERE sm3.product_id=p.id AND d3.status='approved'
-              AND substr(COALESCE(d3.approved_at,d3.created_at),1,10)<=?),0) closing_base
+          COALESCE((SELECT SUM(CASE WHEN x.direction='IN' THEN x.quantity_base ELSE -x.quantity_base END)
+            FROM movement_cost x WHERE x.product_id=p.id
+              AND x.movement_day<(SELECT from_day FROM bounds)),0) opening_base,
+          COALESCE((SELECT SUM(CASE WHEN x.direction='IN' THEN x.quantity_base ELSE -x.quantity_base END)
+            FROM movement_cost x WHERE x.product_id=p.id),0) closing_base,
+          COALESCE((SELECT SUM(x.quantity_base) FROM movement_cost x
+            WHERE x.product_id=p.id AND x.kind='receipt'
+              AND COALESCE(x.document_type,'standard')<>'opening_stock'
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) received_base,
+          COALESCE((SELECT SUM(x.quantity_base) FROM movement_cost x
+            WHERE x.product_id=p.id AND x.kind='issue'
+              AND COALESCE(x.document_type,'standard')='standard'
+              AND x.direction='OUT'
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) issued_base,
+          COALESCE((SELECT SUM(x.allocated_cost) FROM movement_cost x
+            WHERE x.product_id=p.id AND x.kind='issue'
+              AND COALESCE(x.document_type,'standard')='standard'
+              AND x.direction='OUT'
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) issued_cost,
+          COALESCE((SELECT SUM(CASE
+              WHEN x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.quantity_base
+              WHEN x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.quantity_base
+              ELSE 0 END)
+            FROM movement_cost x WHERE x.product_id=p.id
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) sold_base,
+          COALESCE((SELECT SUM(CASE
+              WHEN x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.allocated_cost
+              WHEN x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.allocated_cost
+              ELSE 0 END)
+            FROM movement_cost x WHERE x.product_id=p.id
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) sold_cost,
+          COALESCE((SELECT SUM(CASE
+              WHEN x.kind='issue' AND x.document_type='sale' THEN x.entered_quantity*x.unit_price_minor
+              WHEN x.kind='return_in' AND x.party_type='customer' THEN -x.entered_quantity*x.unit_price_minor
+              ELSE 0 END)
+            FROM movement_cost x WHERE x.product_id=p.id
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) sales_value,
+          COALESCE((SELECT SUM(MAX(0,b.received_quantity_base-COALESCE((
+              SELECT SUM(CASE
+                WHEN am.direction='OUT' THEN aa.quantity_base
+                WHEN am.direction='IN' AND ad.kind IN ('return_in','adjustment') THEN -aa.quantity_base
+                ELSE 0 END)
+              FROM stock_movement_allocations aa
+              JOIN stock_movements am ON am.id=aa.stock_movement_id
+              JOIN documents ad ON ad.id=am.document_id
+              WHERE aa.batch_id=b.id AND ad.status='approved'
+                AND substr(COALESCE(ad.approved_at,ad.created_at),1,10)<=(SELECT to_day FROM bounds)
+            ),0))*bl.unit_price_minor/NULLIF(bl.factor_to_base_snapshot,0))
+            FROM stock_batches b
+            JOIN documents bd ON bd.id=b.receipt_document_id AND bd.status='approved'
+            JOIN document_lines bl ON bl.id=b.receipt_document_line_id
+            WHERE b.product_id=p.id
+              AND substr(COALESCE(bd.approved_at,bd.created_at),1,10)<=(SELECT to_day FROM bounds)),0) remaining_value
         FROM products p
-        LEFT JOIN stock_movements m ON m.product_id=p.id
-        LEFT JOIN documents d ON d.id=m.document_id AND d.status='approved'
-        GROUP BY p.id,p.code,p.name,p.base_unit_name
-        HAVING ABS(COALESCE(opening_base,0))>0.000001
-          OR ABS(COALESCE(received_base,0))>0.000001
-          OR ABS(COALESCE(sold_base,0))>0.000001
-          OR ABS(COALESCE(issued_base,0))>0.000001
-          OR ABS(COALESCE(closing_base,0))>0.000001
+        WHERE p.approval_status='approved'
+        HAVING ABS(opening_base)>0.000001 OR ABS(closing_base)>0.000001
+          OR ABS(received_base)>0.000001 OR ABS(issued_base)>0.000001
+          OR ABS(sold_base)>0.000001 OR ABS(remaining_value)>0.000001
         ORDER BY p.name COLLATE NOCASE
-      """,[rangeFrom,rangeUntil,rangeFrom,rangeUntil,rangeFrom,rangeUntil,rangeFrom,rangeUntil]);
+      """,[rangeFrom,rangeUntil]);
       stockMovementRows=rows;
     } catch(e) {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));
@@ -231,6 +278,14 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     return n.toStringAsFixed(n==n.roundToDouble()?0:3);
   }
 
+  num _stockNum(Map<String,Object?> row,String key)=>(row[key] as num?)??0;
+  num _stockTotal(String key)=>stockMovementRows.fold<num>(0,(sum,row)=>sum+_stockNum(row,key));
+  String moneyText(num value)=>'${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
+  String unitCost(Map<String,Object?> row,String costKey,String qtyKey){
+    final qty=_stockNum(row,qtyKey);
+    return qty<=0?'—':moneyText(_stockNum(row,costKey)/qty);
+  }
+
   Future<Uint8List> _buildStockMovementPdf() async {
     await NaeemPdfFonts.load();
     final profile=await db.companyProfile();
@@ -238,32 +293,67 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     final direction=ar?pw.TextDirection.rtl:pw.TextDirection.ltr;
     final headers=[
       tr('الصنف','Product','Produit'),
-      tr('الوحدة الأساسية','Base unit','Unité de base'),
-      tr('أول المدة','Opening','Ouverture'),
-      tr('المورّد','Received','Approvisionné'),
-      tr('المباع','Sold','Vendu'),
-      tr('المنصرف','Issued','Sorti'),
-      tr('المتبقي','Remaining','Restant'),
+      tr('الوحدة','Unit','Unité'),
+      tr('المتبقي كمية','Remaining qty','Qté restante'),
+      tr('شراء الوحدة','Unit cost','Coût unitaire'),
+      tr('قيمة المتبقي','Stock cost','Valeur du stock'),
+      tr('المنصرف كمية','Issued qty','Qté sortie'),
+      tr('شراء الوحدة','Unit cost','Coût unitaire'),
+      tr('تكلفة المنصرف','Issue cost','Coût des sorties'),
+      tr('المبيعات كمية','Sold qty','Qté vendue'),
+      tr('تكلفة الوحدة','Unit cost','Coût unitaire'),
+      tr('سعر البيع','Sale price','Prix de vente'),
+      tr('قيمة المبيعات','Sales value','Valeur des ventes'),
+      tr('الربح','Profit','Bénéfice'),
     ];
     final data=stockMovementRows.map((r)=>[
-      '${r['name']??''}${r['code']==null?'':' ( ${r['code']} )'}',
+      '${r['name']??''}${r['code']==null?'':' (${r['code']})'}',
       '${r['base_unit_name']??''}',
-      quantityText(r['opening_base']),
-      quantityText(r['received_base']),
-      quantityText(r['sold_base']),
-      quantityText(r['issued_base']),
       quantityText(r['closing_base']),
+      unitCost(r,'remaining_value','closing_base'),
+      moneyText(_stockNum(r,'remaining_value')),
+      quantityText(r['issued_base']),
+      unitCost(r,'issued_cost','issued_base'),
+      moneyText(_stockNum(r,'issued_cost')),
+      quantityText(r['sold_base']),
+      unitCost(r,'sold_cost','sold_base'),
+      unitCost(r,'sales_value','sold_base'),
+      moneyText(_stockNum(r,'sales_value')),
+      moneyText(_stockNum(r,'sales_value')-_stockNum(r,'sold_cost')),
     ]).toList();
+    final totalRemainingQty=_stockTotal('closing_base');
+    final totalRemainingValue=_stockTotal('remaining_value');
+    final totalIssuedQty=_stockTotal('issued_base');
+    final totalIssuedCost=_stockTotal('issued_cost');
+    final totalSoldQty=_stockTotal('sold_base');
+    final totalSoldCost=_stockTotal('sold_cost');
+    final totalSalesValue=_stockTotal('sales_value');
+    final totalProfit=totalSalesValue-totalSoldCost;
+    data.add([
+      tr('الإجمالي','TOTAL','TOTAL'),'',
+      quantityText(totalRemainingQty),
+      totalRemainingQty<=0?'—':moneyText(totalRemainingValue/totalRemainingQty),
+      moneyText(totalRemainingValue),
+      quantityText(totalIssuedQty),
+      totalIssuedQty<=0?'—':moneyText(totalIssuedCost/totalIssuedQty),
+      moneyText(totalIssuedCost),
+      quantityText(totalSoldQty),
+      totalSoldQty<=0?'—':moneyText(totalSoldCost/totalSoldQty),
+      totalSoldQty<=0?'—':moneyText(totalSalesValue/totalSoldQty),
+      moneyText(totalSalesValue),
+      moneyText(totalProfit),
+    ]);
     pdf.addPage(pw.MultiPage(
-      pageFormat:PdfPageFormat.a4.landscape,
+      pageFormat:PdfPageFormat.a3.landscape,
+      margin:const pw.EdgeInsets.all(20),
       footer:(ctx)=>pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[
         pw.Text('Naeem Ali Saleh · +25377250484 · engnaeemsaleh@gmail.com',style:const pw.TextStyle(fontSize:7)),
         pw.Text('${tr('صفحة','Page','Page')} ${ctx.pageNumber}/${ctx.pagesCount}',style:const pw.TextStyle(fontSize:7)),
       ]),
       build:(ctx)=>[
         if((profile['company_name']??'').trim().isNotEmpty)
-          pw.Center(child:pw.Text(profile['company_name']!,textDirection:direction,style:pw.TextStyle(font: NaeemPdfFonts.bold!,fontSize:15))),
-        pw.Center(child:pw.Text(tr('تقرير حركة وكميات المخزون','Inventory quantity movement report','Rapport des mouvements de stock'),textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13))),
+          pw.Center(child:pw.Text(profile['company_name']!,textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:15))),
+        pw.Center(child:pw.Text(tr('التقرير اليومي للمخزون والتكلفة والمبيعات والأرباح','Daily inventory, cost, sales and profit report','Rapport quotidien du stock, des coûts, des ventes et des bénéfices'),textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13))),
         pw.SizedBox(height:5),
         pw.Directionality(textDirection:direction,child:pw.Text('${tr('الفترة','Period','Période')}: $rangeFrom — $rangeUntil',style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9))),
         pw.SizedBox(height:10),
@@ -271,14 +361,20 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           headers:headers,
           data:data,
           headerCount:1,
-          headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
-          cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8),
+          headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:6.5),
+          cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:6.5),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
           cellAlignment:pw.Alignment.center,
-          border:pw.TableBorder.all(color:PdfColors.grey400,width:.4),
+          border:pw.TableBorder.all(color:PdfColors.grey400,width:.35),
         ),
         pw.SizedBox(height:8),
-        pw.Text('${tr('عدد الأصناف','Products','Produits')}: ${stockMovementRows.length}',style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:9)),
+        pw.Directionality(textDirection:direction,child:pw.Text(
+          '${tr('ملخص الإجماليات','Totals summary','Résumé des totaux')}: '
+          '${tr('قيمة المخزون المتبقي بالتكلفة','Remaining inventory at cost','Stock restant au coût')}: ${moneyText(totalRemainingValue)}  |  '
+          '${tr('تكلفة المنصرف','Issue cost','Coût des sorties')}: ${moneyText(totalIssuedCost)}  |  '
+          '${tr('إجمالي المبيعات بسعر البيع','Sales at selling price','Ventes au prix de vente')}: ${moneyText(totalSalesValue)}  |  '
+          '${tr('ربح المبيعات','Sales profit','Bénéfice des ventes')}: ${moneyText(totalProfit)}',
+          style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8))),
       ],
     ));
     return pdf.save();
@@ -479,8 +575,12 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                   ...stockMovementRows.take(8).map((r)=>ListTile(
                     dense:true,
                     title:Text('${r['name']??''}'),
-                    subtitle:Text('${tr('أول المدة','Opening','Ouverture')}: ${quantityText(r['opening_base'])} · ${tr('توريد','Received','Reçu')}: ${quantityText(r['received_base'])} · ${tr('مبيعات','Sold','Vendu')}: ${quantityText(r['sold_base'])} · ${tr('منصرف','Issued','Sorti')}: ${quantityText(r['issued_base'])}'),
-                    trailing:Text('${tr('المتبقي','Remaining','Restant')}: ${quantityText(r['closing_base'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
+                    subtitle:Text(
+                      '${tr('المتبقي','Remaining','Restant')}: ${quantityText(r['closing_base'])} · ${tr('قيمته شراءً','Stock cost','Coût du stock')}: ${moneyText(_stockNum(r,'remaining_value'))}\\n'
+                      '${tr('المنصرف','Issued','Sorti')}: ${quantityText(r['issued_base'])} · ${tr('تكلفته','Issue cost','Coût des sorties')}: ${moneyText(_stockNum(r,'issued_cost'))}\\n'
+                      '${tr('المبيعات','Sales','Ventes')}: ${quantityText(r['sold_base'])} · ${tr('بسعر البيع','Sales value','Valeur des ventes')}: ${moneyText(_stockNum(r,'sales_value'))} · ${tr('الربح','Profit','Bénéfice')}: ${moneyText(_stockNum(r,'sales_value')-_stockNum(r,'sold_cost'))}',
+                    ),
+                    trailing:Text('${tr('شراء الوحدة','Unit cost','Coût unitaire')}: ${unitCost(r,'remaining_value','closing_base')}',style:const TextStyle(fontWeight:FontWeight.bold)),
                   )),
               ]),
             ),
