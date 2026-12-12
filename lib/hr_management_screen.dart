@@ -364,22 +364,6 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
     );
   }
 
-  pw.Widget _employeePdfCell(Object? value, {pw.TextStyle? style, bool bold = false}) {
-    final text = value?.toString() ?? '';
-    final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(text);
-    return pw.Padding(
-      padding: const pw.EdgeInsets.all(5),
-      child: pw.Directionality(
-        textDirection: hasArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-        child: pw.Text(text,
-          textAlign: hasArabic ? pw.TextAlign.right : pw.TextAlign.left,
-          style: style ?? pw.TextStyle(
-            font: bold ? NaeemPdfFonts.bold! : NaeemPdfFonts.regular!, fontSize: 8),
-        ),
-      ),
-    );
-  }
-
   Future<Uint8List> _buildEmployeeLedgerPdf(Map<String,Object?> employee, List<Map<String,Object?>> rows, Map<String,Object?> summary) async {
     await NaeemPdfFonts.load();
     final profile=await db.companyProfile();
@@ -437,7 +421,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
         pw.SizedBox(height:10),
         pw.TableHelper.fromTextArray(
           headers:rtl?['التاريخ','البيان','مدين','دائن']:(widget.language=='fr'?['Date','Description','Débit','Crédit']:['Date','Description','Debit','Credit']),
-          data:ledgerRows,headerCount:1,textDirection:direction,
+          data:ledgerRows,headerCount:1,tableDirection:direction,headerDirection:direction,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey200),
