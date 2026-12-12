@@ -172,7 +172,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         movement_cost AS (
           SELECT m.id,m.product_id,m.direction,m.quantity_base,d.kind,d.document_type,d.party_type,
             substr(COALESCE(d.approved_at,d.created_at),1,10) AS movement_day,
-            l.base_quantity,l.entered_quantity,l.unit_price_minor,
+            l.base_quantity,l.entered_quantity,l.factor_to_base_snapshot,l.unit_price_minor,
             COALESCE(SUM(a.quantity_base*rl.unit_price_minor/NULLIF(rl.factor_to_base_snapshot,0)),0) AS allocated_cost
           FROM stock_movements m
           JOIN documents d ON d.id=m.document_id
@@ -194,6 +194,10 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
             WHERE x.product_id=p.id AND x.kind='receipt'
               AND COALESCE(x.document_type,'standard')<>'opening_stock'
               AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) received_base,
+          COALESCE((SELECT SUM(x.base_quantity*x.unit_price_minor/NULLIF(x.factor_to_base_snapshot,0))
+            FROM movement_cost x WHERE x.product_id=p.id AND x.kind='receipt'
+              AND COALESCE(x.document_type,'standard')<>'opening_stock'
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) received_cost,
           COALESCE((SELECT SUM(x.quantity_base) FROM movement_cost x
             WHERE x.product_id=p.id AND x.kind='issue'
               AND COALESCE(x.document_type,'standard')='standard'
@@ -295,6 +299,9 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     final headers=[
       tr('الصنف','Product','Produit'),
       tr('الوحدة','Unit','Unité'),
+      tr('المورّد كمية','Received qty','Qté reçue'),
+      tr('شراء الوحدة','Unit cost','Coût unitaire'),
+      tr('قيمة التوريد','Receipt value','Valeur reçue'),
       tr('المتبقي كمية','Remaining qty','Qté restante'),
       tr('شراء الوحدة','Unit cost','Coût unitaire'),
       tr('قيمة المتبقي','Stock cost','Valeur du stock'),
@@ -310,6 +317,9 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     final data=stockMovementRows.map((r)=>[
       '${r['name']??''}${r['code']==null?'':' (${r['code']})'}',
       '${r['base_unit_name']??''}',
+      quantityText(r['received_base']),
+      unitCost(r,'received_cost','received_base'),
+      moneyText(_stockNum(r,'received_cost')),
       quantityText(r['closing_base']),
       unitCost(r,'remaining_value','closing_base'),
       moneyText(_stockNum(r,'remaining_value')),
@@ -322,6 +332,8 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       moneyText(_stockNum(r,'sales_value')),
       moneyText(_stockNum(r,'sales_value')-_stockNum(r,'sold_cost')),
     ]).toList();
+    final totalReceivedQty=_stockTotal('received_base');
+    final totalReceivedCost=_stockTotal('received_cost');
     final totalRemainingQty=_stockTotal('closing_base');
     final totalRemainingValue=_stockTotal('remaining_value');
     final totalIssuedQty=_stockTotal('issued_base');
@@ -332,6 +344,9 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     final totalProfit=totalSalesValue-totalSoldCost;
     data.add([
       tr('الإجمالي','TOTAL','TOTAL'),'',
+      quantityText(totalReceivedQty),
+      totalReceivedQty<=0?'—':moneyText(totalReceivedCost/totalReceivedQty),
+      moneyText(totalReceivedCost),
       quantityText(totalRemainingQty),
       totalRemainingQty<=0?'—':moneyText(totalRemainingValue/totalRemainingQty),
       moneyText(totalRemainingValue),
@@ -577,6 +592,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                     dense:true,
                     title:Text('${r['name']??''}'),
                     subtitle:Text(
+                      '${tr('المورّد','Received','Reçu')}: ${quantityText(r['received_base'])} · ${tr('تكلفة التوريد','Receipt cost','Coût reçu')}: ${moneyText(_stockNum(r,'received_cost'))}\\n'
                       '${tr('المتبقي','Remaining','Restant')}: ${quantityText(r['closing_base'])} · ${tr('قيمته شراءً','Stock cost','Coût du stock')}: ${moneyText(_stockNum(r,'remaining_value'))}\\n'
                       '${tr('المنصرف','Issued','Sorti')}: ${quantityText(r['issued_base'])} · ${tr('تكلفته','Issue cost','Coût des sorties')}: ${moneyText(_stockNum(r,'issued_cost'))}\\n'
                       '${tr('المبيعات','Sales','Ventes')}: ${quantityText(r['sold_base'])} · ${tr('بسعر البيع','Sales value','Valeur des ventes')}: ${moneyText(_stockNum(r,'sales_value'))} · ${tr('الربح','Profit','Bénéfice')}: ${moneyText(_stockNum(r,'sales_value')-_stockNum(r,'sold_cost'))}',
