@@ -133,12 +133,15 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
           children: [
             if ((profile['company_name'] ?? '').trim().isNotEmpty)
               pw.Center(child: NaeemPdfFonts.text(profile['company_name']!,
+                textDirection: direction, textAlign: pw.TextAlign.center,
                 style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 15))),
             if ((profile['company_address'] ?? '').trim().isNotEmpty)
               pw.Center(child: NaeemPdfFonts.text(profile['company_address']!,
+                textDirection: direction, textAlign: pw.TextAlign.center,
                 style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             if ((profile['company_phone'] ?? '').trim().isNotEmpty)
               pw.Center(child: NaeemPdfFonts.text(profile['company_phone']!,
+                textDirection: direction, textAlign: pw.TextAlign.center,
                 style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             pw.SizedBox(height: 5),
             pw.Center(child: NaeemPdfFonts.text(title,
