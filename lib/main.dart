@@ -3143,16 +3143,28 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               const SizedBox(width:8),
               Expanded(child:FilledButton.icon(
                 onPressed:reportLoading?null:() async {
-                  final range=getRange();
-                  final detailRows=await db.periodDocumentReportLines(
-                    from:range.start,untilExclusive:DateTime(range.end.year,range.end.month,range.end.day+1),
-                    reportType:selectedType,partyName:selectedPartyName);
-                  await printPeriodReportPdf(rows:rows,detailRows:detailRows,reportType:selectedType,
-                    from:range.start,until:range.end,partyName:selectedPartyName);
+                  setSheet(()=>reportLoading=true);
+                  try {
+                    final range=getRange();
+                    final detailRows=await db.periodDocumentReportLines(
+                      from:range.start,untilExclusive:DateTime(range.end.year,range.end.month,range.end.day+1),
+                      reportType:selectedType,partyName:selectedPartyName);
+                    await printPeriodReportPdf(rows:rows,detailRows:detailRows,reportType:selectedType,
+                      from:range.start,until:range.end,partyName:selectedPartyName);
+                  } catch(e) {
+                    if(sheetContext.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content:Text('${tr3('تعذر طباعة التقرير','Could not print report','Impossible d’imprimer le rapport')}: $e')));
+                  } finally {
+                    if(sheetContext.mounted)setSheet(()=>reportLoading=false);
+                  }
                 },
                 icon:const Icon(Icons.print),
                 label:Text(tr3('طباعة التقرير','Print report','Imprimer le rapport')))),
             ]),
+            if(reportLoading) const Padding(
+              padding:EdgeInsets.symmetric(vertical:6),
+              child:LinearProgressIndicator(),
+            ),
             const SizedBox(height:6),
             Builder(builder:(ctx){
               final range=getRange();
