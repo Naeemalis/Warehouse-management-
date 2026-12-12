@@ -1,4 +1,9 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'pdf_fonts.dart';
 import 'data/hr_operations.dart';
 import 'data/stocktake_operations.dart';
 import 'opening_stock_screen.dart';
@@ -69,6 +74,163 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
   Future<void> _loadStocktakeLines(int sessionId)async{
     final result=await db.stocktakeLines(sessionId);
     if(mounted)setState(()=>stocktakeLines=result);
+  }
+
+  Future<Uint8List> _buildRemainingInventoryPdf() async {
+    await NaeemPdfFonts.load();
+    final profile = await db.companyProfile();
+    final currentRows = await db.inventoryConditionSummary();
+    final remainingRows = currentRows.where((p) {
+      final quantity = (p['stock_base'] as num?)?.toDouble() ?? 0;
+      return quantity > 0.000001;
+    }).toList();
+    final pdf = pw.Document(theme: pw.ThemeData.withFont(
+      base: NaeemPdfFonts.regular!,
+      bold: NaeemPdfFonts.bold!,
+    ));
+    final direction = ar ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final title = tr('كشف المخزون المتبقي في المستودع',
+      'Remaining warehouse inventory report',
+      'État du stock restant dans l’entrepôt');
+    final headers = <String>[
+      tr('الحالة','Status','État'),
+      tr('أقرب صلاحية','Nearest expiry','Expiration la plus proche'),
+      tr('التالف','Damaged','Endommagé'),
+      tr('الصالح للصرف','Available','Disponible'),
+      tr('الرصيد المتبقي','Remaining','Restant'),
+      tr('الوحدة','Unit','Unité'),
+      tr('الصنف','Product','Article'),
+    ];
+    final data = remainingRows.map((p) {
+      final quantity = (p['stock_base'] as num?)?.toDouble() ?? 0;
+      final damaged = (p['damaged_flagged_base'] as num?)?.toDouble() ?? 0;
+      final available = quantity - damaged;
+      final expiry = p['nearest_expiry_date']?.toString() ?? '—';
+      return <String>[
+        label(status(p)),
+        expiry,
+        damaged.toStringAsFixed(3),
+        available.toStringAsFixed(3),
+        quantity.toStringAsFixed(3),
+        p['base_unit_name']?.toString() ?? '',
+        p['name']?.toString() ?? '',
+      ];
+    }).toList();
+    final now = DateTime.now();
+    final printedAt = '${now.year.toString().padLeft(4,'0')}-'
+      '${now.month.toString().padLeft(2,'0')}-'
+      '${now.day.toString().padLeft(2,'0')} '
+      '${now.hour.toString().padLeft(2,'0')}:'
+      '${now.minute.toString().padLeft(2,'0')}';
+    pdf.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4.landscape,
+      margin: const pw.EdgeInsets.fromLTRB(22, 22, 22, 30),
+      header: (context) => pw.Directionality(
+        textDirection: direction,
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            if ((profile['company_name'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_name']!,
+                style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 15))),
+            if ((profile['company_address'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_address']!,
+                style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
+            if ((profile['company_phone'] ?? '').trim().isNotEmpty)
+              pw.Center(child: pw.Text(profile['company_phone']!,
+                style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
+            pw.SizedBox(height: 5),
+            pw.Center(child: pw.Text(title,
+              style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 14))),
+            pw.SizedBox(height: 3),
+            pw.Text('${tr('تاريخ الطباعة','Printed at','Imprimé le')}: $printedAt',
+              textAlign: ar ? pw.TextAlign.right : pw.TextAlign.left,
+              style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8)),
+            pw.SizedBox(height: 8),
+          ],
+        ),
+      ),
+      footer: (context) => pw.Directionality(
+        textDirection: pw.TextDirection.ltr,
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              mainAxisSize: pw.MainAxisSize.min,
+              children: [
+                pw.Text(ar ? 'المطوّر' : 'Developer', style: const pw.TextStyle(fontSize: 7)),
+                pw.Text('Naeem Ali Saleh', style: const pw.TextStyle(fontSize: 7)),
+                pw.Text('+25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
+              ],
+            ),
+            pw.Text('${tr('صفحة','Page','Page')} ${context.pageNumber}/${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 8)),
+          ],
+        ),
+      ),
+      build: (context) => [
+        pw.Directionality(
+          textDirection: direction,
+          child: pw.Text(
+            '${tr('عدد الأصناف ذات الرصيد المتبقي','Products with remaining stock','Articles avec stock restant')}: ${remainingRows.length}',
+            style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 10),
+          ),
+        ),
+        pw.SizedBox(height: 6),
+        if (data.isEmpty)
+          pw.Center(child: pw.Padding(
+            padding: const pw.EdgeInsets.all(24),
+            child: pw.Text(tr('لا توجد أصناف لها رصيد متبقٍ في المخزن',
+              'There are no products with remaining stock',
+              'Aucun article avec stock restant'),
+              style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 12)),
+          ))
+        else
+          pw.Directionality(
+            textDirection: direction,
+            child: pw.TableHelper.fromTextArray(
+              headers: headers,
+              data: data,
+              headerStyle: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8),
+              cellStyle: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 7),
+              headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
+              rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
+              oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+              border: pw.TableBorder.all(color: PdfColors.grey500, width: 0.4),
+              cellAlignment: pw.Alignment.center,
+              headerAlignment: pw.Alignment.center,
+              cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              columnWidths: {
+                0: const pw.FlexColumnWidth(1.5),
+                1: const pw.FlexColumnWidth(1.5),
+                2: const pw.FlexColumnWidth(1),
+                3: const pw.FlexColumnWidth(1.1),
+                4: const pw.FlexColumnWidth(1.1),
+                5: const pw.FlexColumnWidth(1),
+                6: const pw.FlexColumnWidth(2.2),
+              },
+            ),
+          ),
+      ],
+    ));
+    return pdf.save();
+  }
+
+  Future<void> _printRemainingInventory() async {
+    try {
+      final bytes = await _buildRemainingInventoryPdf();
+      await Printing.layoutPdf(
+        name: 'remaining-warehouse-inventory.pdf',
+        onLayout: (_) async => bytes,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${tr('تعذرت طباعة كشف المخزون','Could not print inventory report','Impossible d’imprimer le rapport')}: $e'),
+        ));
+      }
+    }
   }
 
   Future<void> _startStocktake()async{
@@ -165,6 +327,11 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
       appBar:AppBar(
         title:Text(tr('جرد وحالة المخزون','Inventory status & stocktake','État et inventaire du stock')),
         actions:[
+          IconButton(
+            tooltip:tr('طباعة المخزون المتبقي','Print remaining inventory','Imprimer le stock restant'),
+            icon:const Icon(Icons.print_outlined),
+            onPressed:loading?null:_printRemainingInventory,
+          ),
           IconButton(
             tooltip:tr('مخزون أول المدة','Opening inventory','Stock initial'),
             icon:const Icon(Icons.inventory_2_outlined),
