@@ -187,11 +187,10 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
               style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 12)),
           ))
         else
-          pw.TableHelper.fromTextArray(
+          pw.Directionality(textDirection:direction,child:pw.TableHelper.fromTextArray(
               headers: headers,
               data: data,
               headerCount: 1,
-              textDirection: direction,
               headerStyle: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8),
               cellStyle: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 7),
               headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
@@ -210,7 +209,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
                 5: const pw.FlexColumnWidth(1),
                 6: const pw.FlexColumnWidth(2.2),
               },
-            ),
+            )),
       ],
     ));
     return pdf.save();
