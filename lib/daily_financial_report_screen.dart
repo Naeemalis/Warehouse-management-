@@ -28,7 +28,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String get day=>'${selected.year.toString().padLeft(4,'0')}-${selected.month.toString().padLeft(2,'0')}-${selected.day.toString().padLeft(2,'0')}';
   String money(num value)=>'${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
-  @override void initState(){super.initState();refresh();}
+  @override void initState(){super.initState();refresh();loadStockMovementReport();}
 
   Future<int> _sum(Database database,String sql,List<Object?> args)async{
     final rows=await database.rawQuery(sql,args);
@@ -150,6 +150,146 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     }catch(e){
       if(mounted)setState(()=>loading=false);
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));
+    }
+  }
+
+
+  DateTime rangeStart=DateTime.now();
+  DateTime rangeEnd=DateTime.now();
+  bool stockReportLoading=false;
+  List<Map<String,Object?>> stockMovementRows=[];
+
+  String dateKey(DateTime value)=>'${value.year.toString().padLeft(4,'0')}-${value.month.toString().padLeft(2,'0')}-${value.day.toString().padLeft(2,'0')}';
+  String get rangeFrom=>dateKey(rangeStart);
+  String get rangeUntil=>dateKey(rangeEnd);
+
+  Future<void> loadStockMovementReport() async {
+    setState(()=>stockReportLoading=true);
+    try {
+      final database=await db.database;
+      final rows=await database.rawQuery("""
+        SELECT p.id,p.code,p.name,p.base_unit_name,
+          COALESCE(SUM(CASE WHEN d.kind='receipt'
+            AND COALESCE(d.document_type,'standard')<>'opening_stock'
+            AND substr(COALESCE(d.approved_at,d.created_at),1,10) BETWEEN ? AND ?
+            THEN m.quantity_base ELSE 0 END),0) received_base,
+          COALESCE(SUM(CASE WHEN d.kind='issue' AND d.document_type='sale'
+            AND substr(COALESCE(d.approved_at,d.created_at),1,10) BETWEEN ? AND ?
+            THEN m.quantity_base ELSE 0 END),0) sold_base,
+          COALESCE(SUM(CASE WHEN d.kind='issue' AND COALESCE(d.document_type,'standard')='standard'
+            AND substr(COALESCE(d.approved_at,d.created_at),1,10) BETWEEN ? AND ?
+            THEN m.quantity_base ELSE 0 END),0) issued_base,
+          COALESCE((SELECT SUM(CASE WHEN sm2.direction='IN' THEN sm2.quantity_base ELSE -sm2.quantity_base END)
+            FROM stock_movements sm2 JOIN documents d2 ON d2.id=sm2.document_id
+            WHERE sm2.product_id=p.id AND d2.status='approved'
+              AND substr(COALESCE(d2.approved_at,d2.created_at),1,10)<?),0) opening_base,
+          COALESCE((SELECT SUM(CASE WHEN sm3.direction='IN' THEN sm3.quantity_base ELSE -sm3.quantity_base END)
+            FROM stock_movements sm3 JOIN documents d3 ON d3.id=sm3.document_id
+            WHERE sm3.product_id=p.id AND d3.status='approved'
+              AND substr(COALESCE(d3.approved_at,d3.created_at),1,10)<=?),0) closing_base
+        FROM products p
+        LEFT JOIN stock_movements m ON m.product_id=p.id
+        LEFT JOIN documents d ON d.id=m.document_id AND d.status='approved'
+        GROUP BY p.id,p.code,p.name,p.base_unit_name
+        HAVING ABS(COALESCE(opening_base,0))>0.000001
+          OR ABS(COALESCE(received_base,0))>0.000001
+          OR ABS(COALESCE(sold_base,0))>0.000001
+          OR ABS(COALESCE(issued_base,0))>0.000001
+          OR ABS(COALESCE(closing_base,0))>0.000001
+        ORDER BY p.name COLLATE NOCASE
+      """,[rangeFrom,rangeUntil,rangeFrom,rangeUntil,rangeFrom,rangeUntil,rangeFrom,rangeUntil]);
+      stockMovementRows=rows;
+    } catch(e) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));
+    } finally {
+      if(mounted)setState(()=>stockReportLoading=false);
+    }
+  }
+
+  Future<void> chooseStockRange({required bool start}) async {
+    final picked=await showDatePicker(
+      context:context,
+      initialDate:start?rangeStart:rangeEnd,
+      firstDate:DateTime(2000),
+      lastDate:DateTime.now(),
+    );
+    if(picked==null)return;
+    setState((){
+      if(start){
+        rangeStart=picked;
+        if(rangeEnd.isBefore(rangeStart))rangeEnd=rangeStart;
+      } else {
+        rangeEnd=picked;
+        if(rangeStart.isAfter(rangeEnd))rangeStart=rangeEnd;
+      }
+    });
+    await loadStockMovementReport();
+  }
+
+  String quantityText(Object? value) {
+    final n=(value as num?)?.toDouble()??0;
+    return n.toStringAsFixed(n==n.roundToDouble()?0:3);
+  }
+
+  Future<Uint8List> _buildStockMovementPdf() async {
+    await NaeemPdfFonts.load();
+    final profile=await db.companyProfile();
+    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:NaeemPdfFonts.regular!,bold:NaeemPdfFonts.bold!));
+    final direction=ar?pw.TextDirection.rtl:pw.TextDirection.ltr;
+    final headers=[
+      tr('الصنف','Product','Produit'),
+      tr('الوحدة الأساسية','Base unit','Unité de base'),
+      tr('أول المدة','Opening','Ouverture'),
+      tr('المورّد','Received','Approvisionné'),
+      tr('المباع','Sold','Vendu'),
+      tr('المنصرف','Issued','Sorti'),
+      tr('المتبقي','Remaining','Restant'),
+    ];
+    final data=stockMovementRows.map((r)=>[
+      '${r['name']??''}${r['code']==null?'':' ( ${r['code']} )'}',
+      '${r['base_unit_name']??''}',
+      quantityText(r['opening_base']),
+      quantityText(r['received_base']),
+      quantityText(r['sold_base']),
+      quantityText(r['issued_base']),
+      quantityText(r['closing_base']),
+    ]).toList();
+    pdf.addPage(pw.MultiPage(
+      pageFormat:PdfPageFormat.a4.landscape,
+      footer:(ctx)=>pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[
+        pw.Text('Naeem Ali Saleh · +25377250484 · engnaeemsaleh@gmail.com',style:const pw.TextStyle(fontSize:7)),
+        pw.Text('${tr('صفحة','Page','Page')} ${ctx.pageNumber}/${ctx.pagesCount}',style:const pw.TextStyle(fontSize:7)),
+      ]),
+      build:(ctx)=>[
+        if((profile['company_name']??'').trim().isNotEmpty)
+          pw.Center(child:pw.Text(profile['company_name']!,textDirection:direction,style:pw.TextStyle(font: NaeemPdfFonts.bold!,fontSize:15))),
+        pw.Center(child:pw.Text(tr('تقرير حركة وكميات المخزون','Inventory quantity movement report','Rapport des mouvements de stock'),textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13))),
+        pw.SizedBox(height:5),
+        pw.Directionality(textDirection:direction,child:pw.Text('${tr('الفترة','Period','Période')}: $rangeFrom — $rangeUntil',style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9))),
+        pw.SizedBox(height:10),
+        pw.TableHelper.fromTextArray(
+          headers:headers,
+          data:data,
+          headerCount:1,
+          headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
+          cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8),
+          headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
+          cellAlignment:pw.Alignment.center,
+          border:pw.TableBorder.all(color:PdfColors.grey400,width:.4),
+        ),
+        pw.SizedBox(height:8),
+        pw.Text('${tr('عدد الأصناف','Products','Produits')}: ${stockMovementRows.length}',style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:9)),
+      ],
+    ));
+    return pdf.save();
+  }
+
+  Future<void> printStockMovementReport() async {
+    try {
+      final bytes=await _buildStockMovementPdf();
+      await Printing.layoutPdf(name:'stock-quantity-report-$rangeFrom-$rangeUntil.pdf',onLayout:(_)=>bytes);
+    } catch(e) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${tr('تعذر إنشاء تقرير الكميات','Could not create quantity report','Impossible de créer le rapport')}: $e')));
     }
   }
 
@@ -315,6 +455,36 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
             subtitle:Text(day),
             trailing:TextButton(onPressed:chooseDate,child:Text(tr('تغيير','Change','Modifier'))),
           )),
+          Card(
+            child:Padding(
+              padding:const EdgeInsets.all(12),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(tr('تقرير كميات المخزون حسب اليوم أو الفترة','Stock quantities by day or period','Quantités de stock par jour ou période'),style:Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height:8),
+                Wrap(spacing:8,runSpacing:8,children:[
+                  OutlinedButton.icon(onPressed:()=>chooseStockRange(start:true),icon:const Icon(Icons.calendar_today),label:Text('${tr('من','From','Du')}: $rangeFrom')),
+                  OutlinedButton.icon(onPressed:()=>chooseStockRange(start:false),icon:const Icon(Icons.event),label:Text('${tr('إلى','To','Au')}: $rangeUntil')),
+                  TextButton(onPressed:()async{final now=DateTime.now();setState((){rangeStart=now;rangeEnd=now;});await loadStockMovementReport();},child:Text(tr('اليوم','Today','Aujourd’hui'))),
+                ]),
+                const SizedBox(height:6),
+                if(stockReportLoading) const LinearProgressIndicator()
+                else Text('${tr('عدد الأصناف في التقرير','Products in report','Produits dans le rapport')}: ${stockMovementRows.length}'),
+                const SizedBox(height:8),
+                SizedBox(width:double.infinity,child:FilledButton.icon(
+                  onPressed:stockReportLoading?null:printStockMovementReport,
+                  icon:const Icon(Icons.print),
+                  label:Text(tr('طباعة تقرير الكميات','Print quantity report','Imprimer le rapport des quantités')),
+                )),
+                if(!stockReportLoading && stockMovementRows.isNotEmpty)
+                  ...stockMovementRows.take(8).map((r)=>ListTile(
+                    dense:true,
+                    title:Text('${r['name']??''}'),
+                    subtitle:Text('${tr('أول المدة','Opening','Ouverture')}: ${quantityText(r['opening_base'])} · ${tr('توريد','Received','Reçu')}: ${quantityText(r['received_base'])} · ${tr('مبيعات','Sold','Vendu')}: ${quantityText(r['sold_base'])} · ${tr('منصرف','Issued','Sorti')}: ${quantityText(r['issued_base'])}'),
+                    trailing:Text('${tr('المتبقي','Remaining','Restant')}: ${quantityText(r['closing_base'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
+                  )),
+              ]),
+            ),
+          ),
           Text(tr('أولاً: نتيجة النشاط','1. Operating result','1. Résultat de l’activité'),style:Theme.of(context).textTheme.titleMedium),
           metric(tr('إجمالي المبيعات المعتمدة','Approved sales','Ventes approuvées'),sales,Icons.point_of_sale),
           metric(tr('مرتجعات العملاء','Customer returns','Retours clients'),customerReturns,Icons.assignment_return),
