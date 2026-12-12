@@ -157,6 +157,8 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   DateTime rangeStart=DateTime.now();
   DateTime rangeEnd=DateTime.now();
   bool stockReportLoading=false;
+  bool stockReportPrinting=false;
+  bool dailyReportPrinting=false;
   List<Map<String,Object?>> stockMovementRows=[];
 
   String dateKey(DateTime value)=>'${value.year.toString().padLeft(4,'0')}-${value.month.toString().padLeft(2,'0')}-${value.day.toString().padLeft(2,'0')}';
@@ -360,6 +362,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       moneyText(totalProfit),
     ]);
     pdf.addPage(pw.MultiPage(
+      maxPages:1000,
       pageFormat:PdfPageFormat.a3.landscape,
       margin:const pw.EdgeInsets.all(20),
       footer:(ctx)=>pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[
@@ -373,10 +376,8 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         pw.SizedBox(height:5),
         pw.Directionality(textDirection:direction,child:NaeemPdfFonts.text('${tr('الفترة','Period','Période')}: $rangeFrom — $rangeUntil',style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9))),
         pw.SizedBox(height:10),
-        pw.TableHelper.fromTextArray(
-          headers:NaeemPdfFonts.shapeRow(headers),
-          data:NaeemPdfFonts.shapeRows(data),
-          headerCount:1,
+        ...NaeemPdfFonts.tableChunks(
+          headers:headers,rows:data,textDirection:direction,rowsPerChunk:16,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:6.5),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:6.5),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
@@ -398,11 +399,16 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   }
 
   Future<void> printStockMovementReport() async {
+    if(stockReportPrinting)return;
+    if(mounted)setState(()=>stockReportPrinting=true);
     try {
+      await Future<void>.delayed(Duration.zero);
       final bytes=await _buildStockMovementPdf();
       await Printing.layoutPdf(name:'inventory-profit-report-$rangeFrom-$rangeUntil.pdf',onLayout:(_)=>bytes);
     } catch(e) {
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${tr('تعذر إنشاء تقرير الكميات','Could not create quantity report','Impossible de créer le rapport')}: $e')));
+    } finally {
+      if(mounted)setState(()=>stockReportPrinting=false);
     }
   }
 
@@ -473,6 +479,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         tr('عدد المنتجات آخر اليوم','Products at closing','Produits à la clôture'),inventoryClosingProducts],
     ];
     pdf.addPage(pw.MultiPage(
+      maxPages:1000,
       pageFormat: PdfPageFormat.a4,
       footer: (context) => pw.Directionality(
         textDirection: pw.TextDirection.ltr,
@@ -528,7 +535,10 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   }
 
   Future<void> _printDailyReport() async {
+    if(dailyReportPrinting)return;
+    if(mounted)setState(()=>dailyReportPrinting=true);
     try {
+      await Future<void>.delayed(Duration.zero);
       final bytes = await _buildDailyReportPdf();
       await Printing.layoutPdf(
         name: 'daily-financial-report-$day.pdf',
@@ -538,6 +548,8 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${tr('تعذر إنشاء التقرير','Could not create report','Impossible de créer le rapport')}: $e')),
       );
+    } finally {
+      if(mounted)setState(()=>dailyReportPrinting=false);
     }
   }
 
@@ -558,7 +570,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       appBar:AppBar(title:Text(tr('الإقفال والنتيجة المالية اليومية','Daily close & financial result','Clôture et résultat financier quotidien')),actions:[
         IconButton(onPressed:chooseDate,icon:const Icon(Icons.calendar_month),tooltip:tr('اختيار التاريخ','Choose date','Choisir la date')),
         IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),
-        IconButton(onPressed:loading?null:_printDailyReport,icon:const Icon(Icons.print),tooltip:tr('طباعة التقرير','Print report','Imprimer le rapport')),
+        IconButton(onPressed:loading||dailyReportPrinting?null:_printDailyReport,icon:dailyReportPrinting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.print),tooltip:tr('طباعة التقرير','Print report','Imprimer le rapport')),
       ]),
       body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(
         onRefresh:refresh,child:ListView(padding:const EdgeInsets.all(12),children:[
@@ -584,8 +596,8 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                 else Text('${tr('عدد الأصناف في التقرير','Products in report','Produits dans le rapport')}: ${stockMovementRows.length}'),
                 const SizedBox(height:8),
                 SizedBox(width:double.infinity,child:FilledButton.icon(
-                  onPressed:stockReportLoading?null:printStockMovementReport,
-                  icon:const Icon(Icons.print),
+                  onPressed:stockReportLoading||stockReportPrinting?null:printStockMovementReport,
+                  icon:stockReportPrinting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.print),
                   label:Text(tr('طباعة تقرير المخزون والأرباح','Print inventory and profit report','Imprimer le rapport du stock et des bénéfices')),
                 )),
                 if(!stockReportLoading && stockMovementRows.isNotEmpty)
