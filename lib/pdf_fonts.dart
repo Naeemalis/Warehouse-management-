@@ -69,7 +69,7 @@ class NaeemPdfFonts {
     final count = rows.isEmpty ? 1 : (rows.length / rowsPerChunk).ceil();
     for (var chunk = 0; chunk < count; chunk++) {
       final start = chunk * rowsPerChunk;
-      final end = (start + rowsPerChunk).clamp(0, rows.length);
+      final end = (start + rowsPerChunk).clamp(0, rows.length).toInt();
       final segment = rows.isEmpty ? <List<dynamic>>[] : rows.sublist(start, end);
       widgets.add(pw.Directionality(
         textDirection: textDirection,
