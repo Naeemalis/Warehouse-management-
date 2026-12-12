@@ -149,7 +149,7 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
       message(tr('تم استيراد '+inserted.toString()+' صف، وتجاوز '+skipped.toString(),
         'Imported '+inserted.toString()+' rows; skipped '+skipped.toString(),
         inserted.toString()+' lignes importées ; '+skipped.toString()+' ignorées'));
-      final errors=(result['errors'] as List).cast<String>();
+      final errors=List<String>.from(result['errors'] as List);
       if(result['errors_truncated']==true) {
         errors.add(tr('تم إخفاء بقية الأخطاء لتجنب تجميد الشاشة. أصلح أول 100 خطأ ثم أعد الاستيراد.','Further errors were hidden to keep the screen responsive. Fix the first 100 errors and retry.','Les autres erreurs ont été masquées pour préserver la réactivité. Corrigez les 100 premières erreurs puis réessayez.'));
       }
@@ -190,11 +190,13 @@ class _OpeningStockScreenState extends State<OpeningStockScreen>{
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('رجوع','Back','Retour'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد نهائي','Approve','Approuver')))],
     ));
     if(yes!=true)return;
+    if(mounted)setState(()=>importing=true);
     try{
       await db.approveOpeningStockSession(sessionId:selectedId!,approvedBy:userId);
       await refresh();
       if(mounted)message(tr('تم اعتماد مخزون أول المدة وترحيله.','Opening inventory posted successfully.','Le stock initial a été comptabilisé.'));
     }catch(e){message(e.toString());}
+    finally{if(mounted)setState(()=>importing=false);}
   }
   void message(String value){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(value)));}
 
