@@ -371,7 +371,13 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       ]),
       build:(ctx)=>[
         if((profile['company_name']??'').trim().isNotEmpty)
-          pw.Center(child:NaeemPdfFonts.text(profile['company_name']!,textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:15))),
+          pw.Center(child:NaeemPdfFonts.text(profile['company_name']!,textDirection:direction,textAlign:pw.TextAlign.center,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:15))),
+        if((profile['company_address']??'').trim().isNotEmpty)
+          pw.Center(child:NaeemPdfFonts.text(profile['company_address']!,textDirection:direction,textAlign:pw.TextAlign.center,style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8))),
+        if((profile['company_phone']??'').trim().isNotEmpty)
+          pw.Center(child:NaeemPdfFonts.text(profile['company_phone']!,textDirection:direction,textAlign:pw.TextAlign.center,style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8))),
+        if((profile['company_email']??'').trim().isNotEmpty)
+          pw.Center(child:NaeemPdfFonts.text(profile['company_email']!,textDirection:pw.TextDirection.ltr,textAlign:pw.TextAlign.center,style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8))),
         pw.Center(child:NaeemPdfFonts.text(tr('التقرير اليومي للمخزون والتكلفة والمبيعات والأرباح','Daily inventory, cost, sales and profit report','Rapport quotidien du stock, des coûts, des ventes et des bénéfices'),textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13))),
         pw.SizedBox(height:5),
         pw.Directionality(textDirection:direction,child:NaeemPdfFonts.text('${tr('الفترة','Period','Période')}: $rangeFrom — $rangeUntil',style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9))),
