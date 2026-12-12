@@ -2451,7 +2451,6 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     ]).toList();
     pdf.addPage(pw.MultiPage(
       maxPages:1000,
-      maxPages:1000,
       pageFormat:PdfPageFormat.a4,
       footer:developerPdfFooter,
       build:(context)=>[
@@ -2463,7 +2462,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         if(partyName!=null)pdfLabelValue(tr3('الطرف','Party','Tiers'),partyName,valueIsRtl:rtl),
         pdfLabelValue(tr3('تاريخ الطباعة','Print date','Date d’impression'),pdfDate(DateTime.now().toIso8601String())),
         pw.SizedBox(height:10),
-        NaeemPdfFonts.tableChunks(
+        ...NaeemPdfFonts.tableChunks(
           headers:[tr3('رقم الفاتورة','Invoice','Facture'),tr3('التاريخ','Date','Date'),
             tr3('المورد / العميل / الجهة','Supplier / Customer / Recipient','Fournisseur / Client / Destinataire'),
             tr3('البنود','Lines','Lignes'),tr3('الإجمالي','Gross','Brut'),tr3('الصافي','Net','Net')],
@@ -2477,7 +2476,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         NaeemPdfFonts.text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
           textDirection:pdfTextDirection,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:12)),
         pw.SizedBox(height:6),
-        NaeemPdfFonts.tableChunks(
+        ...NaeemPdfFonts.tableChunks(
           headers:[tr3('رقم الفاتورة','Invoice','Facture'),tr3('الصنف','Product','Produit'),
             tr3('الكمية','Quantity','Quantité'),tr3('الوحدة','Unit','Unité'),
             tr3('سعر الوحدة','Unit price','Prix unitaire'),tr3('الإجمالي','Line total','Total ligne')],
