@@ -2437,76 +2437,61 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final returned=rows.fold<num>(0,(sum,row)=>sum+(row['returned_minor'] as num? ?? 0));
     final net=gross-returned;
     final pdf=pw.Document(theme:pw.ThemeData.withFont(base:NaeemPdfFonts.regular!,bold:NaeemPdfFonts.bold!));
+    final invoiceRows=rows.map((row){
+      final amount=(row['total_minor'] as num? ?? 0);
+      final returns=(row['returned_minor'] as num? ?? 0);
+      return <String>['${row['document_no']}',pdfDate(row['approved_at']),
+        '${row['party_name_snapshot']??''}','${row['line_count']??0}',
+        pdfMoney(amount),pdfMoney(amount-returns)];
+    }).toList();
+    final itemRows=detailRows.map((line)=><String>[
+      '${line['document_no']}','${line['product_name_snapshot']}',
+      '${line['entered_quantity']}','${line['unit_name_snapshot']}',
+      pdfMoney(line['unit_price_minor']),pdfMoney(line['line_total_minor']),
+    ]).toList();
     pdf.addPage(pw.MultiPage(
       pageFormat:PdfPageFormat.a4,
-      footer: developerPdfFooter,
+      footer:developerPdfFooter,
       build:(context)=>[
-        pw.Directionality(
-          textDirection:pdfTextDirection,
-          child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.stretch,children:[
-            companyPdfHeader(companyProfile),
-            pw.Center(child:pw.Text(title,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
-            pw.SizedBox(height:6),
-            pdfLabelValue(tr3('الفترة','Period','Période'), '${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
-            if(partyName!=null)pdfLabelValue(tr3('الطرف','Party','Tiers'), partyName, valueIsRtl: rtl),
-            pdfLabelValue(tr3('تاريخ الطباعة','Print date','Date d’impression'), pdfDate(DateTime.now().toIso8601String())),
-            pw.SizedBox(height:10),
-            pw.Table(
-              border:pw.TableBorder.all(),
-              columnWidths:{0:const pw.FlexColumnWidth(1.1),1:const pw.FlexColumnWidth(1.2),2:const pw.FlexColumnWidth(2),3:const pw.FlexColumnWidth(1),4:const pw.FlexColumnWidth(1.2),5:const pw.FlexColumnWidth(1.2)},
-              children:[
-                pw.TableRow(children:[
-                  tr3('رقم الفاتورة','Invoice','Facture'),
-                  tr3('التاريخ','Date','Date'),
-                  tr3('المورد / العميل / الجهة','Supplier / Customer / Recipient','Fournisseur / Client / Destinataire'),
-                  tr3('البنود','Lines','Lignes'),
-                  tr3('الإجمالي','Gross','Brut'),
-                  tr3('الصافي','Net','Net'),
-                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),child:pw.Text(v,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7)))).toList()),
-                ...rows.map((row){
-                  final amount=(row['total_minor'] as num? ?? 0);
-                  final returns=(row['returned_minor'] as num? ?? 0);
-                  return pw.TableRow(children:[
-                    '${row['document_no']}',
-                    pdfDate(row['approved_at']),
-                    '${row['party_name_snapshot']??''}',
-                    '${row['line_count']??0}',
-                    pdfMoney(amount),
-                    pdfMoney(amount-returns),
-                  ].map((v)=>pdfTableCell(v,style:const pw.TextStyle(fontSize:7))).toList());
-                }),
-              ],
-            ),
-            pw.SizedBox(height:12),
-            pw.Text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
-              style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:12)),
-            pw.Table(
-              border:pw.TableBorder.all(),
-              children:[
-                pw.TableRow(children:[
-                  tr3('رقم الفاتورة','Invoice','Facture'),
-                  tr3('الصنف','Product','Produit'),
-                  tr3('الكمية','Quantity','Quantité'),
-                  tr3('الوحدة','Unit','Unité'),
-                  tr3('سعر الوحدة','Unit price','Prix unitaire'),
-                  tr3('الإجمالي','Line total','Total ligne'),
-                ].map((v)=>pw.Padding(padding:const pw.EdgeInsets.all(4),
-                  child:pw.Text(v,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7)))).toList()),
-                ...detailRows.map((line)=>pw.TableRow(children:[
-                  '${line['document_no']}','${line['product_name_snapshot']}',
-                  '${line['entered_quantity']}','${line['unit_name_snapshot']}',
-                  pdfMoney(line['unit_price_minor']),pdfMoney(line['line_total_minor']),
-                ].map((v)=>pdfTableCell(v,style:const pw.TextStyle(fontSize:7))).toList())),
-              ],
-            ),
-            pw.SizedBox(height:12),
-            pdfLabelValue(tr3('عدد الفواتير','Invoice count','Nombre de factures'), rows.length),
-            pdfLabelValue(tr3('إجمالي الفواتير','Gross invoices','Total brut'), pdfMoney(gross)),
-            pdfLabelValue(tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés'), pdfMoney(returned)),
-            pdfLabelValue(tr3('الصافي بعد المرتجعات','Net after returns','Net après retours'), pdfMoney(net),
-              style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13)),
-          ]),
-        ),
+        companyPdfHeader(companyProfile),
+        pw.Center(child:pw.Text(title,textDirection:pdfTextDirection,
+          style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
+        pw.SizedBox(height:6),
+        pdfLabelValue(tr3('الفترة','Period','Période'),' ${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
+        if(partyName!=null)pdfLabelValue(tr3('الطرف','Party','Tiers'),partyName,valueIsRtl:rtl),
+        pdfLabelValue(tr3('تاريخ الطباعة','Print date','Date d’impression'),pdfDate(DateTime.now().toIso8601String())),
+        pw.SizedBox(height:10),
+        pw.TableHelper.fromTextArray(
+          headers:[tr3('رقم الفاتورة','Invoice','Facture'),tr3('التاريخ','Date','Date'),
+            tr3('المورد / العميل / الجهة','Supplier / Customer / Recipient','Fournisseur / Client / Destinataire'),
+            tr3('البنود','Lines','Lignes'),tr3('الإجمالي','Gross','Brut'),tr3('الصافي','Net','Net')],
+          data:invoiceRows,headerCount:1,textDirection:pdfTextDirection,
+          headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7),
+          cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
+          headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
+          border:pw.TableBorder.all(),cellAlignment:pw.Alignment.center,
+          headerAlignment:pw.Alignment.center,
+          cellPadding:const pw.EdgeInsets.all(4)),
+        pw.SizedBox(height:12),
+        pw.Text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
+          textDirection:pdfTextDirection,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:12)),
+        pw.TableHelper.fromTextArray(
+          headers:[tr3('رقم الفاتورة','Invoice','Facture'),tr3('الصنف','Product','Produit'),
+            tr3('الكمية','Quantity','Quantité'),tr3('الوحدة','Unit','Unité'),
+            tr3('سعر الوحدة','Unit price','Prix unitaire'),tr3('الإجمالي','Line total','Total ligne')],
+          data:itemRows,headerCount:1,textDirection:pdfTextDirection,
+          headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7),
+          cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
+          headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
+          border:pw.TableBorder.all(),cellAlignment:pw.Alignment.center,
+          headerAlignment:pw.Alignment.center,
+          cellPadding:const pw.EdgeInsets.all(4)),
+        pw.SizedBox(height:12),
+        pdfLabelValue(tr3('عدد الفواتير','Invoice count','Nombre de factures'),rows.length),
+        pdfLabelValue(tr3('إجمالي الفواتير','Gross invoices','Total brut'),pdfMoney(gross)),
+        pdfLabelValue(tr3('إجمالي المرتجعات المرتبطة','Linked returns','Retours liés'),pdfMoney(returned)),
+        pdfLabelValue(tr3('الصافي بعد المرتجعات','Net after returns','Net après retours'),pdfMoney(net),
+          style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13)),
       ],
     ));
     return pdf.save();
@@ -2528,75 +2513,49 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   Future<Uint8List> buildDocumentPdf(int documentId) async {
     await NaeemPdfFonts.load();
     final companyProfile=await db.companyProfile();
-    final result = await db.documentDetails(documentId);
-    final doc = result['document'] as Map<String, Object?>;
-    final lines = result['lines'] as List<Map<String, Object?>>;
-    final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: NaeemPdfFonts.regular!, bold: NaeemPdfFonts.bold!),
-    );
-    final documentKind = doc['kind'];
-    final isSupplierDocument = documentKind == 'receipt' || documentKind == 'return_out';
+    final result=await db.documentDetails(documentId);
+    final doc=result['document'] as Map<String,Object?>;
+    final lines=result['lines'] as List<Map<String,Object?>>;
+    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:NaeemPdfFonts.regular!,bold:NaeemPdfFonts.bold!));
+    final documentKind=doc['kind'];
+    final isSupplierDocument=documentKind=='receipt'||documentKind=='return_out';
+    final lineRows=lines.map((line)=><String>[
+      '${line['product_name_snapshot']}','${line['entered_quantity']}',
+      '${line['unit_name_snapshot']}',pdfMoney(line['unit_price_minor']),
+      pdfMoney((line['entered_quantity'] as num)*(line['unit_price_minor'] as num)),
+    ]).toList();
     pdf.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      footer: developerPdfFooter,
-      build: (context) => [
-        pw.Directionality(
-          textDirection: pdfTextDirection,
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              companyPdfHeader(companyProfile),
-              pw.Center(child: pw.Text(
-                documentKind == 'receipt'
-                    ? tr3('سند استلام بضاعة', 'Goods Receipt', 'Bon de réception')
-                    : documentKind == 'issue' && doc['document_type']=='sale'
-                        ? tr3('فاتورة مبيعات', 'Sales Invoice', 'Facture de vente')
-                        : documentKind == 'issue'
-                        ? tr3('سند صرف بضاعة', 'Goods Issue', 'Bon de sortie')
-                        : documentKind == 'return_in'
-                            ? tr3('مرتجع عميل', 'Customer Return', 'Retour client')
-                            : tr3('مرتجع مورد', 'Supplier Return', 'Retour fournisseur'),
-                style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 16),
-              )),
-              pw.SizedBox(height: 10),
-              pdfLabelValue(tr3('رقم السند', 'Document No.', 'N° du document'), doc['document_no']),
-              pdfLabelValue(tr3('التاريخ', 'Date', 'Date'), pdfDate(doc['created_at'])),
-              pdfLabelValue(isSupplierDocument ? tr3('المورد', 'Supplier', 'Fournisseur') : tr3('العميل / الجهة', 'Customer / Department', 'Client / Service'), doc['party_name_snapshot'], valueIsRtl: rtl),
-              pw.SizedBox(height: 10),
-              pw.Table(
-                border: pw.TableBorder.all(),
-                children: [
-                  pw.TableRow(children: [
-                    tr3('الصنف', 'Product', 'Produit'),
-                    tr3('الكمية', 'Quantity', 'Quantité'),
-                    tr3('الوحدة', 'Unit', 'Unité'),
-                    tr3('سعر الوحدة', 'Unit Price', 'Prix unitaire'),
-                    tr3('الإجمالي', 'Total', 'Total'),
-                  ].map((v) => pw.Padding(
-                    padding: const pw.EdgeInsets.all(5),
-                    child: pdfTableCell(v, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 9)), 
-                  )).toList()),
-                  ...lines.map((line) => pw.TableRow(children: [
-                    '${line['product_name_snapshot']}',
-                    '${line['entered_quantity']}',
-                    '${line['unit_name_snapshot']}',
-                    pdfMoney(line['unit_price_minor']),
-                    pdfMoney((line['entered_quantity'] as num) * (line['unit_price_minor'] as num)),
-                  ].map((v) => pdfTableCell(v, style: const pw.TextStyle(fontSize: 9))).toList())),
-                ],
-              ),
-              pw.SizedBox(height: 10),
-              pw.Align(
-                alignment: rtl ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
-                child: pdfLabelValue(
-                  tr3('الإجمالي', 'Grand Total', 'Total général'),
-                  pdfMoney(doc['total_minor']),
-                  style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 14),
-                ),
-              ),
-            ],
-          ),
-        ),
+      pageFormat:PdfPageFormat.a4,
+      footer:developerPdfFooter,
+      build:(context)=>[
+        companyPdfHeader(companyProfile),
+        pw.Center(child:pw.Text(
+          documentKind=='receipt'?tr3('سند استلام بضاعة','Goods Receipt','Bon de réception')
+          :documentKind=='issue'&&doc['document_type']=='sale'?tr3('فاتورة مبيعات','Sales Invoice','Facture de vente')
+          :documentKind=='issue'?tr3('سند صرف بضاعة','Goods Issue','Bon de sortie')
+          :documentKind=='return_in'?tr3('مرتجع عميل','Customer Return','Retour client')
+          :tr3('مرتجع مورد','Supplier Return','Retour fournisseur'),
+          textDirection:pdfTextDirection,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
+        pw.SizedBox(height:10),
+        pdfLabelValue(tr3('رقم السند','Document No.','N° du document'),doc['document_no']),
+        pdfLabelValue(tr3('التاريخ','Date','Date'),pdfDate(doc['created_at'])),
+        pdfLabelValue(isSupplierDocument?tr3('المورد','Supplier','Fournisseur'):tr3('العميل / الجهة','Customer / Department','Client / Service'),doc['party_name_snapshot'],valueIsRtl:rtl),
+        pw.SizedBox(height:10),
+        pw.TableHelper.fromTextArray(
+          headers:[tr3('الصنف','Product','Produit'),tr3('الكمية','Quantity','Quantité'),
+            tr3('الوحدة','Unit','Unité'),tr3('سعر الوحدة','Unit Price','Prix unitaire'),
+            tr3('الإجمالي','Total','Total')],
+          data:lineRows,headerCount:1,textDirection:pdfTextDirection,
+          headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:9),
+          cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9),
+          headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
+          border:pw.TableBorder.all(),cellAlignment:pw.Alignment.center,
+          headerAlignment:pw.Alignment.center,
+          cellPadding:const pw.EdgeInsets.all(5)),
+        pw.SizedBox(height:10),
+        pw.Align(alignment:rtl?pw.Alignment.centerRight:pw.Alignment.centerLeft,
+          child:pdfLabelValue(tr3('الإجمالي','Grand Total','Total général'),
+            pdfMoney(doc['total_minor']),style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:14))),
       ],
     ));
     return pdf.save();
@@ -2604,64 +2563,44 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
 
   Future<Uint8List> buildStatementPdf({
     required bool supplier,
-    required Map<String, Object?> statement,
+    required Map<String,Object?> statement,
   }) async {
     await NaeemPdfFonts.load();
     final companyProfile=await db.companyProfile();
-    final party = (supplier ? statement['supplier'] : statement['customer']) as Map<String, Object?>;
-    final entries = statement['entries'] as List<Map<String, Object?>>;
-    final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(base: NaeemPdfFonts.regular!, bold: NaeemPdfFonts.bold!),
-    );
+    final party=(supplier?statement['supplier']:statement['customer']) as Map<String,Object?>;
+    final entries=statement['entries'] as List<Map<String,Object?>>;
+    final pdf=pw.Document(theme:pw.ThemeData.withFont(base:NaeemPdfFonts.regular!,bold:NaeemPdfFonts.bold!));
+    final entryRows=entries.map((e)=><String>[
+      '${e['document_no']}',pdfDate(e['entry_date']),pdfMoney(e['debit_minor']),
+      pdfMoney(e['credit_minor']),pdfMoney(e['balance_minor']),
+    ]).toList();
     pdf.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      footer: developerPdfFooter,
-      build: (context) => [
-        pw.Directionality(
-          textDirection: pdfTextDirection,
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              companyPdfHeader(companyProfile),
-              pw.Center(child: pw.Text(
-                supplier
-                    ? tr3('كشف حساب مورد', 'Supplier Statement', 'Relevé fournisseur')
-                    : tr3('كشف حساب عميل', 'Customer Statement', 'Relevé client'),
-                style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 16),
-              )),
-              pdfLabelValue(tr3('الطرف', 'Party', 'Tiers'), party['name'], valueIsRtl: rtl),
-              pdfLabelValue(tr3('تاريخ الطباعة', 'Print Date', 'Date d’impression'), pdfDate(DateTime.now().toIso8601String())),
-              pw.SizedBox(height: 10),
-              pw.Table(
-                border: pw.TableBorder.all(),
-                children: [
-                  pw.TableRow(children: [
-                    tr3('المستند', 'Document', 'Document'),
-                    tr3('التاريخ', 'Date', 'Date'),
-                    tr3('مدين', 'Debit', 'Débit'),
-                    tr3('دائن', 'Credit', 'Crédit'),
-                    tr3('الرصيد', 'Balance', 'Solde'),
-                  ].map((v) => pw.Padding(
-                    padding: const pw.EdgeInsets.all(4),
-                    child: pdfTableCell(v, style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8)), 
-                  )).toList()),
-                  ...entries.map((e) => pw.TableRow(children: [
-                    '${e['document_no']}',
-                    pdfDate(e['entry_date']),
-                    pdfMoney(e['debit_minor']),
-                    pdfMoney(e['credit_minor']),
-                    pdfMoney(e['balance_minor']),
-                  ].map((v) => pdfTableCell(v, style: const pw.TextStyle(fontSize: 8))).toList())),
-                ],
-              ),
-              pw.SizedBox(height: 10),
-              pdfLabelValue(tr3('إجمالي الفواتير', 'Total Invoices', 'Total des factures'), pdfMoney(statement['total_debit_minor'])),
-              pdfLabelValue(tr3('إجمالي المرتجعات', 'Total Returns', 'Total des retours'), pdfMoney(statement['total_returned_minor'])),
-              pdfLabelValue(tr3('إجمالي الدفعات', 'Total Payments', 'Total des paiements'), pdfMoney(statement['total_paid_minor'])),
-              pdfLabelValue(tr3('الرصيد النهائي', 'Final Balance', 'Solde final'), pdfMoney(statement['balance_minor']), style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 13)),
-            ],
-          ),
-        ),
+      pageFormat:PdfPageFormat.a4,
+      footer:developerPdfFooter,
+      build:(context)=>[
+        companyPdfHeader(companyProfile),
+        pw.Center(child:pw.Text(supplier?tr3('كشف حساب مورد','Supplier Statement','Relevé fournisseur')
+          :tr3('كشف حساب عميل','Customer Statement','Relevé client'),
+          textDirection:pdfTextDirection,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
+        pdfLabelValue(tr3('الطرف','Party','Tiers'),party['name'],valueIsRtl:rtl),
+        pdfLabelValue(tr3('تاريخ الطباعة','Print Date','Date d’impression'),pdfDate(DateTime.now().toIso8601String())),
+        pw.SizedBox(height:10),
+        pw.TableHelper.fromTextArray(
+          headers:[tr3('المستند','Document','Document'),tr3('التاريخ','Date','Date'),
+            tr3('مدين','Debit','Débit'),tr3('دائن','Credit','Crédit'),tr3('الرصيد','Balance','Solde')],
+          data:entryRows,headerCount:1,textDirection:pdfTextDirection,
+          headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
+          cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8),
+          headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
+          border:pw.TableBorder.all(),cellAlignment:pw.Alignment.center,
+          headerAlignment:pw.Alignment.center,
+          cellPadding:const pw.EdgeInsets.all(4)),
+        pw.SizedBox(height:10),
+        pdfLabelValue(tr3('إجمالي الفواتير','Total Invoices','Total des factures'),pdfMoney(statement['total_debit_minor'])),
+        pdfLabelValue(tr3('إجمالي المرتجعات','Total Returns','Total des retours'),pdfMoney(statement['total_returned_minor'])),
+        pdfLabelValue(tr3('إجمالي الدفعات','Total Payments','Total des paiements'),pdfMoney(statement['total_paid_minor'])),
+        pdfLabelValue(tr3('الرصيد النهائي','Final Balance','Solde final'),pdfMoney(statement['balance_minor']),
+          style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13)),
       ],
     ));
     return pdf.save();
