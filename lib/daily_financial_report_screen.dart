@@ -363,19 +363,19 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       pageFormat:PdfPageFormat.a3.landscape,
       margin:const pw.EdgeInsets.all(20),
       footer:(ctx)=>pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[
-        pw.Text('Naeem Ali Saleh · +25377250484 · engnaeemsaleh@gmail.com',style:const pw.TextStyle(fontSize:7)),
-        pw.Text('${tr('صفحة','Page','Page')} ${ctx.pageNumber}/${ctx.pagesCount}',style:const pw.TextStyle(fontSize:7)),
+        NaeemPdfFonts.text('Naeem Ali Saleh · +25377250484 · engnaeemsaleh@gmail.com',style:const pw.TextStyle(fontSize:7)),
+        NaeemPdfFonts.text('${tr('صفحة','Page','Page')} ${ctx.pageNumber}/${ctx.pagesCount}',style:const pw.TextStyle(fontSize:7)),
       ]),
       build:(ctx)=>[
         if((profile['company_name']??'').trim().isNotEmpty)
-          pw.Center(child:pw.Text(profile['company_name']!,textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:15))),
-        pw.Center(child:pw.Text(tr('التقرير اليومي للمخزون والتكلفة والمبيعات والأرباح','Daily inventory, cost, sales and profit report','Rapport quotidien du stock, des coûts, des ventes et des bénéfices'),textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13))),
+          pw.Center(child:NaeemPdfFonts.text(profile['company_name']!,textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:15))),
+        pw.Center(child:NaeemPdfFonts.text(tr('التقرير اليومي للمخزون والتكلفة والمبيعات والأرباح','Daily inventory, cost, sales and profit report','Rapport quotidien du stock, des coûts, des ventes et des bénéfices'),textDirection:direction,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:13))),
         pw.SizedBox(height:5),
-        pw.Directionality(textDirection:direction,child:pw.Text('${tr('الفترة','Period','Période')}: $rangeFrom — $rangeUntil',style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9))),
+        pw.Directionality(textDirection:direction,child:NaeemPdfFonts.text('${tr('الفترة','Period','Période')}: $rangeFrom — $rangeUntil',style:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9))),
         pw.SizedBox(height:10),
         pw.TableHelper.fromTextArray(
-          headers:headers,
-          data:data,
+          headers:NaeemPdfFonts.shapeRow(headers),
+          data:NaeemPdfFonts.shapeRows(data),
           headerCount:1,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:6.5),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:6.5),
@@ -384,7 +384,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           border:pw.TableBorder.all(color:PdfColors.grey400,width:.35),
         ),
         pw.SizedBox(height:8),
-        pw.Directionality(textDirection:direction,child:pw.Text(
+        pw.Directionality(textDirection:direction,child:NaeemPdfFonts.text(
           '${tr('ملخص الإجماليات','Totals summary','Résumé des totaux')}: '
           '${tr('قيمة التوريد بالتكلفة','Receipts at cost','Réceptions au coût')}: ${moneyText(totalReceivedCost)}  |  '
           '${tr('قيمة المخزون المتبقي بالتكلفة','Remaining inventory at cost','Stock restant au coût')}: ${moneyText(totalRemainingValue)}  |  '
@@ -430,14 +430,14 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                 width: 145,
                 child: pw.Directionality(
                   textDirection: direction,
-                  child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+                  child: NaeemPdfFonts.text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: style),
                 ),
               ),
               pw.SizedBox(width: 8),
               pw.Expanded(
                 child: pw.Directionality(
                   textDirection: pw.TextDirection.ltr,
-                  child: pw.Text(value.toString(), textAlign: pw.TextAlign.left, style: style),
+                  child: NaeemPdfFonts.text(value.toString(), textAlign: pw.TextAlign.left, style: style),
                 ),
               ),
             ],
@@ -486,37 +486,37 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
               children: [
                 pw.Directionality(
                   textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-                  child: pw.Text(rtl ? 'المطوّر' : 'Developer', style: const pw.TextStyle(fontSize: 8)),
+                  child: NaeemPdfFonts.text(rtl ? 'المطوّر' : 'Developer', style: const pw.TextStyle(fontSize: 8)),
                 ),
-                pw.Text('Naeem Ali Saleh', style: const pw.TextStyle(fontSize: 7)),
-                pw.Text('+25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
+                NaeemPdfFonts.text('Naeem Ali Saleh', style: const pw.TextStyle(fontSize: 7)),
+                NaeemPdfFonts.text('+25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
               ],
             ),
             pw.Row(children: [
               pw.Directionality(
                 textDirection: direction,
-                child: pw.Text(tr('صفحة','Page','Page'), style: const pw.TextStyle(fontSize: 7)),
+                child: NaeemPdfFonts.text(tr('صفحة','Page','Page'), style: const pw.TextStyle(fontSize: 7)),
               ),
               pw.SizedBox(width: 4),
-              pw.Text('${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
+              NaeemPdfFonts.text('${context.pageNumber}/${context.pagesCount}', style: const pw.TextStyle(fontSize: 7)),
             ]),
           ],
         ),
       ),
       build: (context) => [
         if ((profile['company_name'] ?? '').trim().isNotEmpty)
-          pw.Center(child: pw.Text(profile['company_name']!,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 17))),
+          pw.Center(child: NaeemPdfFonts.text(profile['company_name']!,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 17))),
         if ((profile['company_address'] ?? '').trim().isNotEmpty)
-          pw.Center(child: pw.Text(profile['company_address']!,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
+          pw.Center(child: NaeemPdfFonts.text(profile['company_address']!,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
         if ((profile['company_phone'] ?? '').trim().isNotEmpty)
-          pw.Center(child: pw.Text(profile['company_phone']!,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
+          pw.Center(child: NaeemPdfFonts.text(profile['company_phone']!,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
         pw.SizedBox(height: 10),
-        pw.Center(child: pw.Text(title,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 15))),
+        pw.Center(child: NaeemPdfFonts.text(title,textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 15))),
         pw.SizedBox(height: 5),
         line(tr('تاريخ التقرير','Report date','Date du rapport'), day),
         pw.SizedBox(height: 10),
         for (final section in sections) ...[
-          pw.Text(section.first.toString(),textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 11)),
+          NaeemPdfFonts.text(section.first.toString(),textDirection:direction,style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 11)),
           pw.SizedBox(height: 4),
           for (var i = 1; i + 1 < section.length; i += 2)
             line(section[i].toString(), section[i+1], bold: i == section.length - 2),
