@@ -123,6 +123,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
       '${now.hour.toString().padLeft(2,'0')}:'
       '${now.minute.toString().padLeft(2,'0')}';
     pdf.addPage(pw.MultiPage(
+      maxPages:1000,
       pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.fromLTRB(22, 22, 22, 30),
       header: (context) => pw.Directionality(
@@ -187,29 +188,22 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
               style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 12)),
           ))
         else
-          pw.Directionality(textDirection:direction,child:pw.TableHelper.fromTextArray(
-              headers: NaeemPdfFonts.shapeRow(headers),
-              data: NaeemPdfFonts.shapeRows(data),
-              headerCount: 1,
-              headerStyle: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8),
-              cellStyle: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 7),
-              headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
-              rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-              oddRowDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
-              border: pw.TableBorder.all(color: PdfColors.grey500, width: 0.4),
-              cellAlignment: pw.Alignment.center,
-              headerAlignment: pw.Alignment.center,
-              cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              columnWidths: {
-                0: const pw.FlexColumnWidth(1.5),
-                1: const pw.FlexColumnWidth(1.5),
-                2: const pw.FlexColumnWidth(1),
-                3: const pw.FlexColumnWidth(1.1),
-                4: const pw.FlexColumnWidth(1.1),
-                5: const pw.FlexColumnWidth(1),
-                6: const pw.FlexColumnWidth(2.2),
-              },
-            )),
+          ...NaeemPdfFonts.tableChunks(
+            headers:headers,rows:data,textDirection:direction,rowsPerChunk:22,
+            headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
+            cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
+            headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
+            rowDecoration:const pw.BoxDecoration(color:PdfColors.white),
+            oddRowDecoration:const pw.BoxDecoration(color:PdfColors.grey100),
+            border:pw.TableBorder.all(color:PdfColors.grey500,width:0.4),
+            cellAlignment:pw.Alignment.center,headerAlignment:pw.Alignment.center,
+            cellPadding:const pw.EdgeInsets.symmetric(horizontal:4,vertical:4),
+            columnWidths:{
+              0:const pw.FlexColumnWidth(1.5),1:const pw.FlexColumnWidth(1.5),
+              2:const pw.FlexColumnWidth(1),3:const pw.FlexColumnWidth(1.1),
+              4:const pw.FlexColumnWidth(1.1),5:const pw.FlexColumnWidth(1),
+              6:const pw.FlexColumnWidth(2.2),
+            }),
       ],
     ));
     return pdf.save();
