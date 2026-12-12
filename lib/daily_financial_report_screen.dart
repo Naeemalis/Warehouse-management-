@@ -386,6 +386,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         pw.SizedBox(height:8),
         pw.Directionality(textDirection:direction,child:pw.Text(
           '${tr('ملخص الإجماليات','Totals summary','Résumé des totaux')}: '
+          '${tr('قيمة التوريد بالتكلفة','Receipts at cost','Réceptions au coût')}: ${moneyText(totalReceivedCost)}  |  '
           '${tr('قيمة المخزون المتبقي بالتكلفة','Remaining inventory at cost','Stock restant au coût')}: ${moneyText(totalRemainingValue)}  |  '
           '${tr('تكلفة المنصرف','Issue cost','Coût des sorties')}: ${moneyText(totalIssuedCost)}  |  '
           '${tr('إجمالي المبيعات بسعر البيع','Sales at selling price','Ventes au prix de vente')}: ${moneyText(totalSalesValue)}  |  '
@@ -399,7 +400,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   Future<void> printStockMovementReport() async {
     try {
       final bytes=await _buildStockMovementPdf();
-      await Printing.layoutPdf(name:'stock-quantity-report-$rangeFrom-$rangeUntil.pdf',onLayout:(_)=>bytes);
+      await Printing.layoutPdf(name:'inventory-profit-report-$rangeFrom-$rangeUntil.pdf',onLayout:(_)=>bytes);
     } catch(e) {
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${tr('تعذر إنشاء تقرير الكميات','Could not create quantity report','Impossible de créer le rapport')}: $e')));
     }
@@ -585,7 +586,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                 SizedBox(width:double.infinity,child:FilledButton.icon(
                   onPressed:stockReportLoading?null:printStockMovementReport,
                   icon:const Icon(Icons.print),
-                  label:Text(tr('طباعة تقرير الكميات','Print quantity report','Imprimer le rapport des quantités')),
+                  label:Text(tr('طباعة تقرير المخزون والأرباح','Print inventory and profit report','Imprimer le rapport du stock et des bénéfices')),
                 )),
                 if(!stockReportLoading && stockMovementRows.isNotEmpty)
                   ...stockMovementRows.take(8).map((r)=>ListTile(
