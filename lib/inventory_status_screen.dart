@@ -126,7 +126,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
       pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.fromLTRB(22, 22, 22, 30),
       header: (context) => pw.Directionality(
-        textDirection: direction,
+        tableDirection: direction,
+              headerDirection: direction,
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
@@ -171,7 +172,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
       ),
       build: (context) => [
         pw.Directionality(
-          textDirection: direction,
+          tableDirection: direction,
+              headerDirection: direction,
           child: pw.Text(
             '${tr('عدد الأصناف ذات الرصيد المتبقي','Products with remaining stock','Articles avec stock restant')}: ${remainingRows.length}',
             style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 10),
@@ -191,7 +193,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
               headers: headers,
               data: data,
               headerCount: 1,
-              textDirection: direction,
+              tableDirection: direction,
+              headerDirection: direction,
               headerStyle: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8),
               cellStyle: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 7),
               headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
