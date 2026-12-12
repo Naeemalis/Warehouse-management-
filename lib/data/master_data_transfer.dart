@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:archive/archive.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
@@ -21,6 +23,12 @@ class MasterDataTransfer {
     final bytes=file.bytes;
     if(bytes==null||bytes.isEmpty)throw const FormatException('The selected file is empty or unreadable');
     return MasterDataPickedFile(name:file.name,bytes:bytes);
+  }
+
+  static Future<List<Map<String,String>>> readRowsInBackground(Uint8List bytes,String filename) {
+    return compute(_readMasterDataRowsInBackground, <String,Object?>{
+      'bytes':bytes,'filename':filename,
+    });
   }
 
   static List<Map<String,String>> readRows(Uint8List bytes,String filename) {
@@ -156,4 +164,12 @@ class MasterDataTransfer {
     final mime=csv?'text/csv':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     await Share.shareXFiles([XFile.fromData(bytes,name:filename,mimeType:mime)],text:filename);
   }
+}
+
+
+List<Map<String,String>> _readMasterDataRowsInBackground(Map<String,Object?> input) {
+  return MasterDataTransfer.readRows(
+    input['bytes'] as Uint8List,
+    input['filename'] as String,
+  );
 }
