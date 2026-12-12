@@ -203,8 +203,10 @@ extension WmsOpeningStockOperations on WmsDatabase {
         'created_by':session['created_by'],'created_at':postedAt,
         'submitted_at':postedAt,'approved_by':approvedBy,'approved_at':postedAt,
       });
+      // Use four SQLite batches instead of thousands of awaited round trips.
+      final lineBatch=txn.batch();
       for(final line in lines) {
-        final lineId=await txn.insert('document_lines',{
+        lineBatch.insert('document_lines',{
           'document_id':documentId,'product_id':line['product_id'],
           'product_name_snapshot':line['product_name_snapshot'],
           'unit_name_snapshot':line['unit_name_snapshot'],
@@ -215,29 +217,49 @@ extension WmsOpeningStockOperations on WmsDatabase {
           'packaging_note':'Opening inventory cost per entered unit',
           'created_at':postedAt,
         });
-        final movementId=await txn.insert('stock_movements',{
-          'document_id':documentId,'document_line_id':lineId,
+      }
+      final lineIds=(await lineBatch.commit()).map((id)=>(id as num).toInt()).toList();
+
+      final movementBatch=txn.batch();
+      for(var i=0;i<lines.length;i++) {
+        final line=lines[i];
+        movementBatch.insert('stock_movements',{
+          'document_id':documentId,'document_line_id':lineIds[i],
           'product_id':line['product_id'],'direction':'IN',
           'quantity_base':line['base_quantity'],
           'created_by':approvedBy,'created_at':postedAt,
         });
-        final batchId=await txn.insert('stock_batches',{
+      }
+      final movementIds=(await movementBatch.commit()).map((id)=>(id as num).toInt()).toList();
+
+      final stockBatch=txn.batch();
+      for(var i=0;i<lines.length;i++) {
+        final line=lines[i];
+        stockBatch.insert('stock_batches',{
           'product_id':line['product_id'],'receipt_document_id':documentId,
-          'receipt_document_line_id':lineId,'expiry_date':line['expiry_date'],
+          'receipt_document_line_id':lineIds[i],'expiry_date':line['expiry_date'],
           'received_quantity_base':line['base_quantity'],
           'received_quantity':line['entered_quantity'],
           'unit_name_snapshot':line['unit_name_snapshot'],
           'factor_to_base_snapshot':line['factor_to_base_snapshot'],
           'created_at':postedAt,
         });
-        await txn.insert('stock_movement_allocations',{
-          'stock_movement_id':movementId,'batch_id':batchId,
+      }
+      final batchIds=(await stockBatch.commit()).map((id)=>(id as num).toInt()).toList();
+
+      final allocationBatch=txn.batch();
+      for(var i=0;i<lines.length;i++) {
+        final line=lines[i];
+        allocationBatch.insert('stock_movement_allocations',{
+          'stock_movement_id':movementIds[i],'batch_id':batchIds[i],
           'quantity_base':line['base_quantity'],
           'entered_quantity':line['entered_quantity'],
           'unit_name_snapshot':line['unit_name_snapshot'],
           'factor_to_base_snapshot':line['factor_to_base_snapshot'],
         });
       }
+      await allocationBatch.commit(noResult:true);
+
       await txn.insert('approval_history',{
         'document_id':documentId,'action':'approved','actor_id':approvedBy,
         'actor_name_snapshot':'User #$approvedBy',
