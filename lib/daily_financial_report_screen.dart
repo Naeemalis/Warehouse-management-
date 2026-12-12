@@ -240,6 +240,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
               AND substr(COALESCE(bd.approved_at,bd.created_at),1,10)<=(SELECT to_day FROM bounds)),0) remaining_value
         FROM products p
         WHERE p.approval_status='approved'
+        GROUP BY p.id,p.code,p.name,p.base_unit_name
         HAVING ABS(opening_base)>0.000001 OR ABS(closing_base)>0.000001
           OR ABS(received_base)>0.000001 OR ABS(issued_base)>0.000001
           OR ABS(sold_base)>0.000001 OR ABS(remaining_value)>0.000001
