@@ -47,4 +47,45 @@ class NaeemPdfFonts {
 
   static List<List<dynamic>> shapeRows(Iterable<Iterable<dynamic>> rows) =>
       rows.map(shapeRow).toList();
+  /// Build bounded table segments so very large reports do not create one
+  /// enormous PDF table object. Every segment repeats the column headings.
+  static List<pw.Widget> tableChunks({
+    required List<String> headers,
+    required List<List<dynamic>> rows,
+    required pw.TextDirection textDirection,
+    required pw.TextStyle headerStyle,
+    required pw.TextStyle cellStyle,
+    pw.BoxDecoration? headerDecoration,
+    pw.TableBorder? border,
+    pw.Alignment cellAlignment = pw.Alignment.center,
+    pw.Alignment headerAlignment = pw.Alignment.center,
+    pw.EdgeInsets cellPadding = const pw.EdgeInsets.all(4),
+    int rowsPerChunk = 24,
+  }) {
+    final widgets = <pw.Widget>[];
+    final count = rows.isEmpty ? 1 : (rows.length / rowsPerChunk).ceil();
+    for (var chunk = 0; chunk < count; chunk++) {
+      final start = chunk * rowsPerChunk;
+      final end = (start + rowsPerChunk).clamp(0, rows.length);
+      final segment = rows.isEmpty ? <List<dynamic>>[] : rows.sublist(start, end);
+      widgets.add(pw.Directionality(
+        textDirection: textDirection,
+        child: pw.TableHelper.fromTextArray(
+          headers: shapeRow(headers),
+          data: shapeRows(segment),
+          headerCount: 1,
+          headerStyle: headerStyle,
+          cellStyle: cellStyle,
+          headerDecoration: headerDecoration,
+          border: border,
+          cellAlignment: cellAlignment,
+          headerAlignment: headerAlignment,
+          cellPadding: cellPadding,
+        ),
+      ));
+      if (chunk + 1 < count) widgets.add(pw.SizedBox(height: 6));
+    }
+    return widgets;
+  }
+
 }
