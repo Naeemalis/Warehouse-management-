@@ -109,11 +109,32 @@ extension WmsOpeningStockOperations on WmsDatabase {
       if(sessions.isEmpty || sessions.first['status']!='draft') {
         throw StateError('Only a draft opening stock session can receive imported rows');
       }
+
+      // Load the product and unit catalog once instead of issuing 2-3 SQL
+      // queries for every spreadsheet row.
+      final products=await txn.query('products',columns:['id','code','name','is_active'],where:'is_active=1');
+      final productsByCode=<String,List<Map<String,Object?>>>{};
+      final productsByName=<String,List<Map<String,Object?>>>{};
+      for(final product in products) {
+        final code=(product['code']??'').toString().trim().toLowerCase();
+        final name=(product['name']??'').toString().trim().toLowerCase();
+        if(code.isNotEmpty) (productsByCode[code]??=<Map<String,Object?>>[]).add(product);
+        if(name.isNotEmpty) (productsByName[name]??=<Map<String,Object?>>[]).add(product);
+      }
+      final units=await txn.query('product_units',columns:['id','product_id','unit_name','factor_to_base','is_active'],where:'is_active=1');
+      final unitsByProductAndName=<String,List<Map<String,Object?>>>{};
+      for(final unit in units) {
+        final key='${unit['product_id']}::${unit['unit_name'].toString().trim().toLowerCase()}';
+        (unitsByProductAndName[key]??=<Map<String,Object?>>[]).add(unit);
+      }
+
+      final batch=txn.batch();
+      final now=DateTime.now().toIso8601String();
       for(var i=0;i<rows.length;i++) {
         final row=rows[i];
         try {
-          final code=(row['product_code']??row['code']??'').trim();
-          final name=(row['product_name']??row['name']??'').trim();
+          final code=(row['product_code']??row['code']??'').trim().toLowerCase();
+          final name=(row['product_name']??row['name']??'').trim().toLowerCase();
           final unitName=(row['unit_name']??row['unit']??'').trim();
           final quantity=double.tryParse((row['quantity']??'').trim().replaceAll(',','.'));
           final cost=double.tryParse((row['unit_cost']??row['cost']??'').trim().replaceAll(',','.'));
@@ -123,30 +144,35 @@ extension WmsOpeningStockOperations on WmsDatabase {
           if(quantity==null || !quantity.isFinite || quantity<=0) throw const FormatException('quantity must be greater than zero');
           if(cost==null || !cost.isFinite || cost<0) throw const FormatException('unit_cost must be zero or greater');
           if(expiry.isNotEmpty && DateTime.tryParse(expiry)==null) throw const FormatException('expiry_date must use YYYY-MM-DD');
-          List<Map<String,Object?>> products=[];
-          if(code.isNotEmpty) products=await txn.query('products',where:'code=? AND is_active=1',whereArgs:[code],limit:2);
-          if(products.isEmpty && name.isNotEmpty) products=await txn.query('products',where:'name=? COLLATE NOCASE AND is_active=1',whereArgs:[name],limit:2);
-          if(products.length!=1) throw StateError(products.isEmpty?'product not found':'product code/name is ambiguous');
-          final product=products.first;
-          final units=await txn.query('product_units',where:'product_id=? AND unit_name=? AND is_active=1',whereArgs:[product['id'],unitName],limit:2);
-          if(units.length!=1) throw StateError('unit not found or ambiguous for product');
-          final factor=(units.first['factor_to_base'] as num).toDouble();
-          await txn.insert('opening_stock_lines',{
+
+          var matches=code.isEmpty? <Map<String,Object?>>[] : (productsByCode[code]??[]);
+          if(matches.isEmpty && name.isNotEmpty) matches=productsByName[name]??[];
+          if(matches.length!=1) throw StateError(matches.isEmpty?'product not found':'product code/name is ambiguous');
+          final product=matches.first;
+          final unitKey='${product['id']}::${unitName.toLowerCase()}';
+          final matchingUnits=unitsByProductAndName[unitKey]??[];
+          if(matchingUnits.length!=1) throw StateError('unit not found or ambiguous for product');
+          final factor=(matchingUnits.first['factor_to_base'] as num).toDouble();
+          batch.insert('opening_stock_lines',{
             'session_id':sessionId,'product_id':product['id'],
             'product_name_snapshot':product['name'],'unit_name_snapshot':unitName,
             'entered_quantity':quantity,'factor_to_base_snapshot':factor,
             'base_quantity':quantity*factor,'unit_cost_minor':(cost*1000).round(),
-            'expiry_date':expiry.isEmpty?null:expiry,
-            'created_at':DateTime.now().toIso8601String(),
+            'expiry_date':expiry.isEmpty?null:expiry,'created_at':now,
           });
           inserted++;
         } catch(e) {
           skipped++;
-          errors.add('Row ${i+2}: ${e.toString()}');
+          // Keep the dialog bounded if a large file contains many bad rows.
+          if(errors.length<100) errors.add('Row ${i+2}: ${e.toString()}');
         }
       }
+      await batch.commit(noResult:true);
     });
-    return {'inserted':inserted,'skipped':skipped,'errors':errors};
+    return {
+      'inserted':inserted,'skipped':skipped,'errors':errors,
+      'errors_truncated':skipped>errors.length,
+    };
   }
 
 
