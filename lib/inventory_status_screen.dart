@@ -131,19 +131,19 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
             if ((profile['company_name'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_name']!,
+              pw.Center(child: NaeemPdfFonts.text(profile['company_name']!,
                 style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 15))),
             if ((profile['company_address'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_address']!,
+              pw.Center(child: NaeemPdfFonts.text(profile['company_address']!,
                 style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             if ((profile['company_phone'] ?? '').trim().isNotEmpty)
-              pw.Center(child: pw.Text(profile['company_phone']!,
+              pw.Center(child: NaeemPdfFonts.text(profile['company_phone']!,
                 style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8))),
             pw.SizedBox(height: 5),
-            pw.Center(child: pw.Text(title,
+            pw.Center(child: NaeemPdfFonts.text(title,
               style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 14))),
             pw.SizedBox(height: 3),
-            pw.Text('${tr('تاريخ الطباعة','Printed at','Imprimé le')}: $printedAt',
+            NaeemPdfFonts.text('${tr('تاريخ الطباعة','Printed at','Imprimé le')}: $printedAt',
               textAlign: ar ? pw.TextAlign.right : pw.TextAlign.left,
               style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8)),
             pw.SizedBox(height: 8),
@@ -159,12 +159,12 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               mainAxisSize: pw.MainAxisSize.min,
               children: [
-                pw.Text(ar ? 'المطوّر' : 'Developer', style: const pw.TextStyle(fontSize: 7)),
-                pw.Text('Naeem Ali Saleh', style: const pw.TextStyle(fontSize: 7)),
-                pw.Text('+25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
+                NaeemPdfFonts.text(ar ? 'المطوّر' : 'Developer', style: const pw.TextStyle(fontSize: 7)),
+                NaeemPdfFonts.text('Naeem Ali Saleh', style: const pw.TextStyle(fontSize: 7)),
+                NaeemPdfFonts.text('+25377250484 | engnaeemsaleh@gmail.com', style: const pw.TextStyle(fontSize: 7)),
               ],
             ),
-            pw.Text('${tr('صفحة','Page','Page')} ${context.pageNumber}/${context.pagesCount}',
+            NaeemPdfFonts.text('${tr('صفحة','Page','Page')} ${context.pageNumber}/${context.pagesCount}',
               style: const pw.TextStyle(fontSize: 8)),
           ],
         ),
@@ -172,7 +172,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
       build: (context) => [
         pw.Directionality(
           textDirection: direction,
-          child: pw.Text(
+          child: NaeemPdfFonts.text(
             '${tr('عدد الأصناف ذات الرصيد المتبقي','Products with remaining stock','Articles avec stock restant')}: ${remainingRows.length}',
             style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 10),
           ),
@@ -181,15 +181,15 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
         if (data.isEmpty)
           pw.Center(child: pw.Padding(
             padding: const pw.EdgeInsets.all(24),
-            child: pw.Text(tr('لا توجد أصناف لها رصيد متبقٍ في المخزن',
+            child: NaeemPdfFonts.text(tr('لا توجد أصناف لها رصيد متبقٍ في المخزن',
               'There are no products with remaining stock',
               'Aucun article avec stock restant'),
               style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 12)),
           ))
         else
           pw.Directionality(textDirection:direction,child:pw.TableHelper.fromTextArray(
-              headers: headers,
-              data: data,
+              headers: NaeemPdfFonts.shapeRow(headers),
+              data: NaeemPdfFonts.shapeRows(data),
               headerCount: 1,
               headerStyle: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 8),
               cellStyle: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 7),
