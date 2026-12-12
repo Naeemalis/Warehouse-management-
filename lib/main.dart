@@ -2281,7 +2281,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       padding: const pw.EdgeInsets.all(4),
       child: pw.Directionality(
         textDirection: hasArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-        child: pw.Text(text, textAlign: hasArabic ? pw.TextAlign.right : pw.TextAlign.left, style: style),
+        child: NaeemPdfFonts.text(text, textAlign: hasArabic ? pw.TextAlign.right : pw.TextAlign.left, style: style),
       ),
     );
   }
@@ -2300,14 +2300,14 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               width: 105,
               child: pw.Directionality(
                 textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-                child: pw.Text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: labelStyle),
+                child: NaeemPdfFonts.text(label, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left, style: labelStyle),
               ),
             ),
             pw.SizedBox(width: 8),
             pw.Expanded(
               child: pw.Directionality(
                 textDirection: valueIsRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-                child: pw.Text(
+                child: NaeemPdfFonts.text(
                   valueText,
                   textAlign: valueIsRtl ? pw.TextAlign.right : pw.TextAlign.left,
                   style: style ?? labelStyle,
@@ -2349,11 +2349,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             margin: const pw.EdgeInsets.only(bottom: 5),
             child: pw.Image(logo, fit: pw.BoxFit.contain),
           )),
-        pw.Center(child: pw.Text(
+        pw.Center(child: NaeemPdfFonts.text(
           name.isEmpty ? 'NaeemSoft WMS' : name,
           style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 20),
         )),
-        ...details.map((line) => pw.Center(child: pw.Text(
+        ...details.map((line) => pw.Center(child: NaeemPdfFonts.text(
           line, style: const pw.TextStyle(fontSize: 8),
           textAlign: pw.TextAlign.center,
         ))),
@@ -2384,17 +2384,17 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               children: [
                 pw.Directionality(
                   textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-                  child: pw.Text(developerLabel, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left,
+                  child: NaeemPdfFonts.text(developerLabel, textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left,
                     style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
                 ),
                 pw.Directionality(
                   textDirection: pw.TextDirection.ltr,
-                  child: pw.Text('Naeem Ali Saleh',
+                  child: NaeemPdfFonts.text('Naeem Ali Saleh',
                     style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
                 ),
                 pw.Directionality(
                   textDirection: pw.TextDirection.ltr,
-                  child: pw.Text('+25377250484  |  engnaeemsaleh@gmail.com',
+                  child: NaeemPdfFonts.text('+25377250484  |  engnaeemsaleh@gmail.com',
                     style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
                 ),
               ],
@@ -2402,13 +2402,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             pw.Row(children: [
               pw.Directionality(
                 textDirection: rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-                child: pw.Text(pageLabel,
+                child: NaeemPdfFonts.text(pageLabel,
                   style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
               ),
               pw.SizedBox(width: 4),
               pw.Directionality(
                 textDirection: pw.TextDirection.ltr,
-                child: pw.Text('${context.pageNumber}/${context.pagesCount}',
+                child: NaeemPdfFonts.text('${context.pageNumber}/${context.pagesCount}',
                   style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
               ),
             ]),
@@ -2454,7 +2454,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       footer:developerPdfFooter,
       build:(context)=>[
         companyPdfHeader(companyProfile),
-        pw.Center(child:pw.Text(title,textDirection:pdfTextDirection,
+        pw.Center(child:NaeemPdfFonts.text(title,textDirection:pdfTextDirection,
           style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
         pw.SizedBox(height:6),
         pdfLabelValue(tr3('الفترة','Period','Période'),' ${pdfDate(from.toIso8601String())} — ${pdfDate(until.toIso8601String())}'),
@@ -2462,10 +2462,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         pdfLabelValue(tr3('تاريخ الطباعة','Print date','Date d’impression'),pdfDate(DateTime.now().toIso8601String())),
         pw.SizedBox(height:10),
         pw.Directionality(textDirection:pdfTextDirection,child:pw.TableHelper.fromTextArray(
-          headers:[tr3('رقم الفاتورة','Invoice','Facture'),tr3('التاريخ','Date','Date'),
+          headers:NaeemPdfFonts.shapeRow([tr3('رقم الفاتورة','Invoice','Facture'),tr3('التاريخ','Date','Date'),
             tr3('المورد / العميل / الجهة','Supplier / Customer / Recipient','Fournisseur / Client / Destinataire'),
-            tr3('البنود','Lines','Lignes'),tr3('الإجمالي','Gross','Brut'),tr3('الصافي','Net','Net')],
-          data:invoiceRows,headerCount:1,
+            tr3('البنود','Lines','Lignes'),tr3('الإجمالي','Gross','Brut'),tr3('الصافي','Net','Net')]),
+          data:NaeemPdfFonts.shapeRows(invoiceRows),headerCount:1,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
@@ -2473,13 +2473,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           headerAlignment:pw.Alignment.center,
           cellPadding:const pw.EdgeInsets.all(4))),
         pw.SizedBox(height:12),
-        pw.Text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
+        NaeemPdfFonts.text(tr3('تفاصيل الأصناف','Item details','Détails des articles'),
           textDirection:pdfTextDirection,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:12)),
         pw.Directionality(textDirection:pdfTextDirection,child:pw.TableHelper.fromTextArray(
-          headers:[tr3('رقم الفاتورة','Invoice','Facture'),tr3('الصنف','Product','Produit'),
+          headers:NaeemPdfFonts.shapeRow([tr3('رقم الفاتورة','Invoice','Facture'),tr3('الصنف','Product','Produit'),
             tr3('الكمية','Quantity','Quantité'),tr3('الوحدة','Unit','Unité'),
-            tr3('سعر الوحدة','Unit price','Prix unitaire'),tr3('الإجمالي','Line total','Total ligne')],
-          data:itemRows,headerCount:1,
+            tr3('سعر الوحدة','Unit price','Prix unitaire'),tr3('الإجمالي','Line total','Total ligne')]),
+          data:NaeemPdfFonts.shapeRows(itemRows),headerCount:1,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:7),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
@@ -2538,7 +2538,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         crossAxisAlignment:pw.CrossAxisAlignment.stretch,
         children:[
           companyPdfHeader(companyProfile),
-          pw.Center(child:pw.Text(documentTitle,textDirection:pdfTextDirection,
+          pw.Center(child:NaeemPdfFonts.text(documentTitle,textDirection:pdfTextDirection,
             style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
           pw.SizedBox(height:6),
           pdfLabelValue(tr3('رقم السند','Document No.','N° du document'),doc['document_no']),
@@ -2549,10 +2549,10 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       ),
       build:(context)=>[
         pw.Directionality(textDirection:pdfTextDirection,child:pw.TableHelper.fromTextArray(
-          headers:[tr3('الصنف','Product','Produit'),tr3('الكمية','Quantity','Quantité'),
+          headers:NaeemPdfFonts.shapeRow([tr3('الصنف','Product','Produit'),tr3('الكمية','Quantity','Quantité'),
             tr3('الوحدة','Unit','Unité'),tr3('سعر الوحدة','Unit Price','Prix unitaire'),
-            tr3('الإجمالي','Total','Total')],
-          data:lineRows,headerCount:1,
+            tr3('الإجمالي','Total','Total')]),
+          data:NaeemPdfFonts.shapeRows(lineRows),headerCount:1,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:9),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
@@ -2586,16 +2586,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       footer:developerPdfFooter,
       build:(context)=>[
         companyPdfHeader(companyProfile),
-        pw.Center(child:pw.Text(supplier?tr3('كشف حساب مورد','Supplier Statement','Relevé fournisseur')
+        pw.Center(child:NaeemPdfFonts.text(supplier?tr3('كشف حساب مورد','Supplier Statement','Relevé fournisseur')
           :tr3('كشف حساب عميل','Customer Statement','Relevé client'),
           textDirection:pdfTextDirection,style:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:16))),
         pdfLabelValue(tr3('الطرف','Party','Tiers'),party['name'],valueIsRtl:rtl),
         pdfLabelValue(tr3('تاريخ الطباعة','Print Date','Date d’impression'),pdfDate(DateTime.now().toIso8601String())),
         pw.SizedBox(height:10),
         pw.Directionality(textDirection:pdfTextDirection,child:pw.TableHelper.fromTextArray(
-          headers:[tr3('المستند','Document','Document'),tr3('التاريخ','Date','Date'),
-            tr3('مدين','Debit','Débit'),tr3('دائن','Credit','Crédit'),tr3('الرصيد','Balance','Solde')],
-          data:entryRows,headerCount:1,
+          headers:NaeemPdfFonts.shapeRow([tr3('المستند','Document','Document'),tr3('التاريخ','Date','Date'),
+            tr3('مدين','Debit','Débit'),tr3('دائن','Credit','Crédit'),tr3('الرصيد','Balance','Solde')]),
+          data:NaeemPdfFonts.shapeRows(entryRows),headerCount:1,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
