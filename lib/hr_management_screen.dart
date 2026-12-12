@@ -421,7 +421,7 @@ class _HrManagementScreenState extends State<HrManagementScreen> {
         pw.SizedBox(height:10),
         pw.TableHelper.fromTextArray(
           headers:rtl?['التاريخ','البيان','مدين','دائن']:(widget.language=='fr'?['Date','Description','Débit','Crédit']:['Date','Description','Debit','Credit']),
-          data:ledgerRows,headerCount:1,tableDirection:direction,headerDirection:direction,
+          data:ledgerRows,headerCount:1,textDirection:direction,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:7),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey200),
