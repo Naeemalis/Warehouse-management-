@@ -2351,12 +2351,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           )),
         pw.Center(child: NaeemPdfFonts.text(
           name.isEmpty ? 'NaeemSoft WMS' : name,
+          textDirection: RegExp(r'[\\u0600-\\u06FF]').hasMatch(name)
+              ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+          textAlign: pw.TextAlign.center,
           style: pw.TextStyle(font: NaeemPdfFonts.bold!, fontSize: 20),
         )),
-        ...details.map((line) => pw.Center(child: NaeemPdfFonts.text(
-          line, style: const pw.TextStyle(fontSize: 8),
-          textAlign: pw.TextAlign.center,
-        ))),
+        ...details.map((line) {
+          final hasArabic = RegExp(r'[\\u0600-\\u06FF]').hasMatch(line);
+          return pw.Center(child: NaeemPdfFonts.text(
+            line,
+            textDirection: hasArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(font: NaeemPdfFonts.regular!, fontSize: 8),
+          ));
+        }),
         pw.SizedBox(height: 8),
       ],
     );
