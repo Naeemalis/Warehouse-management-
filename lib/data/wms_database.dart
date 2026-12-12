@@ -3,6 +3,7 @@ import 'market_analytics_schema.dart';
 import 'hr_schema.dart';
 import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
+import 'transaction_sync_schema.dart';
 import 'opening_stock_schema.dart';
 import 'supply_chain_schema.dart';
 import 'manufacturing_schema.dart';
@@ -19,7 +20,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 30,
+      version: 31,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -217,6 +218,7 @@ class WmsDatabase {
         }
         if (oldVersion < 21) {
           await createDeviceSyncSchema(db);
+    await createTransactionSyncSchema(db);
         }
         if (oldVersion < 22) {
           await createOpeningStockSchema(db);
@@ -252,6 +254,9 @@ class WmsDatabase {
         }
         if (oldVersion < 30) {
           await db.execute('ALTER TABLE hr_advances ADD COLUMN installment_minor INTEGER NOT NULL DEFAULT 0');
+        }
+        if (oldVersion < 31) {
+          await createTransactionSyncSchema(db);
         }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
