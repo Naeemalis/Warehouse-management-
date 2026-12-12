@@ -2451,6 +2451,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     ]).toList();
     pdf.addPage(pw.MultiPage(
       maxPages:1000,
+      maxPages:1000,
       pageFormat:PdfPageFormat.a4,
       footer:developerPdfFooter,
       build:(context)=>[
@@ -2532,6 +2533,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         :tr3('مرتجع مورد','Supplier Return','Retour fournisseur');
     // Keep the invoice identity visible on every page of a long document.
     pdf.addPage(pw.MultiPage(
+      maxPages:1000,
       pageFormat:PdfPageFormat.a4,
       footer:developerPdfFooter,
       header:(context)=>pw.Column(
@@ -2548,17 +2550,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         ],
       ),
       build:(context)=>[
-        pw.Directionality(textDirection:pdfTextDirection,child:pw.TableHelper.fromTextArray(
-          headers:NaeemPdfFonts.shapeRow([tr3('الصنف','Product','Produit'),tr3('الكمية','Quantity','Quantité'),
+        ...NaeemPdfFonts.tableChunks(
+          headers:[tr3('الصنف','Product','Produit'),tr3('الكمية','Quantity','Quantité'),
             tr3('الوحدة','Unit','Unité'),tr3('سعر الوحدة','Unit Price','Prix unitaire'),
-            tr3('الإجمالي','Total','Total')]),
-          data:NaeemPdfFonts.shapeRows(lineRows),headerCount:1,
+            tr3('الإجمالي','Total','Total')],
+          rows:lineRows,textDirection:pdfTextDirection,rowsPerChunk:20,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:9),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:9),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
           border:pw.TableBorder.all(),cellAlignment:pw.Alignment.center,
-          headerAlignment:pw.Alignment.center,
-          cellPadding:const pw.EdgeInsets.all(5))),
+          headerAlignment:pw.Alignment.center,cellPadding:const pw.EdgeInsets.all(5)),
         pw.SizedBox(height:10),
         pw.Align(alignment:rtl?pw.Alignment.centerRight:pw.Alignment.centerLeft,
           child:pdfLabelValue(tr3('الإجمالي','Grand Total','Total général'),
@@ -2582,6 +2583,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       pdfMoney(e['credit_minor']),pdfMoney(e['balance_minor']),
     ]).toList();
     pdf.addPage(pw.MultiPage(
+      maxPages:1000,
       pageFormat:PdfPageFormat.a4,
       footer:developerPdfFooter,
       build:(context)=>[
@@ -2592,16 +2594,15 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         pdfLabelValue(tr3('الطرف','Party','Tiers'),party['name'],valueIsRtl:rtl),
         pdfLabelValue(tr3('تاريخ الطباعة','Print Date','Date d’impression'),pdfDate(DateTime.now().toIso8601String())),
         pw.SizedBox(height:10),
-        pw.Directionality(textDirection:pdfTextDirection,child:pw.TableHelper.fromTextArray(
-          headers:NaeemPdfFonts.shapeRow([tr3('المستند','Document','Document'),tr3('التاريخ','Date','Date'),
-            tr3('مدين','Debit','Débit'),tr3('دائن','Credit','Crédit'),tr3('الرصيد','Balance','Solde')]),
-          data:NaeemPdfFonts.shapeRows(entryRows),headerCount:1,
+        ...NaeemPdfFonts.tableChunks(
+          headers:[tr3('المستند','Document','Document'),tr3('التاريخ','Date','Date'),
+            tr3('مدين','Debit','Débit'),tr3('دائن','Credit','Crédit'),tr3('الرصيد','Balance','Solde')],
+          rows:entryRows,textDirection:pdfTextDirection,rowsPerChunk:20,
           headerStyle:pw.TextStyle(font:NaeemPdfFonts.bold!,fontSize:8),
           cellStyle:pw.TextStyle(font:NaeemPdfFonts.regular!,fontSize:8),
           headerDecoration:const pw.BoxDecoration(color:PdfColors.grey300),
           border:pw.TableBorder.all(),cellAlignment:pw.Alignment.center,
-          headerAlignment:pw.Alignment.center,
-          cellPadding:const pw.EdgeInsets.all(4))),
+          headerAlignment:pw.Alignment.center,cellPadding:const pw.EdgeInsets.all(4)),
         pw.SizedBox(height:10),
         pdfLabelValue(tr3('إجمالي الفواتير','Total Invoices','Total des factures'),pdfMoney(statement['total_debit_minor'])),
         pdfLabelValue(tr3('إجمالي المرتجعات','Total Returns','Total des retours'),pdfMoney(statement['total_returned_minor'])),
