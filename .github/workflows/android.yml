@@ -3,7 +3,7 @@ name: Flutter Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/wms-foundation, feature/dynamic-issue-cashier]
+    branches: [main, feature/wms-foundation, feature/dynamic-issue-cashier, release/google-play-prep]
   pull_request:
     branches: [main, feature/wms-foundation]
 
@@ -17,7 +17,7 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android platform project
-        run: flutter create . --platforms=android --project-name naeemsoft_wms --no-pub
+        run: flutter create . --platforms=android --project-name naeemsoft_wms --org com.naeemsoft --no-pub
       - name: Apply NaeemSoft WMS app name and launcher icon
         run: python3 tooling/generate_android_branding.py
       - name: Remove generated sample widget test
@@ -30,10 +30,20 @@ jobs:
         run: flutter test
       - name: Build release APK
         run: flutter build apk --release
+      - name: Build release Android App Bundle
+        run: flutter build appbundle --release
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: naeemsoft-wms-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android App Bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: naeemsoft-wms-google-play-aab
+          path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
