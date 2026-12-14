@@ -91,10 +91,27 @@ def main():
     gradle = Path("android/app/build.gradle")
     gradle_kts = Path("android/app/build.gradle.kts")
     gradle_text = gradle.read_text() if gradle.exists() else gradle_kts.read_text()
-    match = re.search(r'namespace\s*=\s*["\']([^"\']+)["\']', gradle_text)
-    if not match:
-        raise SystemExit("Could not determine Android namespace for MainActivity")
-    package = match.group(1)
+    # Keep the Android application identity stable for Google Play.
+    # Flutter's --org value is only a starting point; enforce the approved ID here.
+    package = "com.naeemsoft.wms"
+    gradle_text, namespace_count = re.subn(
+        r'namespace\s*=\s*["\'][^"\']+["\']',
+        f'namespace = "{package}"',
+        gradle_text,
+        count=1,
+    )
+    gradle_text, app_id_count = re.subn(
+        r'applicationId\s*=\s*["\'][^"\']+["\']',
+        f'applicationId = "{package}"',
+        gradle_text,
+        count=1,
+    )
+    if namespace_count != 1 or app_id_count != 1:
+        raise SystemExit("Could not enforce Android namespace and applicationId")
+    if gradle.exists():
+        gradle.write_text(gradle_text, encoding="utf-8")
+    else:
+        gradle_kts.write_text(gradle_text, encoding="utf-8")
     activity = Path("android/app/src/main/kotlin") / Path(*package.split(".")) / "MainActivity.kt"
     activity.parent.mkdir(parents=True, exist_ok=True)
     activity.write_text(
