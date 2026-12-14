@@ -95,15 +95,15 @@ def main() -> None:
             '    }\n\n'
         )
         if "val keystoreProperties = Properties()" not in source:
-            source, count = re.subn(r'(?m)^android\\s*\\{', load_block + 'android {', source, count=1)
+            source, count = re.subn(r"(?m)^android\s*\{", load_block + 'android {', source, count=1)
             if count != 1:
                 raise SystemExit("Could not add upload-key properties to Kotlin Gradle file.")
         if 'create("release")' not in source:
-            source, count = re.subn(r'(?m)^    buildTypes\\s*\\{', signing_block + '    buildTypes {', source, count=1)
+            source, count = re.subn(r"(?m)^    buildTypes\s*\{", signing_block + '    buildTypes {', source, count=1)
             if count != 1:
                 raise SystemExit("Could not add release signing configuration to Kotlin Gradle file.")
         source, count = re.subn(
-            r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\(["\\']debug["\\']\\)',
+            r"signingConfig\s*=\s*signingConfigs\.getByName\(['\"]debug['\"]\)",
             'signingConfig = signingConfigs.getByName("release")',
             source,
             count=1,
@@ -135,7 +135,7 @@ def main() -> None:
             if count != 1:
                 raise SystemExit("Could not add release signing configuration to Groovy Gradle file.")
         source, count = re.subn(
-            r'signingConfig\\s*(?:=\\s*)?signingConfigs(?:\\.debug|\\.getByName\\(["\\']debug["\\']\\))',
+            r"signingConfig\s*(?:=\s*)?signingConfigs(?:\.debug|\.getByName\(['\"]debug['\"]\))",
             'signingConfig signingConfigs.release',
             source,
             count=1,
