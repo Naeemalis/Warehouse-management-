@@ -20,6 +20,14 @@ jobs:
         run: flutter create . --platforms=android --project-name naeemsoft_wms --org com.naeemsoft --no-pub
       - name: Apply NaeemSoft WMS app name and launcher icon
         run: python3 tooling/generate_android_branding.py
+      - name: Configure Google Play upload signing
+        id: configure_signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: python3 tooling/configure_android_signing.py
       - name: Remove generated sample widget test
         run: rm -f test/widget_test.dart
       - name: Install dependencies
@@ -40,10 +48,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Android App Bundle
+      - name: Upload signed AAB for Google Play
+        if: steps.configure_signing.outputs.signing_configured == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: naeemsoft-wms-google-play-aab
+          name: naeemsoft-wms-google-play-aab-signed
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload CI AAB (not for Play Console)
+        if: steps.configure_signing.outputs.signing_configured != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: naeemsoft-wms-aab-ci-test-only
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
