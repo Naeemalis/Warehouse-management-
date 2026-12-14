@@ -127,11 +127,11 @@ def main() -> None:
             '    }\n\n'
         )
         if "def keystoreProperties = new Properties()" not in source:
-            source, count = re.subn(r'(?m)^android\\s*\\{', load_block + 'android {', source, count=1)
+            source, count = re.subn(r"(?m)^android\s*\{", load_block + 'android {', source, count=1)
             if count != 1:
                 raise SystemExit("Could not add upload-key properties to Groovy Gradle file.")
         if "signingConfigs {" not in source:
-            source, count = re.subn(r'(?m)^    buildTypes\\s*\\{', signing_block + '    buildTypes {', source, count=1)
+            source, count = re.subn(r"(?m)^    buildTypes\s*\{", signing_block + '    buildTypes {', source, count=1)
             if count != 1:
                 raise SystemExit("Could not add release signing configuration to Groovy Gradle file.")
         source, count = re.subn(
