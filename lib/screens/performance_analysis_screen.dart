@@ -244,7 +244,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
       margin: const pw.EdgeInsets.all(28),
       build: (context) => [
         pw.Directionality(
-          textDirection: ui.TextDirection.rtl,
+          textDirection: pw.TextDirection.rtl,
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
