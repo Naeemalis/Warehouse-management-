@@ -45,36 +45,46 @@ extension WmsPerformanceAnalytics on WmsDatabase {
 
     final revenue = sales; // No separate non-sales revenue journal exists yet.
 
+    // Sum positive balances party-by-party. A customer credit must not offset
+    // another customer's debt, and a supplier advance must not hide another payable.
     final receivables = await scalar('''
-      SELECT
-        COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
-          FROM documents d JOIN document_lines l ON l.document_id=d.id
-          WHERE d.kind='issue' AND d.status='approved'
-            AND d.party_type='customer'
-            AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
-        - COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
-          FROM documents d JOIN document_lines l ON l.document_id=d.id
-          WHERE d.kind='return_in' AND d.status='approved'
-            AND d.party_type='customer'
-            AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
-        - COALESCE((SELECT SUM(amount_minor) FROM customer_payments
-          WHERE date(payment_date) <= date(?)),0) AS amount
+      SELECT COALESCE(SUM(CASE WHEN balance_minor > 0 THEN balance_minor ELSE 0 END),0) AS amount
+      FROM (
+        SELECT c.id,
+          COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
+            FROM documents d JOIN document_lines l ON l.document_id=d.id
+            WHERE d.kind='issue' AND d.status='approved'
+              AND d.party_type='customer' AND d.party_id=c.id
+              AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
+          - COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
+            FROM documents d JOIN document_lines l ON l.document_id=d.id
+            WHERE d.kind='return_in' AND d.status='approved'
+              AND d.party_type='customer' AND d.party_id=c.id
+              AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
+          - COALESCE((SELECT SUM(amount_minor) FROM customer_payments
+            WHERE customer_id=c.id AND date(payment_date) <= date(?)),0) AS balance_minor
+        FROM customers c
+      )
     ''', [to, to, to]);
 
     final payables = await scalar('''
-      SELECT
-        COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
-          FROM documents d JOIN document_lines l ON l.document_id=d.id
-          WHERE d.kind='receipt' AND d.status='approved'
-            AND d.party_type='supplier'
-            AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
-        - COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
-          FROM documents d JOIN document_lines l ON l.document_id=d.id
-          WHERE d.kind='return_out' AND d.status='approved'
-            AND d.party_type='supplier'
-            AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
-        - COALESCE((SELECT SUM(amount_minor) FROM supplier_payments
-          WHERE date(payment_date) <= date(?)),0) AS amount
+      SELECT COALESCE(SUM(CASE WHEN balance_minor > 0 THEN balance_minor ELSE 0 END),0) AS amount
+      FROM (
+        SELECT s.id,
+          COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
+            FROM documents d JOIN document_lines l ON l.document_id=d.id
+            WHERE d.kind='receipt' AND d.status='approved'
+              AND d.party_type='supplier' AND d.party_id=s.id
+              AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
+          - COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor)
+            FROM documents d JOIN document_lines l ON l.document_id=d.id
+            WHERE d.kind='return_out' AND d.status='approved'
+              AND d.party_type='supplier' AND d.party_id=s.id
+              AND date(COALESCE(d.approved_at,d.created_at)) <= date(?)),0)
+          - COALESCE((SELECT SUM(amount_minor) FROM supplier_payments
+            WHERE supplier_id=s.id AND date(payment_date) <= date(?)),0) AS balance_minor
+        FROM suppliers s
+      )
     ''', [to, to, to]);
 
     return {
