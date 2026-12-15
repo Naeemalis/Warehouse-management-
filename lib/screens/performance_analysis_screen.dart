@@ -138,7 +138,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
           Text(money(value), style: Theme.of(context).textTheme.labelSmall, maxLines: 1),
           const SizedBox(height: 5),
           Container(
-            height: (value.abs() / scale * 92).clamp(4.0, 92.0),
+            height: (value.abs() / scale * 92).clamp(4.0, 92.0).toDouble(),
             width: 28,
             decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(5)),
           ),
