@@ -256,11 +256,11 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
               pw.Text('${tr('تاريخ الطباعة', 'Printed on', 'Imprimé le')}: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}'),
               pw.SizedBox(height: 14),
               pw.Table(
-                border: pw.TableBorder.all(color: pdf.pdf.PdfColors.grey600, width: .5),
+                border: pw.TableBorder.all(color: pdf.PdfColors.grey600, width: .5),
                 columnWidths: {0: const pw.FlexColumnWidth(2), 1: const pw.FlexColumnWidth(2)},
                 children: [
                   pw.TableRow(
-                    decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                    decoration: const pw.BoxDecoration(color: pdf.PdfColors.grey300),
                     children: [
                       tr('المؤشر المالي', 'Financial metric', 'Indicateur financier'),
                       tr('القيمة', 'Value', 'Valeur'),
@@ -278,9 +278,9 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
               pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
-                  [tr('المبيعات', 'Sales', 'Ventes'), salesChart, PdfColors.teal],
-                  [tr('تكلفة المنصرف', 'Issued cost', 'Coût des sorties'), costChart, PdfColors.orange],
-                  [tr('مجمل الربح', 'Gross profit', 'Marge brute'), grossChart, PdfColors.green],
+                  [tr('المبيعات', 'Sales', 'Ventes'), salesChart, pdf.PdfColors.teal],
+                  [tr('تكلفة المنصرف', 'Issued cost', 'Coût des sorties'), costChart, pdf.PdfColors.orange],
+                  [tr('مجمل الربح', 'Gross profit', 'Marge brute'), grossChart, pdf.PdfColors.green],
                 ].map((item) => pw.Padding(
                   padding: const pw.EdgeInsets.symmetric(vertical: 4),
                   child: pw.Row(children: [
@@ -330,7 +330,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
   Widget build(BuildContext context) {
     final rtl = isArabic;
     return Directionality(
-      textDirection: rtl ? TextDirection.rtl : ui.TextDirection.ltr,
+      textDirection: rtl ? ui.TextDirection.rtl : ui.TextDirection.ltr,
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('تحليل الأداء', 'Performance Analysis', 'Analyse de performance')),
