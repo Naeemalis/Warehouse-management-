@@ -25,6 +25,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
   late DateTime end;
   String period = 'month';
   Map<String, int> values = {};
+  Map<String, int> previousValues = {};
   bool loading = true;
   bool printing = false;
   String? error;
@@ -52,10 +53,15 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
       error = null;
     });
     try {
+      final durationDays = end.difference(start).inDays + 1;
+      final previousEnd = start.subtract(const Duration(days: 1));
+      final previousStart = previousEnd.subtract(Duration(days: durationDays - 1));
       final result = await db.performanceSnapshot(start: start, end: end);
+      final previous = await db.performanceSnapshot(start: previousStart, end: previousEnd);
       if (!mounted) return;
       setState(() {
         values = result;
+        previousValues = previous;
         loading = false;
       });
     } catch (e) {
@@ -103,6 +109,70 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
   }
 
   String unavailable = '—';
+
+  String salesComparison() {
+    final current = values['sales_minor'] ?? 0;
+    final previous = previousValues['sales_minor'] ?? 0;
+    final delta = current - previous;
+    if (previous == 0) {
+      return tr('المبيعات في الفترة السابقة: صفر', 'Previous period sales: zero', 'Ventes de la période précédente : zéro');
+    }
+    final percent = (delta / previous * 100).abs().toStringAsFixed(1);
+    final direction = delta > 0
+        ? tr('ارتفاع', 'up', 'en hausse')
+        : (delta < 0 ? tr('انخفاض', 'down', 'en baisse') : tr('دون تغيير', 'unchanged', 'inchangé'));
+    return '${tr('مقارنة بالفترة السابقة', 'Compared with previous period', 'Comparé à la période précédente')}: $direction $percent%';
+  }
+
+  Widget comparisonAndChart() {
+    final sales = (values['sales_minor'] ?? 0).toDouble();
+    final cost = (values['cogs_minor'] ?? 0).toDouble();
+    final gross = (values['gross_profit_minor'] ?? 0).toDouble();
+    final maxValue = [sales.abs(), cost.abs(), gross.abs()].fold<double>(0, (a, b) => a > b ? a : b);
+    final scale = maxValue == 0 ? 1.0 : maxValue;
+    Widget bar(String label, double value, Color color) => Expanded(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(money(value), style: Theme.of(context).textTheme.labelSmall, maxLines: 1),
+          const SizedBox(height: 5),
+          Container(
+            height: (value.abs() / scale * 92).clamp(4.0, 92.0),
+            width: 28,
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(5)),
+          ),
+          const SizedBox(height: 6),
+          Text(label, style: Theme.of(context).textTheme.labelSmall, textAlign: TextAlign.center),
+        ],
+      ),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(tr('مقارنة المبيعات بالفترة السابقة', 'Sales vs previous period', 'Ventes par rapport à la période précédente'),
+              style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 5),
+            Text(salesComparison(), style: Theme.of(context).textTheme.bodySmall),
+            const Divider(height: 22),
+            SizedBox(
+              height: 142,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  bar(tr('المبيعات', 'Sales', 'Ventes'), sales, Colors.teal),
+                  bar(tr('تكلفة المنصرف', 'Issued cost', 'Coût des sorties'), cost, Colors.orange),
+                  bar(tr('مجمل الربح', 'Gross profit', 'Marge brute'), gross, Colors.green),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget metric({
     required String title,
@@ -161,6 +231,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
       [tr('إجمالي المدينون', 'Total receivables', 'Total des créances'), money(values['receivables_minor'])],
       [tr('إجمالي الدائنون', 'Total payables', 'Total des dettes fournisseurs'), money(values['payables_minor'])],
       [tr('مجمل الربح قبل المصروفات', 'Gross profit before expenses', 'Marge brute avant charges'), money(values['gross_profit_minor'])],
+      [tr('مبيعات الفترة السابقة للمقارنة', 'Previous-period sales for comparison', 'Ventes de la période précédente'), money(previousValues['sales_minor'])],
     ];
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -289,6 +360,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
                   child: Text('${tr('تعذر تحميل التحليل', 'Could not load analysis', 'Impossible de charger l’analyse')}: $error'),
                 ))
               else ...[
+                comparisonAndChart(),
                 metric(
                   title: tr('الأرباح المحققة في الصندوق', 'Cash profit available', 'Bénéfice disponible en caisse'),
                   value: unavailable,
