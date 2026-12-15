@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -219,7 +220,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
 
   Future<Uint8List> buildPdf() async {
     await SragFonts.load();
-    final pdf = pw.Document(
+    final documentPdf = pw.Document(
       theme: pw.ThemeData.withFont(base: SragFonts.regular!, bold: SragFonts.bold!),
     );
     final salesChart = (values['sales_minor'] ?? 0).abs();
@@ -238,12 +239,12 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
       [tr('مجمل الربح قبل المصروفات', 'Gross profit before expenses', 'Marge brute avant charges'), money(values['gross_profit_minor'])],
       [tr('مبيعات الفترة السابقة للمقارنة', 'Previous-period sales for comparison', 'Ventes de la période précédente'), money(previousValues['sales_minor'])],
     ];
-    pdf.addPage(pw.MultiPage(
+    documentPdf.addPage(pw.MultiPage(
       pageFormat: pdf.PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(28),
       build: (context) => [
         pw.Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ui.TextDirection.rtl,
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
@@ -255,7 +256,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
               pw.Text('${tr('تاريخ الطباعة', 'Printed on', 'Imprimé le')}: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}'),
               pw.SizedBox(height: 14),
               pw.Table(
-                border: pw.TableBorder.all(color: pdf.PdfColors.grey600, width: .5),
+                border: pw.TableBorder.all(color: pdf.pdf.PdfColors.grey600, width: .5),
                 columnWidths: {0: const pw.FlexColumnWidth(2), 1: const pw.FlexColumnWidth(2)},
                 children: [
                   pw.TableRow(
@@ -309,7 +310,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
         ),
       ],
     ));
-    return pdf.save();
+    return documentPdf.save();
   }
 
   Future<void> printReport() async {
@@ -329,7 +330,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
   Widget build(BuildContext context) {
     final rtl = isArabic;
     return Directionality(
-      textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+      textDirection: rtl ? TextDirection.rtl : ui.TextDirection.ltr,
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('تحليل الأداء', 'Performance Analysis', 'Analyse de performance')),
