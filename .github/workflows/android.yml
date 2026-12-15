@@ -3,7 +3,7 @@ name: Flutter Android CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/wms-foundation, feature/dynamic-issue-cashier, release/google-play-prep]
+    branches: [main, feature/wms-foundation, feature/dynamic-issue-cashier, release/google-play-prep, feature/performance-analysis-screen]
   pull_request:
     branches: [main, feature/wms-foundation]
 
