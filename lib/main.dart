@@ -7,6 +7,7 @@ import 'package:srag_printer/srag_printer.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'data/wms_database.dart';
 import 'domain/unit_conversion.dart';
+import 'screens/performance_analysis_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -178,6 +179,11 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               else if(v=='parties') manageParties();
               else if(v=='deliveries') showDeliveries();
               else if(v=='approvals') showApprovals();
+              else if(v=='performance') {
+                Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => PerformanceAnalysisScreen(language: lang),
+                ));
+              }
               else if(v=='ar'||v=='en'||v=='fr') widget.onLanguage(v);
             },
             itemBuilder: (_) => [
@@ -188,6 +194,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'parties',child:Text(tr3('الموردون والعملاء','Suppliers and customers','Fournisseurs et clients'))),
               PopupMenuItem(value:'deliveries',child:Text(tr3('التسليمات','Deliveries','Livraisons'))),
               PopupMenuItem(value:'approvals',child:Text(t('approvals'))),
+              PopupMenuItem(value:'performance',child:Text(tr3('تحليل الأداء','Performance analysis','Analyse de performance'))),
               const PopupMenuDivider(),
               const PopupMenuItem(value:'ar',child:Text('العربية')),
               const PopupMenuItem(value:'en',child:Text('English')),
