@@ -222,6 +222,11 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
     final pdf = pw.Document(
       theme: pw.ThemeData.withFont(base: SragFonts.regular!, bold: SragFonts.bold!),
     );
+    final salesChart = (values['sales_minor'] ?? 0).abs();
+    final costChart = (values['cogs_minor'] ?? 0).abs();
+    final grossChart = (values['gross_profit_minor'] ?? 0).abs();
+    final chartMax = [salesChart, costChart, grossChart].fold<int>(0, (a, b) => a > b ? a : b);
+    double chartWidth(int value) => chartMax == 0 ? 0 : 140 * value / chartMax;
     final rows = <List<String>>[
       [tr('الأرباح المحققة في الصندوق', 'Cash profit available', 'Bénéfice disponible en caisse'), tr('غير متاح: لا يوجد دفتر صندوق', 'Unavailable: no cash ledger', 'Indisponible : aucun journal de caisse')],
       [tr('رصيد الصندوق الفعلي', 'Cashbox balance', 'Solde de caisse'), tr('غير متاح: لا يوجد دفتر صندوق', 'Unavailable: no cash ledger', 'Indisponible : aucun journal de caisse')],
@@ -264,6 +269,26 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
                     children: row.map((v) => pw.Padding(padding: const pw.EdgeInsets.all(7), child: pw.Text(v, style: const pw.TextStyle(fontSize: 9)))).toList(),
                   )),
                 ],
+              ),
+              pw.SizedBox(height: 12),
+              pw.Text(tr('مخطط المبيعات والتكلفة ومجمل الربح', 'Sales, cost and gross-profit chart', 'Graphique des ventes, coûts et marge brute'),
+                style: pw.TextStyle(font: SragFonts.bold!, fontSize: 10)),
+              pw.SizedBox(height: 7),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                children: [
+                  [tr('المبيعات', 'Sales', 'Ventes'), salesChart, PdfColors.teal],
+                  [tr('تكلفة المنصرف', 'Issued cost', 'Coût des sorties'), costChart, PdfColors.orange],
+                  [tr('مجمل الربح', 'Gross profit', 'Marge brute'), grossChart, PdfColors.green],
+                ].map((item) => pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(vertical: 4),
+                  child: pw.Row(children: [
+                    pw.SizedBox(width: 90, child: pw.Text(item[0] as String, style: const pw.TextStyle(fontSize: 8))),
+                    pw.Container(width: chartWidth(item[1] as int), height: 9, color: item[2] as PdfColor),
+                    pw.SizedBox(width: 6),
+                    pw.Text(money(item[1]), style: const pw.TextStyle(fontSize: 8)),
+                  ]),
+                )).toList(),
               ),
               pw.SizedBox(height: 12),
               pw.Text(
