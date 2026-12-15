@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:pdf/pdf.dart';
+import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:srag_printer/srag_printer.dart';
@@ -239,7 +239,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
       [tr('مبيعات الفترة السابقة للمقارنة', 'Previous-period sales for comparison', 'Ventes de la période précédente'), money(previousValues['sales_minor'])],
     ];
     pdf.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
+      pageFormat: pdf.PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(28),
       build: (context) => [
         pw.Directionality(
@@ -255,7 +255,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
               pw.Text('${tr('تاريخ الطباعة', 'Printed on', 'Imprimé le')}: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}'),
               pw.SizedBox(height: 14),
               pw.Table(
-                border: pw.TableBorder.all(color: PdfColors.grey600, width: .5),
+                border: pw.TableBorder.all(color: pdf.PdfColors.grey600, width: .5),
                 columnWidths: {0: const pw.FlexColumnWidth(2), 1: const pw.FlexColumnWidth(2)},
                 children: [
                   pw.TableRow(
@@ -284,7 +284,7 @@ class _PerformanceAnalysisScreenState extends State<PerformanceAnalysisScreen> {
                   padding: const pw.EdgeInsets.symmetric(vertical: 4),
                   child: pw.Row(children: [
                     pw.SizedBox(width: 90, child: pw.Text(item[0] as String, style: const pw.TextStyle(fontSize: 8))),
-                    pw.Container(width: chartWidth(item[1] as int), height: 9, color: item[2] as PdfColor),
+                    pw.Container(width: chartWidth(item[1] as int), height: 9, color: item[2] as pdf.PdfColor),
                     pw.SizedBox(width: 6),
                     pw.Text(money(item[1]), style: const pw.TextStyle(fontSize: 8)),
                   ]),
