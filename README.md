@@ -22,7 +22,9 @@ Offline-first Android Warehouse Management System built with Flutter and SQLite.
 - Product name and price editing, plus safe archive from the product gallery; historical invoice snapshots remain unchanged.
 - Issue cashier offers base and intermediate units with their derived sale prices; the purchase unit retains its separately entered sale price.
 - Receipt documents are restricted to the single purchase unit; issue documents may use any defined unit.
-- Arabic, English and French translations for the current gallery, transaction and approval workflows; RTL for Arabic and LTR for English/French.
+- Arabic, English and French translations for the current gallery, transaction, approval and performance-analysis workflows; RTL for Arabic and LTR for English/French.
+- Performance Analysis screen with daily, monthly, yearly and custom date ranges; approved sales and revenue totals; customer receivables and supplier payables as of period end; FIFO-allocation-based gross profit estimate; prior-period sales comparison; chart; and multi-page Arabic-capable PDF printing.
+- Cashbox balance, cash profit and operating expenses are explicitly marked unavailable until cashbook and expense ledgers are implemented; the screen does not invent these values.
 - SQLite ledger, document line snapshots, approval history and audit entries for product edits.
 
 ## Build pipeline
@@ -35,7 +37,7 @@ GitHub Actions workflow at .github/workflows/android.yml generates Android platf
 - Supplier-specific package conversion overrides are stored on the receipt line so later product-unit edits do not rewrite history.
 
 ## Not production-ready yet
-Authentication and real role-based authorization are not implemented; current development UI uses a temporary demo actor identifier. Role-based authorization and user accounts, full unit editing, opening balances, inventory counts, transfers, full return-document creation/approval with original invoice and batch traceability, payment allocation to individual invoices, date-filtered financial reports, thermal-printer integration, backups/restores, dedicated database migration tests, and physical Android device testing remain outstanding. Customer and supplier payments currently reduce the overall party balance; they are not allocated to specific invoices. Return-aware statement calculations do not mean the return transaction workflow is implemented. Do not use this branch to control live stock until these are implemented and verified.
+Authentication and real role-based authorization are not implemented; current development UI uses a temporary demo actor identifier. Role-based authorization and user accounts, full unit editing, opening balances, inventory counts, transfers, full return-document creation/approval with original invoice and batch traceability, payment allocation to individual invoices, cashbook and operating-expense ledgers, thermal-printer integration, backups/restores, dedicated database migration tests, and physical Android device testing remain outstanding. Customer and supplier payments currently reduce the overall party balance; they are not allocated to specific invoices. Return-aware statement calculations do not mean the return transaction workflow is implemented. Do not use this branch to control live stock until these are implemented and verified.
 
 
 Latest development note: unit-conversion validation and automated tests are included in the current branch. Android build status must be checked in the Actions tab for the latest branch commit.
