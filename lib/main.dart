@@ -990,6 +990,17 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     Map<String,Object?>? unit;
     List<Map<String,Object?>> units=[];
     final basket=<Map<String,Object?>>[];
+    Map<String,Object?>? cashierUnit(Map<String,Object?> product,List<Map<String,Object?>> availableUnits){
+      if(availableUnits.isEmpty)return null;
+      if(!sales)return null;
+      final baseName=(product['base_unit_name']??'').toString();
+      for(final candidate in availableUnits){
+        if(candidate['unit_name']?.toString()==baseName)return candidate;
+      }
+      return availableUnits.reduce((a,b)=>
+        ((a['factor_to_base'] as num?)?.toDouble()??double.infinity)<=
+        ((b['factor_to_base'] as num?)?.toDouble()??double.infinity)?a:b);
+    }
     final productSearch=TextEditingController();
     final barcodeFocus=FocusNode();
     List<Map<String,Object?>> visibleAvailable=List.of(available);
@@ -1057,7 +1068,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
         return;
       }
-      final selectedUnit=scannedUnits.first;
+      final selectedUnit=sales?cashierUnit(scannedProduct,scannedUnits):scannedUnits.first;
+      if(selectedUnit==null){
+        message(tr3('تعذر تحديد أصغر وحدة بيع لهذا الصنف','Could not determine the smallest sales unit for this product','Impossible de déterminer la plus petite unité de vente'));
+        return;
+      }
       setLocal((){
         visibleAvailable=List.of(available);
         productId=scannedProduct['id'] as int;
@@ -1084,7 +1099,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
     Future<void> selectProduct(Map<String,Object?> p,StateSetter setLocal) async {
       final loaded=await db.listUnits(p['id'] as int);
-      setLocal(() { productId=p['id'] as int; units=loaded; unit=null; });
+      final cashierUnits=sales?([if(cashierUnit(p,loaded)!=null) cashierUnit(p,loaded)!]):loaded;
+      setLocal(() { productId=p['id'] as int; units=cashierUnits; unit=sales&&cashierUnits.isNotEmpty?cashierUnits.first:null; });
     }
     Map<String,Object?>? initial;
     if(selectedProduct!=null){
@@ -1092,7 +1108,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         if(candidate['id']==selectedProduct['id']){initial=candidate;break;}
       }
     }
-    if(initial!=null){productId=initial['id'] as int;units=await db.listUnits(productId!);}
+    if(initial!=null){
+      productId=initial['id'] as int;
+      final loaded=await db.listUnits(productId!);
+      units=sales?([if(cashierUnit(initial,loaded)!=null) cashierUnit(initial,loaded)!]):loaded;
+      if(sales&&units.isNotEmpty)unit=units.first;
+    }
     await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>Dialog(
       insetPadding:const EdgeInsets.all(10),
       child:SafeArea(child:SizedBox(width:560,height:MediaQuery.of(ctx).size.height*.92,
@@ -1237,8 +1258,14 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               final n=double.tryParse(qty.replaceAll(',','.'))??0;
               if(n<=0){message(tr3('أدخل كمية صحيحة','Enter a valid quantity','Saisissez une quantité valide'));return;}
               final p=available.firstWhere((p)=>p['id']==productId);final u=unit!;
-              basket.add({'product_id':productId,'product_name':p['name'],'unit_name':u['unit_name'],
-                'factor_to_base':u['factor_to_base'],'quantity':n,'unit_price_minor':u['sale_price_minor']??0});
+              final existingLine=basket.indexWhere((line)=>
+                line['product_id']==productId&&line['unit_name']==u['unit_name']);
+              if(existingLine>=0){
+                basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+n);
+              }else{
+                basket.add({'product_id':productId,'product_name':p['name'],'unit_name':u['unit_name'],
+                  'factor_to_base':u['factor_to_base'],'quantity':n,'unit_price_minor':u['sale_price_minor']??0});
+              }
               qty='';
               if(continuousSelection){productId=null;units=[];unit=null;}
               else{unit=null;}
