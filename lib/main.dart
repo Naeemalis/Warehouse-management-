@@ -994,6 +994,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final barcodeFocus=FocusNode();
     List<Map<String,Object?>> visibleAvailable=List.of(available);
     String qty='';
+    int? editingScannedLine;
     bool continuousSelection=false;
     bool continuousBarcode=false;
     bool cameraScanning=false;
@@ -1071,7 +1072,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           productId=scannedProduct['id'] as int;
           units=scannedUnits;
           unit=scanUnit;
-          qty='';
+          editingScannedLine=basket.indexWhere((line)=>
+            line['product_id']==scannedProduct['id']&&line['unit_name']==scanUnit['unit_name']);
+          qty=editingScannedLine! >= 0
+            ? (basket[editingScannedLine!]['quantity'] as num).toString()
+            : '';
+          if(editingScannedLine! < 0)editingScannedLine=null;
         });
         await SystemSound.play(SystemSoundType.click);
       }else{
@@ -1104,7 +1110,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
     Future<void> selectProduct(Map<String,Object?> p,StateSetter setLocal) async {
       final loaded=await db.listUnits(p['id'] as int);
-      setLocal(() { productId=p['id'] as int; units=loaded; unit=null; qty=''; });
+      setLocal(() { productId=p['id'] as int; units=loaded; unit=null; qty=''; editingScannedLine=null; });
     }
     Map<String,Object?>? initial;
     if(selectedProduct!=null){
@@ -1292,12 +1298,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               final p=available.firstWhere((p)=>p['id']==productId);final u=unit!;
               final existingLine=basket.indexWhere((line)=>
                 line['product_id']==productId&&line['unit_name']==u['unit_name']);
-              if(existingLine>=0){
+              if(editingScannedLine!=null&&editingScannedLine!>=0&&editingScannedLine!<basket.length&&
+                existingLine==editingScannedLine){
+                basket[editingScannedLine!]['quantity']=n;
+              }else if(existingLine>=0){
                 basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+n);
               }else{
                 basket.add({'product_id':productId,'product_name':p['name'],'unit_name':u['unit_name'],
                   'factor_to_base':u['factor_to_base'],'quantity':n,'unit_price_minor':u['sale_price_minor']??0});
               }
+              editingScannedLine=null;
               qty='';
               if(continuousSelection){productId=null;units=[];unit=null;}
               else{unit=null;}
