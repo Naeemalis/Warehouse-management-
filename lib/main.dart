@@ -997,8 +997,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     bool continuousSelection=false;
     bool continuousBarcode=false;
     bool cameraScanning=false;
+    bool handlingCameraCode=false;
     String? lastCameraCode;
     DateTime? lastCameraAcceptedAt;
+    int selectedProductCount()=>basket.map((line)=>line['product_id']).toSet().length;
+    double selectedQuantityTotal()=>basket.fold<double>(0,(sum,line)=>sum+(line['quantity'] as num).toDouble());
     Future<void> handleBarcode(String raw,StateSetter setLocal) async {
       final code=raw.trim();
       if(code.isEmpty)return;
@@ -1061,15 +1064,29 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         return;
       }
       if(sales){
-        // Sales cashier: select only; the cashier chooses the unit and quantity.
+        // Sales cashier: every successful scan adds one base/configured unit to the invoice.
+        final scanUnit=scannedUnits.first;
         setLocal((){
           visibleAvailable=List.of(available);
           productId=scannedProduct['id'] as int;
           units=scannedUnits;
-          unit=null;
+          unit=scanUnit;
           qty='';
+          final existingLine=basket.indexWhere((line)=>
+            line['product_id']==scannedProduct['id']&&line['unit_name']==scanUnit['unit_name']);
+          if(existingLine>=0){
+            basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+1);
+          }else{
+            basket.add({
+              'product_id':scannedProduct['id'],
+              'product_name':scannedProduct['name'],
+              'unit_name':scanUnit['unit_name'],
+              'factor_to_base':scanUnit['factor_to_base'],
+              'quantity':1.0,
+              'unit_price_minor':scanUnit['sale_price_minor']??0,
+            });
+          }
         });
-        // Confirm successful product recognition with a short system click.
         await SystemSound.play(SystemSoundType.click);
       }else{
         // Preserve the standard issue cashier's previous scan-to-add behavior.
@@ -1189,18 +1206,21 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             },
           ),
           if(cameraScanning)
-            SizedBox(width:1,height:1,child:Opacity(opacity:0.01,child:MobileScanner(
+            SizedBox(width:1,height:1,child:Opacity(opacity:0,child:MobileScanner(
               fit:BoxFit.cover,
-              onDetect:(capture){
+              onDetect:(capture) async {
+                if(handlingCameraCode)return;
                 for(final barcode in capture.barcodes){
                   final code=barcode.rawValue?.trim();
                   if(code==null||code.isEmpty)continue;
                   final now=DateTime.now();
                   if(code==lastCameraCode&&lastCameraAcceptedAt!=null&&
-                    now.difference(lastCameraAcceptedAt!)<const Duration(milliseconds:1200))continue;
+                    now.difference(lastCameraAcceptedAt!)<const Duration(milliseconds:900))continue;
                   lastCameraCode=code;
                   lastCameraAcceptedAt=now;
-                  handleBarcode(code,setLocal);
+                  handlingCameraCode=true;
+                  try{await handleBarcode(code,setLocal);}
+                  finally{handlingCameraCode=false;}
                   break;
                 }
               },
@@ -1215,15 +1235,26 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             padding:const EdgeInsets.symmetric(vertical:4),
             gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:4,mainAxisExtent:58,crossAxisSpacing:3,mainAxisSpacing:3),
             itemCount:visibleAvailable.length,itemBuilder:(ctx,i){
-              final p=visibleAvailable[i];final active=productId==p['id'];
+              final p=visibleAvailable[i];
+              final selectedQty=basket.where((line)=>line['product_id']==p['id'])
+                .fold<double>(0,(sum,line)=>sum+(line['quantity'] as num).toDouble());
+              final active=selectedQty>0;
               return OutlinedButton(
                 style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(2),
-                  backgroundColor:active?Theme.of(ctx).colorScheme.primaryContainer:null),
+                  backgroundColor:active?Colors.green.withValues(alpha:.16):null,
+                  side:BorderSide(color:active?Colors.green:Theme.of(ctx).colorScheme.outline,width:active?1.5:1)),
                 onPressed:()=>selectProduct(p,setLocal),
-                child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                  const Icon(Icons.inventory_2_outlined,size:12),
-                  Text(p['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:const TextStyle(fontSize:8,fontWeight:FontWeight.w600,height:1.0)),
-                  Text((p['stock_base'] as num).toStringAsFixed(2)+' '+p['base_unit_name'].toString(),style:Theme.of(ctx).textTheme.labelSmall?.copyWith(fontSize:7),maxLines:1,overflow:TextOverflow.ellipsis),
+                child:Stack(children:[
+                  if(active)const PositionedDirectional(top:0,end:0,child:Icon(Icons.check_circle,color:Colors.green,size:15)),
+                  Center(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                    Icon(active?Icons.inventory_2:Icons.inventory_2_outlined,size:12,color:active?Colors.green:null),
+                    Text(p['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
+                      style:TextStyle(fontSize:8,fontWeight:FontWeight.w700,height:1.0,color:active?Colors.green.shade800:null)),
+                    if(active)Text('× '+selectedQty.toStringAsFixed(selectedQty==selectedQty.roundToDouble()?0:2),
+                      style:const TextStyle(fontSize:9,fontWeight:FontWeight.bold,color:Colors.green)),
+                    Text((p['stock_base'] as num).toStringAsFixed(2)+' '+p['base_unit_name'].toString(),
+                      style:Theme.of(ctx).textTheme.labelSmall?.copyWith(fontSize:7),maxLines:1,overflow:TextOverflow.ellipsis),
+                  ])),
                 ]));
             })),
           const Divider(height:10),
@@ -1287,7 +1318,13 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               setLocal((){});
             },icon:const Icon(Icons.add_shopping_cart),label:Text(t('addCart')))),
           const Divider(height:10),
-          Align(alignment:AlignmentDirectional.centerStart,child:Text(t('cart')+' ('+basket.length.toString()+')')),
+          Align(alignment:AlignmentDirectional.centerStart,child:Wrap(spacing:14,runSpacing:4,children:[
+            Text(tr3('الأصناف المختارة: ','Selected products: ','Articles sélectionnés : ')+selectedProductCount().toString(),
+              style:const TextStyle(fontWeight:FontWeight.bold)),
+            Text(tr3('إجمالي القطع: ','Total quantity: ','Quantité totale : ')+selectedQuantityTotal().toStringAsFixed(
+              selectedQuantityTotal()==selectedQuantityTotal().roundToDouble()?0:2),
+              style:const TextStyle(fontWeight:FontWeight.bold,color:Colors.green)),
+          ])),
           Expanded(flex:2,child:ListView.builder(itemCount:basket.length,itemBuilder:(ctx,i){
             final l=basket[i];final total=(l['quantity'] as num)*(l['unit_price_minor'] as num)/1000;
             return ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(l['product_name'].toString()),
