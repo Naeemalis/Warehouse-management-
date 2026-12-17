@@ -1081,30 +1081,21 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         });
         await SystemSound.play(SystemSoundType.click);
       }else{
-        // Preserve the standard issue cashier's previous scan-to-add behavior.
+        // Issue cashier: scanning selects the product only; quantity is entered manually.
         final selectedUnit=scannedUnits.first;
-        setLocal((){
+        setLocal(()=>{
           visibleAvailable=List.of(available);
           productId=scannedProduct['id'] as int;
           units=scannedUnits;
           unit=selectedUnit;
-          qty='';
-          final existingLine=basket.indexWhere((line)=>
+          editingScannedLine=basket.indexWhere((line)=>
             line['product_id']==scannedProduct['id']&&line['unit_name']==selectedUnit['unit_name']);
-          if(existingLine>=0){
-            basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+1);
-          }else{
-            basket.add({
-              'product_id':scannedProduct['id'],
-              'product_name':scannedProduct['name'],
-              'unit_name':selectedUnit['unit_name'],
-              'factor_to_base':selectedUnit['factor_to_base'],
-              'quantity':1.0,
-              'unit_price_minor':selectedUnit['sale_price_minor']??0,
-            });
-          }
-          if(continuousBarcode){productId=null;units=[];unit=null;}
+          qty=editingScannedLine! >= 0
+            ? (basket[editingScannedLine!]['quantity'] as num).toString()
+            : '';
+          if(editingScannedLine! < 0)editingScannedLine=null;
         });
+        await SystemSound.play(SystemSoundType.click);
       }
       if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
     }
@@ -1309,16 +1300,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               }
               editingScannedLine=null;
               qty='';
-              // Sales cashier: clear the selected product after adding it to the cart.
-              // Keep the standard issue cashier behavior unchanged.
-              if(sales||continuousSelection){
-                productId=null;
-                units=[];
-                unit=null;
-                editingScannedLine=null;
-              }else{
-                unit=null;
-              }
+              // Sales and issue cashiers: clear the selected product after adding it to the cart.
+              productId=null;
+              units=[];
+              unit=null;
+              editingScannedLine=null;
               setLocal((){});
             },icon:const Icon(Icons.add_shopping_cart),label:Text(t('addCart')))),
           const Divider(height:10),
