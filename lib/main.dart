@@ -1064,7 +1064,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         return;
       }
       if(sales){
-        // Sales cashier: every successful scan adds one base/configured unit to the invoice.
+        // Sales cashier: scanning selects the product only. The cashier enters quantity manually.
         final scanUnit=scannedUnits.first;
         setLocal((){
           visibleAvailable=List.of(available);
@@ -1072,20 +1072,6 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           units=scannedUnits;
           unit=scanUnit;
           qty='';
-          final existingLine=basket.indexWhere((line)=>
-            line['product_id']==scannedProduct['id']&&line['unit_name']==scanUnit['unit_name']);
-          if(existingLine>=0){
-            basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+1);
-          }else{
-            basket.add({
-              'product_id':scannedProduct['id'],
-              'product_name':scannedProduct['name'],
-              'unit_name':scanUnit['unit_name'],
-              'factor_to_base':scanUnit['factor_to_base'],
-              'quantity':1.0,
-              'unit_price_minor':scanUnit['sale_price_minor']??0,
-            });
-          }
         });
         await SystemSound.play(SystemSoundType.click);
       }else{
@@ -1238,7 +1224,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               final p=visibleAvailable[i];
               final selectedQty=basket.where((line)=>line['product_id']==p['id'])
                 .fold<double>(0,(sum,line)=>sum+(line['quantity'] as num).toDouble());
-              final active=selectedQty>0;
+              final active=selectedQty>0||productId==p['id'];
               return OutlinedButton(
                 style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(2),
                   backgroundColor:active?Colors.green.withValues(alpha:.16):null,
@@ -1250,7 +1236,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                     Icon(active?Icons.inventory_2:Icons.inventory_2_outlined,size:12,color:active?Colors.green:null),
                     Text(p['name'].toString(),maxLines:2,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
                       style:TextStyle(fontSize:8,fontWeight:FontWeight.w700,height:1.0,color:active?Colors.green.shade800:null)),
-                    if(active)Text('× '+selectedQty.toStringAsFixed(selectedQty==selectedQty.roundToDouble()?0:2),
+                    if(selectedQty>0)Text('× '+selectedQty.toStringAsFixed(selectedQty==selectedQty.roundToDouble()?0:2),
                       style:const TextStyle(fontSize:9,fontWeight:FontWeight.bold,color:Colors.green)),
                     Text((p['stock_base'] as num).toStringAsFixed(2)+' '+p['base_unit_name'].toString(),
                       style:Theme.of(ctx).textTheme.labelSmall?.copyWith(fontSize:7),maxLines:1,overflow:TextOverflow.ellipsis),
