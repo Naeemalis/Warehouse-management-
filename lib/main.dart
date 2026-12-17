@@ -1057,15 +1057,43 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
         return;
       }
-      setLocal((){
-        visibleAvailable=List.of(available);
-        productId=scannedProduct['id'] as int;
-        units=scannedUnits;
-        unit=null;
-        qty='';
-      });
-      // Confirm successful barcode recognition with the device's short system click.
-      await SystemSound.play(SystemSoundType.click);
+      if(sales){
+        // Sales cashier: select only; the cashier chooses the unit and quantity.
+        setLocal((){
+          visibleAvailable=List.of(available);
+          productId=scannedProduct['id'] as int;
+          units=scannedUnits;
+          unit=null;
+          qty='';
+        });
+        // Confirm successful product recognition with a short system click.
+        await SystemSound.play(SystemSoundType.click);
+      }else{
+        // Preserve the standard issue cashier's previous scan-to-add behavior.
+        final selectedUnit=scannedUnits.first;
+        setLocal((){
+          visibleAvailable=List.of(available);
+          productId=scannedProduct['id'] as int;
+          units=scannedUnits;
+          unit=selectedUnit;
+          qty='';
+          final existingLine=basket.indexWhere((line)=>
+            line['product_id']==scannedProduct['id']&&line['unit_name']==selectedUnit['unit_name']);
+          if(existingLine>=0){
+            basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+1);
+          }else{
+            basket.add({
+              'product_id':scannedProduct['id'],
+              'product_name':scannedProduct['name'],
+              'unit_name':selectedUnit['unit_name'],
+              'factor_to_base':selectedUnit['factor_to_base'],
+              'quantity':1.0,
+              'unit_price_minor':selectedUnit['sale_price_minor']??0,
+            });
+          }
+          if(continuousBarcode){productId=null;units=[];unit=null;}
+        });
+      }
       if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
     }
     Future<void> selectProduct(Map<String,Object?> p,StateSetter setLocal) async {
