@@ -1309,8 +1309,16 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               }
               editingScannedLine=null;
               qty='';
-              if(continuousSelection){productId=null;units=[];unit=null;}
-              else{unit=null;}
+              // Sales cashier: clear the selected product after adding it to the cart.
+              // Keep the standard issue cashier behavior unchanged.
+              if(sales||continuousSelection){
+                productId=null;
+                units=[];
+                unit=null;
+                editingScannedLine=null;
+              }else{
+                unit=null;
+              }
               setLocal((){});
             },icon:const Icon(Icons.add_shopping_cart),label:Text(t('addCart')))),
           const Divider(height:10),
