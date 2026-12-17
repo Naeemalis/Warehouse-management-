@@ -996,6 +996,9 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     String qty='';
     bool continuousSelection=false;
     bool continuousBarcode=false;
+    bool cameraScanning=false;
+    String? lastCameraCode;
+    DateTime? lastCameraAcceptedAt;
     Future<void> handleBarcode(String raw,StateSetter setLocal) async {
       final code=raw.trim();
       if(code.isEmpty)return;
@@ -1158,17 +1161,12 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
                 mainAxisSize:MainAxisSize.min,
                 children:[
                   IconButton(
-                    tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
-                    icon:const Icon(Icons.camera_alt_outlined,size:20),
-                    onPressed:() async {
-                      await BarcodeCameraScanner.open(
-                        ctx,
-                        language: lang,
-                        onBarcode:(scanned) async {
-                          if(ctx.mounted) await handleBarcode(scanned,setLocal);
-                        },
-                      );
-                    },
+                    tooltip:cameraScanning
+                      ?tr3('إيقاف مسح الكاميرا','Stop camera scanning','Arrêter le scan')
+                      :tr3('تشغيل مسح الكاميرا دون إخفاء شاشة الكاشير','Start camera scanning without covering cashier','Démarrer le scan sans masquer la caisse'),
+                    icon:Icon(cameraScanning?Icons.camera_alt:Icons.camera_alt_outlined,size:20,
+                      color:cameraScanning?Theme.of(ctx).colorScheme.primary:null),
+                    onPressed:()=>setLocal(()=>cameraScanning=!cameraScanning),
                   ),
                   if(productSearch.text.isNotEmpty) IconButton(
                     icon:const Icon(Icons.close,size:18),
@@ -1190,6 +1188,27 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               });
             },
           ),
+          if(cameraScanning)
+            SizedBox(width:1,height:1,child:Opacity(opacity:0.01,child:MobileScanner(
+              fit:BoxFit.cover,
+              onDetect:(capture){
+                for(final barcode in capture.barcodes){
+                  final code=barcode.rawValue?.trim();
+                  if(code==null||code.isEmpty)continue;
+                  final now=DateTime.now();
+                  if(code==lastCameraCode&&lastCameraAcceptedAt!=null&&
+                    now.difference(lastCameraAcceptedAt!)<const Duration(milliseconds:1200))continue;
+                  lastCameraCode=code;
+                  lastCameraAcceptedAt=now;
+                  handleBarcode(code,setLocal);
+                  break;
+                }
+              },
+            ))),
+          if(cameraScanning)
+            Align(alignment:AlignmentDirectional.centerStart,
+              child:Text(tr3('الكاميرا تعمل في الخلفية — شاشة الكاشير والسلة ظاهرتان','Camera scanning is active — cashier and cart stay visible','Scan actif — caisse et panier restent visibles'),
+                style:Theme.of(ctx).textTheme.labelSmall?.copyWith(color:Theme.of(ctx).colorScheme.primary))),
           Expanded(flex:5,child:visibleAvailable.isEmpty
             ?Center(child:Text(tr3('لا توجد أصناف مطابقة للبحث','No matching products','Aucun produit correspondant')))
             :GridView.builder(
