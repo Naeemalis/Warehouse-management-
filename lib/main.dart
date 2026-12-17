@@ -990,17 +990,6 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     Map<String,Object?>? unit;
     List<Map<String,Object?>> units=[];
     final basket=<Map<String,Object?>>[];
-    Map<String,Object?>? cashierUnit(Map<String,Object?> product,List<Map<String,Object?>> availableUnits){
-      if(availableUnits.isEmpty)return null;
-      if(!sales)return null;
-      final baseName=(product['base_unit_name']??'').toString();
-      for(final candidate in availableUnits){
-        if(candidate['unit_name']?.toString()==baseName)return candidate;
-      }
-      return availableUnits.reduce((a,b)=>
-        ((a['factor_to_base'] as num?)?.toDouble()??double.infinity)<=
-        ((b['factor_to_base'] as num?)?.toDouble()??double.infinity)?a:b);
-    }
     final productSearch=TextEditingController();
     final barcodeFocus=FocusNode();
     List<Map<String,Object?>> visibleAvailable=List.of(available);
@@ -1068,39 +1057,20 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
         return;
       }
-      final selectedUnit=sales?cashierUnit(scannedProduct,scannedUnits):scannedUnits.first;
-      if(selectedUnit==null){
-        message(tr3('تعذر تحديد أصغر وحدة بيع لهذا الصنف','Could not determine the smallest sales unit for this product','Impossible de déterminer la plus petite unité de vente'));
-        return;
-      }
       setLocal((){
         visibleAvailable=List.of(available);
         productId=scannedProduct['id'] as int;
         units=scannedUnits;
-        unit=selectedUnit;
+        unit=null;
         qty='';
-        final existingLine=basket.indexWhere((line)=>
-          line['product_id']==scannedProduct['id']&&line['unit_name']==selectedUnit['unit_name']);
-        if(existingLine>=0){
-          basket[existingLine]['quantity']=((basket[existingLine]['quantity'] as num).toDouble()+1);
-        }else{
-          basket.add({
-            'product_id':scannedProduct['id'],
-            'product_name':scannedProduct['name'],
-            'unit_name':selectedUnit['unit_name'],
-            'factor_to_base':selectedUnit['factor_to_base'],
-            'quantity':1.0,
-            'unit_price_minor':selectedUnit['sale_price_minor']??0,
-          });
-        }
-        if(continuousBarcode){productId=null;units=[];unit=null;}
       });
+      // Confirm successful barcode recognition with the device's short system click.
+      await SystemSound.play(SystemSoundType.click);
       if(continuousBarcode&&mounted)barcodeFocus.requestFocus();
     }
     Future<void> selectProduct(Map<String,Object?> p,StateSetter setLocal) async {
       final loaded=await db.listUnits(p['id'] as int);
-      final cashierUnits=sales?([if(cashierUnit(p,loaded)!=null) cashierUnit(p,loaded)!]):loaded;
-      setLocal(() { productId=p['id'] as int; units=cashierUnits; unit=sales&&cashierUnits.isNotEmpty?cashierUnits.first:null; });
+      setLocal(() { productId=p['id'] as int; units=loaded; unit=null; qty=''; });
     }
     Map<String,Object?>? initial;
     if(selectedProduct!=null){
@@ -1110,9 +1080,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
     if(initial!=null){
       productId=initial['id'] as int;
-      final loaded=await db.listUnits(productId!);
-      units=sales?([if(cashierUnit(initial,loaded)!=null) cashierUnit(initial,loaded)!]):loaded;
-      if(sales&&units.isNotEmpty)unit=units.first;
+      units=await db.listUnits(productId!);
     }
     await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>Dialog(
       insetPadding:const EdgeInsets.all(10),
