@@ -113,6 +113,7 @@ void main() {
           candidate(id: 'device-2', rank: 1),
         ],
         currentAuthorityDeviceId: 'main',
+        currentAuthorityPriorityRank: 0,
         requiredSchemaVersion: 34,
         requiredLogSequence: 120,
       );
