@@ -101,6 +101,39 @@ Future<void> createTransactionSyncSchema(DatabaseExecutor db) async {
   ''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_conflicts_status ON sync_conflicts(status, created_at)');
 
+
+  // Host-issued employee sessions are scoped to an approved physical device.
+  // Only token hashes are stored; plaintext session tokens never enter SQLite.
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_remote_sessions (
+      session_id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL REFERENCES sync_devices(device_id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      last_seen_at TEXT NOT NULL
+    )
+  ''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_remote_sessions_device_user ON sync_remote_sessions(device_id,user_id,expires_at)');
+
+  // Idempotency receipts are committed in the same SQLite transaction as the
+  // business mutation by the future host command handler.
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_command_receipts (
+      device_id TEXT NOT NULL,
+      request_uid TEXT NOT NULL,
+      actor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      command_type TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY(device_id, request_uid)
+    )
+  ''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_command_receipts_created ON sync_command_receipts(created_at)');
+
   await db.insert('sync_protocol_state', {
     'state_key': 'central_sequence',
     'state_value': '0',
