@@ -12,6 +12,14 @@ This is a transport-hardening milestone, not a complete distributed trust system
 
 A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. The current secondary-device guard based on local secure-storage keys is also not a cryptographic proof that a database belongs to the genuine primary device.
 
+
+
+## Device identity primitive implementation status (2026-12-19)
+
+The branch now contains an Ed25519 device-identity primitive in `lib/data/device_identity.dart`. On first use it creates a key pair, stores the private and public key material in Flutter secure storage, derives a stable device identifier from the public-key SHA-256 fingerprint, and signs domain-separated server challenges. The verification helper rejects malformed challenge lengths, public keys, and signatures. Unit tests cover valid signatures, challenge substitution, and malformed inputs.
+
+This is a cryptographic building block only. It is **not yet wired into** the NWM3 QR enrollment, `/v1/register`, `/v1/device-status`, or backup requests. Existing bearer-token device authentication therefore remains the active protocol. Do not claim device-key authenticated pairing or request authentication until the server issues single-use random challenges, verifies signatures against approved public keys, records nonce consumption, and rejects revoked keys. The first-use key creation and Android secure-storage behavior also require physical-device validation before production use.
+
 ## Security objectives
 
 1. One cryptographically identified primary administrator controls account creation, edits, deletion, activation, and password resets.
