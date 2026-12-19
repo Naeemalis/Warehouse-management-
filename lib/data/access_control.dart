@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'wms_database.dart';
 
@@ -157,7 +158,16 @@ extension WmsAccessControl on WmsDatabase {
       whereArgs: [userId, permissionKey]);
   }
 
+  static const FlutterSecureStorage _deviceIdentityStorage = FlutterSecureStorage();
+
+  Future<bool> _isPairedClientDevice() async {
+    final pairedHost = await _deviceIdentityStorage.read(key: 'wms_sync_host');
+    final deviceToken = await _deviceIdentityStorage.read(key: 'wms_sync_device_token');
+    return pairedHost != null && deviceToken != null;
+  }
+
   Future<bool> isPrimaryAdminUser(int userId) async {
+    if (await _isPairedClientDevice()) return false;
     final db = await database;
     final rows = await db.query('users',
       columns: ['is_primary_admin', 'is_active'],
@@ -168,6 +178,9 @@ extension WmsAccessControl on WmsDatabase {
   }
 
   Future<void> _requirePrimaryAdmin(DatabaseExecutor db, int actorUserId) async {
+    if (await _isPairedClientDevice()) {
+      throw StateError('Paired secondary devices cannot manage user accounts; use the primary phone');
+    }
     final rows = await db.rawQuery("""
       SELECT u.is_primary_admin, u.is_active
       FROM users u
@@ -179,7 +192,7 @@ extension WmsAccessControl on WmsDatabase {
     if (rows.isEmpty ||
         rows.first['is_primary_admin'] != 1 ||
         rows.first['is_active'] != 1) {
-      throw StateError('Only the signed-in primary administrator can manage user accounts');
+      throw StateError('Only the signed-in primary administrator on the primary phone can manage user accounts');
     }
   }
 
