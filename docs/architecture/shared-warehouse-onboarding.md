@@ -77,6 +77,15 @@ Do not change the existing product, document, document-line, stock-movement, or 
 9. Reports attribute every document to the correct employee and device.
 10. A disconnected device cannot claim a transaction was committed to the shared warehouse until the host acknowledges it.
 
-## Current implementation gap
+## Implementation progress
 
-The current startup widget order places FirstRunSetupGate outside AuthGate, so organization setup precedes account creation. The current device service is backup-oriented; it does not yet implement live transaction replication. Both gaps must be addressed before the system is described as multi-device shared-stock ready.
+- The account gate now wraps the organization setup gate, so first-account creation/sign-in precedes the organization wizard.
+- Database schema version 33 initializes the transaction-sync protocol tables on both fresh installs and upgrades.
+- Added device-scoped remote-session storage (token hashes only) and idempotency receipt storage. These are protocol foundations, not a completed network API.
+- Android CI is configured to run on this feature branch.
+
+## Remaining implementation gap
+
+The current device service still transfers verified backup archives; it does not yet provide authenticated employee sessions over a protected transport or a transaction command API. The new receipt table must be written in the same SQLite transaction as each business mutation. The existing HTTP host must not receive employee passwords or claim live shared-stock operation until transport protection, challenge/session authentication, authorization checks, transaction handlers, and client-side integration are implemented and tested.
+
+Do not merge or advertise this branch as live multi-device shared-stock ready yet.
