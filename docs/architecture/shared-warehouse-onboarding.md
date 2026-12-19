@@ -108,3 +108,10 @@ This helper is deliberately not registered as an HTTP route. The existing gatewa
 - Incremental pull of authoritative changes, ordered acknowledgements, conflict recovery, and reconnect handling.
 - Automated unit/integration tests for expired sessions, revoked devices, permission denial, duplicate retries, payload mismatch, rollback, and two-device concurrent requests.
 - Flutter analysis, tests, Android build, and real two-phone acceptance testing.
+
+### Command authorization hardening
+
+- Idempotency payload hashing now canonicalizes JSON object keys recursively, so equivalent objects with different key insertion order produce the same hash; array order remains significant.
+- Remote command execution rejects users whose assigned role is inactive, in addition to checking the user, device approval, session expiry/revocation, and permission.
+- Successful authenticated commands refresh both the remote-session and device last-seen timestamps inside the same database transaction.
+- These changes harden the host-side executor only. They do not enable remote login or expose a transaction endpoint; protected transport and session issuance remain prerequisites.
