@@ -232,25 +232,42 @@ extension WmsAccessControl on WmsDatabase {
   }
 
   Future<void> updateUser({
-    required int id, required String fullName,
-    int? departmentId, int? roleId, String? passwordHash, String? passwordSalt,
+    required int id,
+    required int changedByUserId,
+    required String fullName,
+    int? departmentId,
+    int? roleId,
+    String? passwordHash,
+    String? passwordSalt,
   }) async {
     if (fullName.trim().isEmpty) throw ArgumentError('Full name is required');
     final values = <String, Object?>{
-      'full_name': fullName.trim(), 'department_id': departmentId,
-      'role_id': roleId, 'updated_at': DateTime.now().toIso8601String(),
+      'full_name': fullName.trim(),
+      'department_id': departmentId,
+      'role_id': roleId,
+      'updated_at': DateTime.now().toIso8601String(),
     };
     if (passwordHash != null && passwordHash.isNotEmpty) {
+      if (passwordSalt == null || passwordSalt.isEmpty) {
+        throw ArgumentError('Password salt is required');
+      }
       values['password_hash'] = passwordHash;
       values['password_salt'] = passwordSalt;
     }
     final db = await database;
-    final changed = await db.update('users', values,
-      where: 'id=?', whereArgs: [id]);
-    if (changed != 1) throw StateError('User not found');
-    if (passwordHash != null && passwordHash.isNotEmpty) {
-      await db.delete('user_sessions', where: 'user_id=?', whereArgs: [id]);
-    }
+    await db.transaction((txn) async {
+      await _requirePrimaryAdmin(txn, changedByUserId);
+      final target = await txn.query('users',
+        columns: ['is_primary_admin'],
+        where: 'id=?', whereArgs: [id], limit: 1);
+      if (target.isEmpty) throw StateError('User not found');
+      final changed = await txn.update('users', values,
+        where: 'id=?', whereArgs: [id]);
+      if (changed != 1) throw StateError('User not found');
+      if (passwordHash != null && passwordHash.isNotEmpty) {
+        await txn.delete('user_sessions', where: 'user_id=?', whereArgs: [id]);
+      }
+    });
   }
 
   String _hashLoginPassword(String salt, String password) =>
