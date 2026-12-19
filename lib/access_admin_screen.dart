@@ -6,8 +6,9 @@ import 'data/wms_database.dart';
 import 'roles_permission_gate.dart';
 
 class AccessAdminScreen extends StatefulWidget {
-  const AccessAdminScreen({super.key, required this.language});
+  const AccessAdminScreen({super.key, required this.language, required this.currentUserId});
   final String language;
+  final int currentUserId;
 
   @override
   State<AccessAdminScreen> createState() => _AccessAdminScreenState();
@@ -28,6 +29,14 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     "الاسم الكامل": {'en': "Full name", 'fr': "Nom complet"},
     "اسم الدخول": {'en': "Username", 'fr': "Nom d’utilisateur"},
     "كلمة المرور": {'en': "Password", 'fr': "Mot de passe"},
+    "إعادة تعيين كلمة المرور": {'en': "Reset password", 'fr': "Réinitialiser le mot de passe"},
+    "حذف المستخدم": {'en': "Delete user", 'fr': "Supprimer l’utilisateur"},
+    "تأكيد حذف المستخدم": {'en': "Confirm user deletion", 'fr': "Confirmer la suppression"},
+    "هل تريد حذف هذا الحساب؟ سيتم إلغاء جلساته ولن يتمكن صاحبه من الدخول.": {'en': "Delete this account? Its sessions will be revoked and the user will no longer be able to sign in.", 'fr': "Supprimer ce compte ? Ses sessions seront révoquées et l’utilisateur ne pourra plus se connecter."},
+    "أدخل كلمة المرور الجديدة (8 أحرف على الأقل)": {'en': "Enter the new password (at least 8 characters)", 'fr': "Saisissez le nouveau mot de passe (8 caractères minimum)"},
+    "تم تحديث كلمة المرور وإغلاق جلسات المستخدم.": {'en': "Password updated and the user's sessions were revoked.", 'fr': "Mot de passe mis à jour et sessions révoquées."},
+    "تم حذف المستخدم.": {'en': "User deleted.", 'fr': "Utilisateur supprimé."},
+    "إدارة حسابات المستخدمين متاحة للرئيس فقط.": {'en': "User-account management is available to the primary administrator only.", 'fr': "La gestion des comptes est réservée à l’administrateur principal."},
     "القسم": {'en': "Department", 'fr': "Service"},
     "بدون قسم": {'en': "No department", 'fr': "Aucun service"},
     "الدور الوظيفي": {'en': "Job role", 'fr': "Fonction"},
@@ -95,6 +104,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
   List<Map<String,Object?>> roles = [];
   List<Map<String,Object?>> permissions = [];
   bool loading = true;
+  bool isPrimaryAdmin = false;
 
   @override
   void initState() {
@@ -115,6 +125,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
       db.listRoles(activeOnly: false),
       db.listPermissions(),
       db.companyName(),
+      db.isPrimaryAdminUser(widget.currentUserId),
     ]);
     if (!mounted) return;
     setState(() {
@@ -123,6 +134,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
       roles = values[2] as List<Map<String,Object?>>;
       permissions = values[3] as List<Map<String,Object?>>;
       company.text = values[4] as String;
+      isPrimaryAdmin = values[5] as bool;
       loading = false;
     });
   }
@@ -171,6 +183,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
   }
 
   Future<void> addUser() async {
+    if (!isPrimaryAdmin) { notify(tr('إدارة حسابات المستخدمين متاحة للرئيس فقط.')); return; }
     final username = TextEditingController();
     final fullName = TextEditingController();
     final password = TextEditingController();
@@ -221,16 +234,78 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
       )));
     if (ok == true) {
       try {
+        if (password.text.length < 8) throw ArgumentError('Password must contain at least 8 characters');
         final salt = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
         final hash = sha256.convert(utf8.encode('$salt:${password.text}')).toString();
         await db.createUser(username: username.text, fullName: fullName.text,
           passwordHash: hash, passwordSalt: salt,
-          departmentId: departmentId, roleId: roleId);
+          departmentId: departmentId, roleId: roleId,
+          createdByUserId: widget.currentUserId);
         await load();
         notify(tr('تم إنشاء المستخدم. لم تُمنح له أي صلاحية تلقائياً.'));
       } catch (e) { notify('${tr('تعذر إنشاء المستخدم: ')}$e'); }
     }
     username.dispose(); fullName.dispose(); password.dispose();
+  }
+
+  Future<void> resetUserPassword(Map<String,Object?> user) async {
+    if (!isPrimaryAdmin) { notify(tr('إدارة حسابات المستخدمين متاحة للرئيس فقط.')); return; }
+    final password = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(tr('إعادة تعيين كلمة المرور')),
+      content: TextField(
+        controller: password,
+        obscureText: true,
+        autofocus: true,
+        decoration: InputDecoration(labelText: tr('أدخل كلمة المرور الجديدة (8 أحرف على الأقل)')),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('إلغاء'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('حفظ'))),
+      ],
+    ));
+    if (ok == true) {
+      try {
+        if (password.text.length < 8) throw ArgumentError('Password must contain at least 8 characters');
+        final salt = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
+        final hash = sha256.convert(utf8.encode('$salt:${password.text}')).toString();
+        await db.resetUserPassword(
+          userId: user['id'] as int,
+          changedByUserId: widget.currentUserId,
+          passwordHash: hash,
+          passwordSalt: salt,
+        );
+        notify(tr('تم تحديث كلمة المرور وإغلاق جلسات المستخدم.'));
+      } catch (e) {
+        notify(e.toString());
+      }
+    }
+    password.dispose();
+  }
+
+  Future<void> deleteUserAccount(Map<String,Object?> user) async {
+    if (!isPrimaryAdmin) { notify(tr('إدارة حسابات المستخدمين متاحة للرئيس فقط.')); return; }
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(tr('تأكيد حذف المستخدم')),
+      content: Text(tr('هل تريد حذف هذا الحساب؟ سيتم إلغاء جلساته ولن يتمكن صاحبه من الدخول.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('إلغاء'))),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(tr('حذف المستخدم')),
+        ),
+      ],
+    ));
+    if (ok == true) {
+      try {
+        await db.deleteUser(id: user['id'] as int, deletedByUserId: widget.currentUserId);
+        await load();
+        notify(tr('تم حذف المستخدم.'));
+      } catch (e) {
+        notify(e.toString());
+      }
+    }
   }
 
   Future<void> showUserOverrides(Map<String,Object?> user) async {
@@ -327,22 +402,62 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
   ));
 
   Widget usersTab() => ListView(
-    padding:const EdgeInsets.all(12),
-    children:[
-      Align(alignment:AlignmentDirectional.centerEnd,child:FilledButton.icon(
-        onPressed:addUser,icon:const Icon(Icons.person_add),label:Text(tr('إضافة مستخدم')))),
-      ...users.map((u)=>Card(child:ExpansionTile(
-        title:Text(u['full_name'].toString()),
-        subtitle:Text('${u['username']} · ${u['department_name']??tr('بدون قسم')} · ${u['role_name']??tr('بدون دور')}'),
-        children:[
-          ListTile(title:Text(tr('تخصيص صلاحيات المستخدم')),
-            trailing:const Icon(Icons.tune),
-            onTap:()=>showUserOverrides(u)),
-          SwitchListTile(title:Text(tr('حساب نشط')),
-            value:u['is_active']==1,
-            onChanged:(v)async{await db.setUserActive(u['id'] as int,v);await load();}),
-        ],
-      ))),
+    padding: const EdgeInsets.all(12),
+    children: [
+      if (!isPrimaryAdmin)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            tr('إدارة حسابات المستخدمين متاحة للرئيس فقط.'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      if (isPrimaryAdmin)
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: FilledButton.icon(
+            onPressed: addUser,
+            icon: const Icon(Icons.person_add),
+            label: Text(tr('إضافة مستخدم')),
+          ),
+        ),
+      ...users.map((u) => Card(
+        child: ExpansionTile(
+          title: Text(u['full_name'].toString()),
+          subtitle: Text('${u['username']} · ${u['department_name'] ?? tr('بدون قسم')} · ${u['role_name'] ?? tr('بدون دور')}'),
+          children: [
+            if (isPrimaryAdmin) ...[
+              ListTile(
+                leading: const Icon(Icons.password),
+                title: Text(tr('إعادة تعيين كلمة المرور')),
+                onTap: () => resetUserPassword(u),
+              ),
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+                title: Text(tr('حذف المستخدم')),
+                onTap: () => deleteUserAccount(u),
+              ),
+              ListTile(
+                title: Text(tr('تخصيص صلاحيات المستخدم')),
+                trailing: const Icon(Icons.tune),
+                onTap: () => showUserOverrides(u),
+              ),
+              SwitchListTile(
+                title: Text(tr('حساب نشط')),
+                value: u['is_active'] == 1,
+                onChanged: (v) async {
+                  await db.setUserActive(
+                    id: u['id'] as int,
+                    active: v,
+                    changedByUserId: widget.currentUserId,
+                  );
+                  await load();
+                },
+              ),
+            ],
+          ],
+        ),
+      )),
     ],
   );
 
