@@ -20,7 +20,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 32,
+      version: 33,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -257,6 +257,9 @@ class WmsDatabase {
         if (oldVersion < 31) {
           await createTransactionSyncSchema(db);
         }
+        if (oldVersion < 33) {
+          await createTransactionSyncSchema(db);
+        }
         if (oldVersion < 32) {
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_report_date ON documents(status,kind,approved_at)');
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_reference_status_kind ON documents(reference_document_id,status,kind)');
@@ -491,6 +494,7 @@ class WmsDatabase {
     await createOpeningStockSchema(db);
     await createSupplyChainSchema(db);
     await createManufacturingSchema(db);
+    await createTransactionSyncSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
