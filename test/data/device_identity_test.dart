@@ -6,7 +6,7 @@ import 'package:naeemsoft_wms/data/device_identity.dart';
 
 void main() {
   group('DeviceIdentity challenge signatures', () {
-    const algorithm = Ed25519();
+    final algorithm = Ed25519();
     const domain = 'NaeemSoft-WMS/device-auth/v1:';
 
     test('accepts a valid Ed25519 challenge signature', () async {
