@@ -1083,7 +1083,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       }else{
         // Issue cashier: scanning selects the product only; quantity is entered manually.
         final selectedUnit=scannedUnits.first;
-        setLocal(()=>{
+        setLocal(() {
           visibleAvailable=List.of(available);
           productId=scannedProduct['id'] as int;
           units=scannedUnits;
