@@ -89,3 +89,22 @@ Do not change the existing product, document, document-line, stock-movement, or 
 The current device service still transfers verified backup archives; it does not yet provide authenticated employee sessions over a protected transport or a transaction command API. The new receipt table must be written in the same SQLite transaction as each business mutation. The existing HTTP host must not receive employee passwords or claim live shared-stock operation until transport protection, challenge/session authentication, authorization checks, transaction handlers, and client-side integration are implemented and tested.
 
 Do not merge or advertise this branch as live multi-device shared-stock ready yet.
+
+### Command execution foundation (not yet exposed as an API)
+
+- Added `TransactionCommandExecutor` as a host-side SQLite transaction primitive.
+- It validates an employee session against the device registration, device approval state, active user, session expiry, and the user's explicit/role permission.
+- It checks a device-scoped request UID and payload hash to return the original response for an exact retry and reject UID reuse with different content.
+- The supplied business callback receives the same SQLite transaction. A future document handler must perform document creation, stock movements, and audit writes through that transaction; the executor writes the idempotency receipt before the transaction commits.
+- Authentication is performed before returning an existing receipt, so a request UID alone cannot be used to retrieve a previous response.
+
+This helper is deliberately not registered as an HTTP route. The existing gateway uses plain HTTP and the pairing token is transmitted without transport encryption. A bearer session token sent over that transport could be intercepted. Do not issue remote employee sessions or expose this executor to network requests until the host/client transport is protected (for example, certificate-pinned TLS or a reviewed authenticated key-exchange protocol), and challenge/session issuance, revocation, and client integration are implemented.
+
+### Remaining work after this foundation
+
+- Secure pairing and protected transport, including key rotation and device revocation behavior.
+- Host-issued employee session creation and client sign-in against the authoritative user table; never transmit employee passwords over the current HTTP gateway.
+- Concrete command handlers for each supported document type, using only the supplied SQLite transaction and existing stock-posting rules.
+- Incremental pull of authoritative changes, ordered acknowledgements, conflict recovery, and reconnect handling.
+- Automated unit/integration tests for expired sessions, revoked devices, permission denial, duplicate retries, payload mismatch, rollback, and two-device concurrent requests.
+- Flutter analysis, tests, Android build, and real two-phone acceptance testing.
