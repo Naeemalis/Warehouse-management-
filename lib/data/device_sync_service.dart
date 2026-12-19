@@ -26,12 +26,15 @@ class DeviceSyncService {
   String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
 
   String _fingerprintFromPem(String pem) {
-    final match = RegExp(r'-----BEGIN CERTIFICATE-----([\\s\\S]+?)-----END CERTIFICATE-----').firstMatch(pem);
-    if (match == null) throw const FormatException('A PEM X.509 certificate is required');
-    final der = base64.decode(match.group(1)!.replaceAll(RegExp(r'\\s'), ''));
+    const beginMarker = '-----BEGIN CERTIFICATE-----';
+    const endMarker = '-----END CERTIFICATE-----';
+    final begin = pem.indexOf(beginMarker);
+    final end = pem.indexOf(endMarker, begin + beginMarker.length);
+    if (begin < 0 || end < 0) throw const FormatException('A PEM X.509 certificate is required');
+    final encoded = pem.substring(begin + beginMarker.length, end).replaceAll(RegExp(r'\s'), '');
+    final der = base64.decode(encoded);
     return sha256.convert(der).toString();
   }
-
   SecurityContext _serverSecurityContext(String certificatePem, String privateKeyPem) =>
       SecurityContext(withTrustedRoots: false)
         ..useCertificateChainBytes(utf8.encode(certificatePem))
@@ -52,8 +55,22 @@ class DeviceSyncService {
 
   HttpClient _newPinnedClient(String fingerprint) {
     final expected = fingerprint.toLowerCase().replaceAll(':', '');
-    if (!RegExp(r'^[a-f0-9]{64}
+    if (expected.length != 64 || int.tryParse(expected, radix: 16) == null) {
+      throw const FormatException('Invalid TLS fingerprint');
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    client.badCertificateCallback = (cert, host, port) =>
+        _constantTimeEquals(sha256.convert(cert.der).toString(), expected);
+    return client;
+  }
 
+  Future<String> _requiredPinnedFingerprint() async {
+    final value = await _storage.read(key: 'wms_sync_host_fingerprint');
+    if (value == null || value.length != 64 || int.tryParse(value, radix: 16) == null) {
+      throw StateError('No trusted TLS fingerprint is stored. Re-pair using a verified secure QR code.');
+    }
+    return value;
+  }
   bool _constantTimeEquals(String a, String b) {
     if (a.length != b.length) return false;
     var difference = 0;
