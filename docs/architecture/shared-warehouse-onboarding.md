@@ -140,3 +140,12 @@ The warehouse uses one active write authority at a time. All signed-in users may
 #### Implementation boundary
 
 This section records the required behavior; it does not claim that automatic failover is implemented. The current gateway is plain HTTP and supports pairing/status plus backup transfer only. It has no protected authority-election protocol, lease/fencing endpoints, quorum protocol, or incremental transaction replication. Therefore automatic takeover must remain disabled and stock-changing remote operations must not be exposed until protected transport, lease/fencing persistence, election/recovery protocol, and multi-device partition/restart tests are implemented. The next implementation must add these as explicit protocol/database changes and verify them on at least three physical devices (including simultaneous claims, main-device isolation, loss of the first standby, stale-device recovery, and split-network tests).
+
+
+### Deterministic standby selection policy
+
+- Added `AuthorityElectionPolicy` as a pure, deterministic selector. It chooses only a successor whose configured priority is strictly after the current authority; it never wraps backward to an earlier device.
+- Candidates are skipped unless approved, not revoked, enabled for takeover, on the exact required schema version, and caught up to the required acknowledged warehouse log sequence.
+- Equal priority values are resolved by stable device ID, and the policy can return the complete ordered succession list for repeated failovers.
+- Added focused Flutter tests for first and subsequent succession, revoked/unapproved/offline/stale/schema-mismatched devices, deterministic tie-breaking, no-safe-candidate behavior, and the ordered standby list.
+- This is the local selection rule only. It is not a distributed election, does not establish quorum or lease ownership, and is not wired to the HTTP gateway. Stock writes remain disabled for takeover until the protected multi-device protocol is implemented.
