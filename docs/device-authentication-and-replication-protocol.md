@@ -4,11 +4,13 @@
 
 Design specification only. This document does not claim that secure multi-device replication or automatic authority failover is implemented.
 
-## Current security finding
+## Current security finding and implementation status
 
-The current local gateway in `lib/data/device_sync_service.dart` binds a plain HTTP server and accepts plain HTTP clients. The pairing code, bearer device token, device-status requests, and complete SQLite backup archives are therefore transported without TLS confidentiality or server authentication. A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. Do not use this transport for passwords, password verifiers, account changes, or production database archives on an untrusted network.
+The previous implementation used plain HTTP. The current branch now fails closed unless the host has a PEM X.509 certificate and matching private key configured. The host binds with `HttpServer.bindSecure`; client pairing, status checks, and backup uploads require HTTPS and a SHA-256 certificate fingerprint carried in the `NWM3` QR payload. The client disables system trust roots and accepts only the exact pinned leaf certificate. The certificate and private key are stored in platform secure storage. Legacy `NWM1`/`NWM2` HTTP pairing payloads are rejected by the updated screen.
 
-The existing pairing code and token checks are useful application-level controls, but they do not replace authenticated encryption. The current secondary-device guard based on local secure-storage keys is also not a cryptographic proof that a database belongs to the genuine primary device.
+This is a transport-hardening milestone, not a complete distributed trust system. The client still authenticates with a bearer device token inside the pinned TLS channel; mutual TLS/device-key signatures, request nonces, replay prevention, signed account events, and writer fencing are not implemented. Certificate rotation requires a deliberate re-pair with a newly verified fingerprint. The TLS identity must be provisioned before the host can start; the application does not yet generate certificates itself.
+
+A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. The current secondary-device guard based on local secure-storage keys is also not a cryptographic proof that a database belongs to the genuine primary device.
 
 ## Security objectives
 
@@ -63,10 +65,22 @@ The existing pairing code and token checks are useful application-level controls
 - A returning primary must not immediately resume writes. It first obtains the current journal, reconciles all acknowledged and pending operations, advances the authority term, and fences the former writer.
 - With intermittent connectivity, a partitioned former primary may still believe it is active. Therefore automatic failover without a quorum/lease protocol and enforceable fencing is unsafe. Until this protocol is implemented and tested, failover must not be advertised as safe and the system must prefer read-only mode over concurrent writers.
 
+## TLS certificate provisioning
+
+Generate a dedicated self-signed certificate and private key on a trusted administrative workstation or device with OpenSSL. Keep the private key secret and import both PEM blocks only into the primary phone's TLS setup panel. Example for a one-year local-LAN certificate:
+
+```bash
+openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 \\
+  -keyout wms-host-key.pem -out wms-host-cert.pem \\
+  -subj "/CN=NaeemSoft-WMS"
+```
+
+The app displays the SHA-256 fingerprint in the pairing QR. Verify that fingerprint through a trusted channel before scanning/pairing. Do not send the private key to client phones, commit it to Git, or include it in backups. Reissue and re-pair deliberately when rotating the certificate.
+
 ## Required implementation and test gates
 
-1. Implement certificate/key lifecycle and QR fingerprint verification.
-2. Add authenticated encrypted transport and negative tests for invalid certificates, invalid signatures, replay, revoked keys, and oversized messages.
+1. Add a safe in-app certificate-generation/import lifecycle and test certificate/key mismatch, expiry, rotation, and invalid fingerprint rejection.
+2. Add device-key authentication (mutual TLS or reviewed challenge-signature protocol), request nonces, replay protection, revoked-key enforcement, and negative tests for invalid certificates, invalid signatures, replay, revoked keys, and oversized messages.
 3. Bind primary-admin authority to the primary device key and remove reliance on the local pairing-key heuristic as the security boundary.
 4. Add the signed account-change journal and acknowledgements; prove that failover devices cannot issue account-management commands.
 5. Add operation IDs, idempotency receipts, ordered replication, and atomic document/stock transactions.
