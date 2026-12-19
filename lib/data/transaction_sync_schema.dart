@@ -181,6 +181,54 @@ Future<void> createTransactionSyncSchema(DatabaseExecutor db) async {
   ''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_authority_claims_status ON sync_authority_claims(claim_status, claim_started_at)');
 
+
+  // Append-only journal: each stock movement and FIFO allocation is recorded
+  // inside the same SQLite transaction as its source row. It is a replication
+  // foundation only; it does not authorize a device or transmit data.
+  await db.execute("""
+    CREATE TABLE IF NOT EXISTS sync_warehouse_operation_log (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_uid TEXT NOT NULL UNIQUE,
+      event_type TEXT NOT NULL CHECK(event_type IN ('stock_movement_created','stock_allocation_created')),
+      entity_id INTEGER NOT NULL,
+      document_id INTEGER NOT NULL,
+      product_id INTEGER NOT NULL,
+      direction TEXT,
+      quantity_base REAL NOT NULL,
+      batch_id INTEGER,
+      movement_id INTEGER,
+      created_at TEXT NOT NULL
+    )
+  """);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_warehouse_log_document ON sync_warehouse_operation_log(document_id,sequence)');
+  await db.execute("""
+    CREATE TRIGGER IF NOT EXISTS trg_sync_log_stock_movement_insert
+    AFTER INSERT ON stock_movements
+    BEGIN
+      INSERT INTO sync_warehouse_operation_log(
+        event_uid,event_type,entity_id,document_id,product_id,direction,
+        quantity_base,movement_id,created_at
+      ) VALUES(
+        'movement:' || NEW.id,'stock_movement_created',NEW.id,NEW.document_id,
+        NEW.product_id,NEW.direction,NEW.quantity_base,NEW.id,NEW.created_at
+      );
+    END
+  """);
+  await db.execute("""
+    CREATE TRIGGER IF NOT EXISTS trg_sync_log_stock_allocation_insert
+    AFTER INSERT ON stock_movement_allocations
+    BEGIN
+      INSERT INTO sync_warehouse_operation_log(
+        event_uid,event_type,entity_id,document_id,product_id,
+        quantity_base,batch_id,movement_id,created_at
+      )
+      SELECT 'allocation:' || NEW.id,'stock_allocation_created',NEW.id,
+        m.document_id,m.product_id,NEW.quantity_base,NEW.batch_id,
+        NEW.stock_movement_id,m.created_at
+      FROM stock_movements m WHERE m.id=NEW.stock_movement_id;
+    END
+  """);
+
   await db.insert('sync_protocol_state', {
     'state_key': 'central_sequence',
     'state_value': '0',
