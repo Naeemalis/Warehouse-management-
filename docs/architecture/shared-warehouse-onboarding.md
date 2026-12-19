@@ -115,3 +115,28 @@ This helper is deliberately not registered as an HTTP route. The existing gatewa
 - Remote command execution rejects users whose assigned role is inactive, in addition to checking the user, device approval, session expiry/revocation, and permission.
 - Successful authenticated commands refresh both the remote-session and device last-seen timestamps inside the same database transaction.
 - These changes harden the host-side executor only. They do not enable remote login or expose a transaction endpoint; protected transport and session issuance remain prerequisites.
+
+### Automatic authority handover and standby order
+
+The warehouse uses one active write authority at a time. All signed-in users may hold the administrator role as configured by the organization, but administrator status does not create a second independent stock database or permit concurrent authority.
+
+#### Standby order and automatic succession
+
+- Pairing/activation establishes a stable standby sequence for devices. The sequence is stored as device metadata and is not inferred from mutable phone clock values.
+- While the current authority is healthy, all other paired devices remain clients and submit business commands to it.
+- If the current authority becomes unreachable, eligible standby devices automatically begin a takeover claim. The device whose valid claim is accepted first becomes the next candidate; simultaneous claims are resolved deterministically using the configured standby sequence, then the stable device ID as the final tie-breaker.
+- If the newly elected authority becomes unavailable, the same procedure runs again among the remaining eligible devices. Thus succession continues through the standby list rather than stopping after one backup device.
+- A device is eligible only if it is paired, approved, not revoked, has a compatible database/schema version, and has the latest acknowledged warehouse log position required for safe promotion. A stale device must first recover missing committed operations or remain read-only.
+
+#### Safety requirements before a device may write
+
+- Authority is a time-limited lease with a monotonically increasing fencing epoch. Every accepted write must carry the current epoch; stale epochs are rejected.
+- A candidate must obtain the required quorum/lease acknowledgements from the configured device set before enabling writes. A mere timeout or local belief that the main phone is offline is not sufficient.
+- If the devices are partitioned and no safe quorum can be established, they remain read-only for stock-affecting operations. Availability must not be chosen over ledger correctness.
+- The previous authority must stop accepting writes when its lease expires or it observes a newer fencing epoch. On reconnection it must not resume authority simply because it is the originally designated main phone.
+- On recovery, devices exchange ordered operation logs and acknowledgements. The promoted authority remains authoritative until a controlled handback completes; the original main device does not overwrite newer committed operations with an older database snapshot.
+- Backups remain recovery artifacts only. They are not a substitute for an ordered operation log and must never be merged automatically into the live ledger.
+
+#### Implementation boundary
+
+This section records the required behavior; it does not claim that automatic failover is implemented. The current gateway is plain HTTP and supports pairing/status plus backup transfer only. It has no protected authority-election protocol, lease/fencing endpoints, quorum protocol, or incremental transaction replication. Therefore automatic takeover must remain disabled and stock-changing remote operations must not be exposed until protected transport, lease/fencing persistence, election/recovery protocol, and multi-device partition/restart tests are implemented. The next implementation must add these as explicit protocol/database changes and verify them on at least three physical devices (including simultaneous claims, main-device isolation, loss of the first standby, stale-device recovery, and split-network tests).
