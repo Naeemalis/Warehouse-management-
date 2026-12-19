@@ -134,6 +134,53 @@ Future<void> createTransactionSyncSchema(DatabaseExecutor db) async {
   ''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_command_receipts_created ON sync_command_receipts(created_at)');
 
+  // Automatic failover foundations. These tables persist the standby order,
+  // time-limited authority lease, and election claims. They do not enable
+  // takeover by themselves; protected transport and quorum validation are
+  // required before any caller may grant a lease or accept stock writes.
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_device_priority (
+      device_id TEXT PRIMARY KEY REFERENCES sync_devices(device_id) ON DELETE CASCADE,
+      priority_rank INTEGER NOT NULL UNIQUE CHECK(priority_rank > 0),
+      activated_at TEXT NOT NULL,
+      is_eligible INTEGER NOT NULL DEFAULT 1 CHECK(is_eligible IN (0,1))
+    )
+  ''');
+
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_authority_lease (
+      lease_key TEXT PRIMARY KEY CHECK(lease_key = 'warehouse'),
+      authority_device_id TEXT,
+      fencing_epoch INTEGER NOT NULL DEFAULT 0 CHECK(fencing_epoch >= 0),
+      acquired_at TEXT,
+      expires_at TEXT,
+      last_log_sequence INTEGER NOT NULL DEFAULT 0 CHECK(last_log_sequence >= 0),
+      lease_status TEXT NOT NULL DEFAULT 'unassigned'
+        CHECK(lease_status IN ('unassigned','active','expired','released'))
+    )
+  ''');
+  await db.insert('sync_authority_lease', {
+    'lease_key': 'warehouse',
+    'fencing_epoch': 0,
+    'last_log_sequence': 0,
+    'lease_status': 'unassigned',
+  }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_authority_claims (
+      claim_uid TEXT PRIMARY KEY,
+      candidate_device_id TEXT NOT NULL,
+      observed_epoch INTEGER NOT NULL CHECK(observed_epoch >= 0),
+      claim_started_at TEXT NOT NULL,
+      claim_nonce_hash TEXT NOT NULL,
+      claim_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(claim_status IN ('pending','accepted','rejected','expired')),
+      granted_epoch INTEGER,
+      resolved_at TEXT
+    )
+  ''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_authority_claims_status ON sync_authority_claims(claim_status, claim_started_at)');
+
   await db.insert('sync_protocol_state', {
     'state_key': 'central_sequence',
     'state_value': '0',
