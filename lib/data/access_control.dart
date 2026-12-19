@@ -211,6 +211,9 @@ extension WmsAccessControl on WmsDatabase {
         passwordSalt.isEmpty) {
       throw ArgumentError('Username, full name and password are required');
     }
+    if (await _isPairedClientDevice()) {
+      throw StateError('A paired secondary device cannot create the primary administrator account');
+    }
     final db = await database;
     final now = DateTime.now().toIso8601String();
     return db.transaction((txn) async {
