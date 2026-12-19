@@ -168,13 +168,18 @@ extension WmsAccessControl on WmsDatabase {
   }
 
   Future<void> _requirePrimaryAdmin(DatabaseExecutor db, int actorUserId) async {
-    final rows = await db.query('users',
-      columns: ['is_primary_admin', 'is_active'],
-      where: 'id=?', whereArgs: [actorUserId], limit: 1);
+    final rows = await db.rawQuery("""
+      SELECT u.is_primary_admin, u.is_active
+      FROM users u
+      JOIN user_sessions s ON s.user_id=u.id
+      WHERE u.id=? AND s.id=1
+        AND s.password_hash_snapshot=u.password_hash
+      LIMIT 1
+    """, [actorUserId]);
     if (rows.isEmpty ||
         rows.first['is_primary_admin'] != 1 ||
         rows.first['is_active'] != 1) {
-      throw StateError('Only the primary administrator can manage user accounts');
+      throw StateError('Only the signed-in primary administrator can manage user accounts');
     }
   }
 
