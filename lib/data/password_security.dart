@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' as legacy_crypto;
 import 'package:cryptography/cryptography.dart';
 
 class PasswordCredential {
@@ -37,7 +37,7 @@ class PasswordSecurity {
     final digest = await _derive(password, saltBytes, iterations);
     return PasswordCredential(
       salt: salt,
-      hash: 'pbkdf2-sha256\$600000\$' + base64Encode(digest),
+      hash: 'pbkdf2-sha256\$600000\${base64Encode(digest)}',
     );
   }
 
@@ -52,7 +52,7 @@ class PasswordSecurity {
     if (password.isEmpty || storedHash.isEmpty || storedSalt.isEmpty) return false;
 
     if (isLegacyHash(storedHash)) {
-      final legacy = sha256.convert(utf8.encode('$storedSalt:$password')).toString();
+      final legacy = legacy_crypto.sha256.convert(utf8.encode('$storedSalt:$password')).toString();
       return _constantTimeStringEquals(legacy, storedHash);
     }
 
@@ -61,7 +61,9 @@ class PasswordSecurity {
     final workFactor = int.tryParse(parts[1]);
     if (workFactor == null ||
         workFactor < _minimumAcceptedIterations ||
-        workFactor > _maximumAcceptedIterations) return false;
+        workFactor > _maximumAcceptedIterations) {
+      return false;
+    }
 
     try {
       final saltBytes = base64Decode(storedSalt);
