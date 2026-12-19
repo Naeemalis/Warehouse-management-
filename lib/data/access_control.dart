@@ -157,21 +157,64 @@ extension WmsAccessControl on WmsDatabase {
       whereArgs: [userId, permissionKey]);
   }
 
+  Future<bool> isPrimaryAdminUser(int userId) async {
+    final db = await database;
+    final rows = await db.query('users',
+      columns: ['is_primary_admin', 'is_active'],
+      where: 'id=?', whereArgs: [userId], limit: 1);
+    return rows.isNotEmpty &&
+        rows.first['is_primary_admin'] == 1 &&
+        rows.first['is_active'] == 1;
+  }
+
+  Future<void> _requirePrimaryAdmin(DatabaseExecutor db, int actorUserId) async {
+    final rows = await db.query('users',
+      columns: ['is_primary_admin', 'is_active'],
+      where: 'id=?', whereArgs: [actorUserId], limit: 1);
+    if (rows.isEmpty ||
+        rows.first['is_primary_admin'] != 1 ||
+        rows.first['is_active'] != 1) {
+      throw StateError('Only the primary administrator can manage user accounts');
+    }
+  }
+
   Future<int> createUser({
-    required String username, required String fullName,
-    required String passwordHash, required String passwordSalt, int? departmentId, int? roleId,
+    required String username,
+    required String fullName,
+    required String passwordHash,
+    required String passwordSalt,
+    int? departmentId,
+    int? roleId,
+    int? createdByUserId,
   }) async {
     final login = username.trim();
     final name = fullName.trim();
-    if (login.isEmpty || name.isEmpty || passwordHash.isEmpty) {
-      throw ArgumentError('Username, full name and password hash are required');
+    if (login.isEmpty || name.isEmpty || passwordHash.isEmpty ||
+        passwordSalt.isEmpty) {
+      throw ArgumentError('Username, full name and password are required');
     }
     final db = await database;
     final now = DateTime.now().toIso8601String();
-    return db.insert('users', {
-      'username': login, 'full_name': name, 'password_hash': passwordHash, 'password_salt': passwordSalt,
-      'department_id': departmentId, 'role_id': roleId,
-      'created_at': now, 'updated_at': now,
+    return db.transaction((txn) async {
+      final users = await txn.rawQuery('SELECT COUNT(*) AS total FROM users');
+      final isFirstAccount = (users.first['total'] as int? ?? 0) == 0;
+      if (!isFirstAccount) {
+        if (createdByUserId == null) {
+          throw StateError('Only the primary administrator can create users');
+        }
+        await _requirePrimaryAdmin(txn, createdByUserId);
+      }
+      return txn.insert('users', {
+        'username': login,
+        'full_name': name,
+        'password_hash': passwordHash,
+        'password_salt': passwordSalt,
+        'department_id': departmentId,
+        'role_id': roleId,
+        'is_primary_admin': isFirstAccount ? 1 : 0,
+        'created_at': now,
+        'updated_at': now,
+      });
     });
   }
 
@@ -276,14 +319,71 @@ extension WmsAccessControl on WmsDatabase {
     return (rows.first['total'] as int? ?? 0) > 0;
   }
 
-  Future<void> setUserActive(int id, bool active) async {
-    final db = await database;
-    await db.update('users', {
-      'is_active': active ? 1 : 0,
-      'updated_at': DateTime.now().toIso8601String(),
-    }, where: 'id=?', whereArgs: [id]);
-    if (!active) {
-      await db.delete('user_sessions', where: 'user_id=?', whereArgs: [id]);
+  Future<void> resetUserPassword({
+    required int userId,
+    required int changedByUserId,
+    required String passwordHash,
+    required String passwordSalt,
+  }) async {
+    if (passwordHash.isEmpty || passwordSalt.isEmpty) {
+      throw ArgumentError('A valid password hash and salt are required');
     }
+    final db = await database;
+    await db.transaction((txn) async {
+      await _requirePrimaryAdmin(txn, changedByUserId);
+      final target = await txn.query('users',
+        columns: ['is_primary_admin'],
+        where: 'id=?', whereArgs: [userId], limit: 1);
+      if (target.isEmpty) throw StateError('User not found');
+      await txn.update('users', {
+        'password_hash': passwordHash,
+        'password_salt': passwordSalt,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, where: 'id=?', whereArgs: [userId]);
+      await txn.delete('user_sessions', where: 'user_id=?', whereArgs: [userId]);
+    });
+  }
+
+  Future<void> setUserActive({
+    required int id,
+    required bool active,
+    required int changedByUserId,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await _requirePrimaryAdmin(txn, changedByUserId);
+      final target = await txn.query('users',
+        columns: ['is_primary_admin'],
+        where: 'id=?', whereArgs: [id], limit: 1);
+      if (target.isEmpty) throw StateError('User not found');
+      if (target.first['is_primary_admin'] == 1) {
+        throw StateError('The primary administrator cannot be disabled');
+      }
+      await txn.update('users', {
+        'is_active': active ? 1 : 0,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, where: 'id=?', whereArgs: [id]);
+      if (!active) {
+        await txn.delete('user_sessions', where: 'user_id=?', whereArgs: [id]);
+      }
+    });
+  }
+
+  Future<void> deleteUser({
+    required int id,
+    required int deletedByUserId,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await _requirePrimaryAdmin(txn, deletedByUserId);
+      final target = await txn.query('users',
+        columns: ['is_primary_admin'],
+        where: 'id=?', whereArgs: [id], limit: 1);
+      if (target.isEmpty) throw StateError('User not found');
+      if (target.first['is_primary_admin'] == 1) {
+        throw StateError('The primary administrator cannot be deleted');
+      }
+      await txn.delete('users', where: 'id=?', whereArgs: [id]);
+    });
   }
 }
