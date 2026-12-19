@@ -2972,7 +2972,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
   Future<void> showAccessAdmin() async {
-    await Navigator.push(context,MaterialPageRoute(builder:(_)=>AccessAdminScreen(language: lang)));
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>AccessAdminScreen(language: lang, currentUserId: (widget.currentUser['id'] as num).toInt())));
   }
 
   Future<void> showReturns() async {
