@@ -33,6 +33,7 @@ void main() {
           candidate(id: 'device-1', rank: 1),
         ],
         currentAuthorityDeviceId: 'device-1',
+        currentAuthorityPriorityRank: null,
         requiredSchemaVersion: 34,
         requiredLogSequence: 120,
       );
@@ -48,6 +49,7 @@ void main() {
           candidate(id: 'device-3', rank: 3),
         ],
         currentAuthorityDeviceId: 'device-2',
+        currentAuthorityPriorityRank: null,
         requiredSchemaVersion: 34,
         requiredLogSequence: 120,
       );
@@ -58,8 +60,7 @@ void main() {
     test('skips revoked, unapproved, ineligible and stale devices', () {
       final selected = policy.selectNext(
         candidates: [
-          candidate(id: 'main', rank: 1),
-          candidate(id: 'revoked', rank: 2, revoked: true),
+          candidate(id: 'revoked', rank: 1, revoked: true),
           candidate(id: 'pending', rank: 3, approved: false),
           candidate(id: 'offline', rank: 4, eligible: false),
           candidate(id: 'stale', rank: 5, sequence: 119),
@@ -67,6 +68,7 @@ void main() {
           candidate(id: 'safe', rank: 7),
         ],
         currentAuthorityDeviceId: 'main',
+        currentAuthorityPriorityRank: 0,
         requiredSchemaVersion: 34,
         requiredLogSequence: 120,
       );
@@ -77,11 +79,11 @@ void main() {
     test('uses stable device ID as tie-breaker for equal priorities', () {
       final selected = policy.selectNext(
         candidates: [
-          candidate(id: 'main', rank: 1),
-          candidate(id: 'device-z', rank: 2),
-          candidate(id: 'device-a', rank: 2),
+          candidate(id: 'device-z', rank: 1),
+          candidate(id: 'device-a', rank: 1),
         ],
         currentAuthorityDeviceId: 'main',
+        currentAuthorityPriorityRank: 0,
         requiredSchemaVersion: 34,
         requiredLogSequence: 120,
       );
@@ -92,9 +94,8 @@ void main() {
     test('returns no candidate when no standby has the required log position', () {
       final selected = policy.selectNext(
         candidates: [
-          candidate(id: 'main', rank: 1),
-          candidate(id: 'device-2', rank: 2, sequence: 119),
-          candidate(id: 'device-3', rank: 3, revoked: true),
+          candidate(id: 'device-2', rank: 1, sequence: 119),
+          candidate(id: 'device-3', rank: 2, revoked: true),
         ],
         currentAuthorityDeviceId: 'main',
         requiredSchemaVersion: 34,
@@ -107,9 +108,8 @@ void main() {
     test('returns the full ordered succession list', () {
       final ordered = policy.eligibleStandbyOrder(
         candidates: [
-          candidate(id: 'device-3', rank: 3),
-          candidate(id: 'main', rank: 1),
-          candidate(id: 'device-2', rank: 2),
+          candidate(id: 'device-3', rank: 2),
+          candidate(id: 'device-2', rank: 1),
         ],
         currentAuthorityDeviceId: 'main',
         requiredSchemaVersion: 34,
