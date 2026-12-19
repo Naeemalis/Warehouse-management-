@@ -149,3 +149,10 @@ This section records the required behavior; it does not claim that automatic fai
 - Equal priority values are resolved by stable device ID, and the policy can return the complete ordered succession list for repeated failovers.
 - Added focused Flutter tests for first and subsequent succession, revoked/unapproved/offline/stale/schema-mismatched devices, deterministic tie-breaking, no-safe-candidate behavior, and the ordered standby list.
 - This is the local selection rule only. It is not a distributed election, does not establish quorum or lease ownership, and is not wired to the HTTP gateway. Stock writes remain disabled for takeover until the protected multi-device protocol is implemented.
+
+
+#### Priority numbering
+
+- The original/main phone is the authority at priority rank 0 and is not stored as a peer row in `sync_devices`.
+- Paired standby phones receive positive priority ranks in the order in which they first become eligible to work. The current authority rank must be known explicitly; if it is unknown, the selector returns no candidate.
+- Succession moves strictly forward (0 → 1 → 2 ...). It never wraps back to an earlier authority. This prevents a previously failed phone from unexpectedly reclaiming control during the same failover chain.
