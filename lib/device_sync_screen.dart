@@ -94,7 +94,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onDetect: (capture) {
               for (final barcode in capture.barcodes) {
                 final value = barcode.rawValue;
-                if (value != null && value.startsWith('NWM2|')) {
+                if (value != null && value.startsWith('NWM3|')) {
                   Navigator.of(dialogContext).pop(value);
                   break;
                 }
