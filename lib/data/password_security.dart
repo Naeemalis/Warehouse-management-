@@ -37,7 +37,7 @@ class PasswordSecurity {
     final digest = await _derive(password, saltBytes, iterations);
     return PasswordCredential(
       salt: salt,
-      hash: 'pbkdf2-sha256\$600000\${base64Encode(digest)}',
+      hash: 'pbkdf2-sha256\${iterations}\${base64Encode(digest)}',
     );
   }
 
