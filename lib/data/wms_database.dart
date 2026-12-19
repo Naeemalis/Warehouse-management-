@@ -267,9 +267,15 @@ class WmsDatabase {
           await createTransactionSyncSchema(db);
         }
         if (oldVersion < 36) {
-          await db.execute(
-            "ALTER TABLE users ADD COLUMN is_primary_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_primary_admin IN (0,1))"
+          final userColumns = await db.rawQuery('PRAGMA table_info(users)');
+          final hasPrimaryColumn = userColumns.any(
+            (column) => column['name'] == 'is_primary_admin',
           );
+          if (!hasPrimaryColumn) {
+            await db.execute(
+              "ALTER TABLE users ADD COLUMN is_primary_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_primary_admin IN (0,1))"
+            );
+          }
           final existingPrimary = await db.rawQuery(
             'SELECT id FROM users WHERE is_primary_admin=1 LIMIT 1'
           );
@@ -563,6 +569,9 @@ class WmsDatabase {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )''');
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_primary_admin ON users(is_primary_admin) WHERE is_primary_admin=1'
+    );
     await db.execute('''CREATE TABLE IF NOT EXISTS role_permissions (
       role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
       permission_key TEXT NOT NULL REFERENCES permissions(permission_key) ON DELETE CASCADE,
