@@ -28,6 +28,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   String hostConnectionMode = 'hotspot';
   String clientConnectionMode = 'hotspot';
   String? selectedAddress;
+  String? hostFingerprint;
+  final certificateController = TextEditingController();
+  final privateKeyController = TextEditingController();
 
 
   String modeLabel(String mode) => switch (mode) {
@@ -60,10 +63,12 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     setState(() { busy = true; status = ''; });
     try {
       final code = await service.startHost();
+      final fingerprint = await service.tlsFingerprint();
       final ips = await service.localIpv4Addresses();
       if (!mounted) return;
       setState(() {
         pairingCode = code;
+        hostFingerprint = fingerprint;
         addresses = ips;
         selectedAddress = ips.isNotEmpty ? ips.first : null;
         status = tr('الخادم يعمل. تأكد من اتصال الهاتفين بالطريقة المختارة.','Host is running. Ensure both phones use the selected connection method.','Le serveur fonctionne. Vérifiez que les deux téléphones utilisent la méthode choisie.');
@@ -112,18 +117,18 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       final parts = connectionCodeController.text.trim().split('|');
       String host;
       String pairingCode;
-      if (parts.length == 4 && parts[0] == 'NWM2') {
+      String fingerprint;
+      if (parts.length == 5 && parts[0] == 'NWM3') {
         host = parts[2];
         pairingCode = parts[3];
-      } else if (parts.length == 3 && parts[0] == 'NWM1') {
-        host = parts[1];
-        pairingCode = parts[2];
+        fingerprint = parts[4];
       } else {
         throw const FormatException('كود الاتصال غير صحيح. امسح رمز QR أو الصق الكود كاملًا من الهاتف الرئيسي.');
       }
       await service.registerWithHost(
         host: host, pairingCode: pairingCode,
         deviceLabel: labelController.text, deviceRole: deviceRole,
+        hostFingerprint: fingerprint,
       );
       if (mounted) setState(() => status = tr(
         'تم تسجيل الهاتف. ينتظر موافقة المدير من الهاتف الرئيسي.',
@@ -189,6 +194,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   @override
   void dispose() {
     connectionCodeController.dispose(); labelController.dispose();
+    certificateController.dispose(); privateKeyController.dispose();
     super.dispose();
   }
 
@@ -201,9 +207,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('الهاتف الرئيسي – المدير','Main phone – Administrator','Téléphone principal – Administrateur'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           Text(tr(
-            'اختر نوع الاتصال أولاً. سيُنشأ رمز QR مستقل للطريقة المختارة. أبقِ الهاتفين على الشبكة المناسبة أثناء الربط.',
-            'Choose the connection type first. A separate QR code is generated for the selected method.',
-            'Choisissez d’abord le type de connexion. Un QR distinct sera généré pour la méthode choisie.',
+            'اختر نوع الاتصال أولاً. يجب إعداد شهادة TLS قبل تشغيل الخادم. أبقِ الهاتفين على الشبكة المناسبة أثناء الربط.',
+            'Choose the connection type first. A TLS certificate must be configured before starting the host.',
+            'Choisissez d’abord le type de connexion. Un certificat TLS doit être configuré avant le démarrage.',
           )),
           const SizedBox(height:10),
           DropdownButtonFormField<String>(
@@ -233,6 +239,28 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
               onChanged: (v) => setState(() => selectedAddress = v),
             ),
           const SizedBox(height:10),
+          ExpansionTile(
+            title: Text(tr('إعداد شهادة الاتصال الآمن TLS','Configure secure TLS certificate','Configurer le certificat TLS sécurisé')),
+            children: [
+              TextField(controller: certificateController, minLines: 3, maxLines: 5,
+                decoration: InputDecoration(labelText: tr('شهادة الخادم PEM','Server certificate PEM','Certificat serveur PEM'))),
+              TextField(controller: privateKeyController, minLines: 3, maxLines: 5, obscureText: true,
+                decoration: InputDecoration(labelText: tr('المفتاح الخاص PEM (سري)','Private key PEM (secret)','Clé privée PEM (secrète)'))),
+              Align(alignment: Alignment.centerRight, child: FilledButton(
+                onPressed: busy ? null : () async {
+                  try {
+                    await service.configureTlsIdentity(
+                      certificatePem: certificateController.text.trim(),
+                      privateKeyPem: privateKeyController.text.trim(),
+                    );
+                    if (mounted) setState(() => status = tr('تم حفظ هوية TLS في التخزين الآمن.','TLS identity stored securely.','Identité TLS enregistrée de manière sécurisée.'));
+                  } catch (e) { if (mounted) setState(() => status = e.toString()); }
+                },
+                child: Text(tr('حفظ شهادة TLS','Save TLS identity','Enregistrer l’identité TLS')),
+              )),
+            ],
+          ),
+          const SizedBox(height:10),
           FilledButton.icon(
             onPressed:busy||service.isHosting?null:_startHost,
             icon:const Icon(Icons.wifi_tethering),
@@ -242,14 +270,14 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             Text(tr('امسح صورة QR من الهاتفين الآخرين للاتصال','Scan this QR image from the other two phones to connect','Scannez cette image QR depuis les deux autres téléphones pour vous connecter')),
             if (hostConnectionMode != 'sim' && selectedAddress != null) ...[
               Builder(builder: (context) {
-                final connectionCode = 'NWM2|' + hostConnectionMode + '|http://' + selectedAddress! + ':8787|' + pairingCode!;
+                final connectionCode = 'NWM3|' + hostConnectionMode + '|https://' + selectedAddress! + ':8787|' + pairingCode! + '|' + hostFingerprint!;
                 return Center(child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Column(children: [
                     Text(modeLabel(hostConnectionMode), style: Theme.of(context).textTheme.titleMedium),
                     QrImageView(data: connectionCode, size: 230, backgroundColor: Colors.white),
                     const SizedBox(height: 8),
-                    SelectableText(selectedAddress! + ':8787', textAlign: TextAlign.center),
+                    SelectableText(selectedAddress! + ':8787\\nSHA-256: ' + hostFingerprint!, textAlign: TextAlign.center),
                     IconButton(
                       tooltip: tr('نسخ كود الاتصال','Copy connection code','Copier le code'),
                       onPressed: () => Clipboard.setData(ClipboardData(text: connectionCode)),
