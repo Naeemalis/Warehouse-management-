@@ -20,7 +20,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 35,
+      version: 36,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -265,6 +265,23 @@ class WmsDatabase {
         }
         if (oldVersion < 35) {
           await createTransactionSyncSchema(db);
+        }
+        if (oldVersion < 36) {
+          await db.execute(
+            "ALTER TABLE users ADD COLUMN is_primary_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_primary_admin IN (0,1))"
+          );
+          final existingPrimary = await db.rawQuery(
+            'SELECT id FROM users WHERE is_primary_admin=1 LIMIT 1'
+          );
+          if (existingPrimary.isEmpty) {
+            await db.execute("""
+              UPDATE users SET is_primary_admin=1
+              WHERE id=(SELECT id FROM users ORDER BY created_at ASC,id ASC LIMIT 1)
+            """);
+          }
+          await db.execute(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_primary_admin ON users(is_primary_admin) WHERE is_primary_admin=1'
+          );
         }
         if (oldVersion < 32) {
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_report_date ON documents(status,kind,approved_at)');
@@ -541,6 +558,7 @@ class WmsDatabase {
       password_salt TEXT NOT NULL DEFAULT '',
       department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
       role_id INTEGER REFERENCES roles(id) ON DELETE SET NULL,
+      is_primary_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_primary_admin IN (0,1)),
       is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
