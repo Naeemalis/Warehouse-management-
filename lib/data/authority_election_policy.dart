@@ -42,6 +42,7 @@ class AuthorityElectionPolicy {
   int? _currentRank(
     Iterable<AuthorityCandidate> candidates,
     String? currentAuthorityDeviceId,
+    int? currentAuthorityPriorityRank,
   ) {
     if (currentAuthorityDeviceId == null) return 0;
     for (final candidate in candidates) {
@@ -49,18 +50,22 @@ class AuthorityElectionPolicy {
         return candidate.priorityRank;
       }
     }
-    // Without the current authority's rank, succession cannot be proven.
-    return null;
+    // The original host is not a row in sync_devices. Its explicit rank
+    // (normally 0) must be supplied; unknown ranks fail closed.
+    return currentAuthorityPriorityRank;
   }
 
   List<AuthorityCandidate> _orderedCandidates({
     required Iterable<AuthorityCandidate> candidates,
     required String? currentAuthorityDeviceId,
+    required int? currentAuthorityPriorityRank,
     required int requiredSchemaVersion,
     required int requiredLogSequence,
   }) {
     final all = candidates.toList(growable: false);
-    final currentRank = _currentRank(all, currentAuthorityDeviceId);
+    final currentRank = _currentRank(
+      all, currentAuthorityDeviceId, currentAuthorityPriorityRank,
+    );
     if (currentRank == null) return const <AuthorityCandidate>[];
 
     final ordered = all
@@ -87,12 +92,14 @@ class AuthorityElectionPolicy {
   AuthorityCandidate? selectNext({
     required Iterable<AuthorityCandidate> candidates,
     required String? currentAuthorityDeviceId,
+    required int? currentAuthorityPriorityRank,
     required int requiredSchemaVersion,
     required int requiredLogSequence,
   }) {
     final ordered = _orderedCandidates(
       candidates: candidates,
       currentAuthorityDeviceId: currentAuthorityDeviceId,
+      currentAuthorityPriorityRank: currentAuthorityPriorityRank,
       requiredSchemaVersion: requiredSchemaVersion,
       requiredLogSequence: requiredLogSequence,
     );
