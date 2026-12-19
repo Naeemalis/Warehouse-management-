@@ -1,6 +1,6 @@
 /// Deterministic standby selection for the shared warehouse authority.
 ///
-/// This policy only selects the next eligible candidate. It does not grant a
+/// This policy only selects the next safe candidate. It does not grant a
 /// lease, prove that the previous authority has stopped, or enable stock writes.
 /// Those actions require the protected distributed lease/quorum protocol.
 class AuthorityCandidate {
@@ -39,56 +39,78 @@ class AuthorityCandidate {
 class AuthorityElectionPolicy {
   const AuthorityElectionPolicy();
 
-  /// Returns the first safe candidate after [currentAuthorityDeviceId].
+  int? _currentRank(
+    Iterable<AuthorityCandidate> candidates,
+    String? currentAuthorityDeviceId,
+  ) {
+    if (currentAuthorityDeviceId == null) return 0;
+    for (final candidate in candidates) {
+      if (candidate.deviceId == currentAuthorityDeviceId) {
+        return candidate.priorityRank;
+      }
+    }
+    // Without the current authority's rank, succession cannot be proven.
+    return null;
+  }
+
+  List<AuthorityCandidate> _orderedCandidates({
+    required Iterable<AuthorityCandidate> candidates,
+    required String? currentAuthorityDeviceId,
+    required int requiredSchemaVersion,
+    required int requiredLogSequence,
+  }) {
+    final all = candidates.toList(growable: false);
+    final currentRank = _currentRank(all, currentAuthorityDeviceId);
+    if (currentRank == null) return const <AuthorityCandidate>[];
+
+    final ordered = all
+        .where((candidate) =>
+            candidate.priorityRank > currentRank &&
+            candidate.canTakeOver(
+              requiredSchemaVersion: requiredSchemaVersion,
+              requiredLogSequence: requiredLogSequence,
+            ))
+        .toList()
+      ..sort((a, b) {
+        final byPriority = a.priorityRank.compareTo(b.priorityRank);
+        return byPriority != 0
+            ? byPriority
+            : a.deviceId.compareTo(b.deviceId);
+      });
+    return ordered;
+  }
+
+  /// Selects the next standby strictly after the current authority.
   ///
-  /// Lower priorityRank means earlier activation in the configured standby
-  /// order. Stable device ID is the deterministic tie-breaker. Candidates
-  /// missing committed log entries or running a different schema are skipped.
+  /// Priority ranks never wrap around: if rank 2 fails, rank 3 is next;
+  /// rank 1 is not re-elected from an older position.
   AuthorityCandidate? selectNext({
     required Iterable<AuthorityCandidate> candidates,
     required String? currentAuthorityDeviceId,
     required int requiredSchemaVersion,
     required int requiredLogSequence,
   }) {
-    final ordered = candidates
-        .where((candidate) =>
-            candidate.deviceId != currentAuthorityDeviceId &&
-            candidate.canTakeOver(
-              requiredSchemaVersion: requiredSchemaVersion,
-              requiredLogSequence: requiredLogSequence,
-            ))
-        .toList()
-      ..sort((a, b) {
-        final byPriority = a.priorityRank.compareTo(b.priorityRank);
-        return byPriority != 0
-            ? byPriority
-            : a.deviceId.compareTo(b.deviceId);
-      });
-
+    final ordered = _orderedCandidates(
+      candidates: candidates,
+      currentAuthorityDeviceId: currentAuthorityDeviceId,
+      requiredSchemaVersion: requiredSchemaVersion,
+      requiredLogSequence: requiredLogSequence,
+    );
     return ordered.isEmpty ? null : ordered.first;
   }
 
-  /// Produces the ordered eligible standby list for successive failovers.
+  /// Returns every eligible successor in strict standby order.
   List<AuthorityCandidate> eligibleStandbyOrder({
     required Iterable<AuthorityCandidate> candidates,
     required String? currentAuthorityDeviceId,
     required int requiredSchemaVersion,
     required int requiredLogSequence,
   }) {
-    final ordered = candidates
-        .where((candidate) =>
-            candidate.deviceId != currentAuthorityDeviceId &&
-            candidate.canTakeOver(
-              requiredSchemaVersion: requiredSchemaVersion,
-              requiredLogSequence: requiredLogSequence,
-            ))
-        .toList()
-      ..sort((a, b) {
-        final byPriority = a.priorityRank.compareTo(b.priorityRank);
-        return byPriority != 0
-            ? byPriority
-            : a.deviceId.compareTo(b.deviceId);
-      });
-    return List<AuthorityCandidate>.unmodifiable(ordered);
+    return List<AuthorityCandidate>.unmodifiable(_orderedCandidates(
+      candidates: candidates,
+      currentAuthorityDeviceId: currentAuthorityDeviceId,
+      requiredSchemaVersion: requiredSchemaVersion,
+      requiredLogSequence: requiredLogSequence,
+    ));
   }
 }
