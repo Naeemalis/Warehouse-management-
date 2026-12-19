@@ -52,18 +52,19 @@ void main() {
         requiredLogSequence: 120,
       );
 
-      expect(selected?.deviceId, 'device-1');
+      expect(selected?.deviceId, 'device-3');
     });
 
     test('skips revoked, unapproved, ineligible and stale devices', () {
       final selected = policy.selectNext(
         candidates: [
-          candidate(id: 'revoked', rank: 1, revoked: true),
-          candidate(id: 'pending', rank: 2, approved: false),
-          candidate(id: 'offline', rank: 3, eligible: false),
-          candidate(id: 'stale', rank: 4, sequence: 119),
-          candidate(id: 'schema-mismatch', rank: 5, schema: 33),
-          candidate(id: 'safe', rank: 6),
+          candidate(id: 'main', rank: 1),
+          candidate(id: 'revoked', rank: 2, revoked: true),
+          candidate(id: 'pending', rank: 3, approved: false),
+          candidate(id: 'offline', rank: 4, eligible: false),
+          candidate(id: 'stale', rank: 5, sequence: 119),
+          candidate(id: 'schema-mismatch', rank: 6, schema: 33),
+          candidate(id: 'safe', rank: 7),
         ],
         currentAuthorityDeviceId: 'main',
         requiredSchemaVersion: 34,
@@ -76,6 +77,7 @@ void main() {
     test('uses stable device ID as tie-breaker for equal priorities', () {
       final selected = policy.selectNext(
         candidates: [
+          candidate(id: 'main', rank: 1),
           candidate(id: 'device-z', rank: 2),
           candidate(id: 'device-a', rank: 2),
         ],
@@ -90,6 +92,7 @@ void main() {
     test('returns no candidate when no standby has the required log position', () {
       final selected = policy.selectNext(
         candidates: [
+          candidate(id: 'main', rank: 1),
           candidate(id: 'device-2', rank: 2, sequence: 119),
           candidate(id: 'device-3', rank: 3, revoked: true),
         ],
@@ -105,7 +108,7 @@ void main() {
       final ordered = policy.eligibleStandbyOrder(
         candidates: [
           candidate(id: 'device-3', rank: 3),
-          candidate(id: 'main', rank: 0),
+          candidate(id: 'main', rank: 1),
           candidate(id: 'device-2', rank: 2),
         ],
         currentAuthorityDeviceId: 'main',
