@@ -20,6 +20,19 @@ class TransactionCommandExecutor {
   String _sha256(String value) =>
       sha256.convert(utf8.encode(value)).toString();
 
+  /// JSON object key order must not change the idempotency hash. Lists retain
+  /// their order because line order can be meaningful to the submitted command.
+  Object? _canonicalize(Object? value) {
+    if (value is Map) {
+      final keys = value.keys.map((key) => key.toString()).toList()..sort();
+      return <String, Object?>{
+        for (final key in keys) key: _canonicalize(value[key]),
+      };
+    }
+    if (value is List) return value.map(_canonicalize).toList();
+    return value;
+  }
+
   Future<Map<String, Object?>> execute({
     required String deviceId,
     required String sessionToken,
@@ -40,17 +53,19 @@ class TransactionCommandExecutor {
       throw ArgumentError('Invalid remote command identity or metadata');
     }
 
-    final payloadJson = jsonEncode(payload);
+    final payloadJson = jsonEncode(_canonicalize(payload));
     final payloadHash = _sha256(payloadJson);
     final tokenHash = _sha256(sessionToken);
     final db = await WmsDatabase.instance.database;
 
     return db.transaction((txn) async {
       final sessions = await txn.rawQuery('''
-        SELECT s.user_id, s.expires_at, s.revoked_at,
-               u.is_active, d.status AS device_status
+        SELECT s.session_id, s.user_id, s.expires_at, s.revoked_at,
+               u.is_active, r.is_active AS role_active,
+               d.status AS device_status
         FROM sync_remote_sessions s
         JOIN users u ON u.id=s.user_id
+        LEFT JOIN roles r ON r.id=u.role_id
         JOIN sync_devices d ON d.device_id=s.device_id
         WHERE s.token_hash=? AND s.device_id=?
         LIMIT 1
@@ -63,6 +78,7 @@ class TransactionCommandExecutor {
       final expiresAt = DateTime.tryParse(session['expires_at'] as String? ?? '');
       if (session['revoked_at'] != null ||
           session['is_active'] != 1 ||
+          session['role_active'] != 1 ||
           session['device_status'] != 'approved' ||
           expiresAt == null ||
           !expiresAt.isAfter(DateTime.now().toUtc())) {
@@ -94,6 +110,19 @@ class TransactionCommandExecutor {
         throw StateError('Employee does not have permission: $permissionKey');
       }
 
+      final authenticatedAt = DateTime.now().toUtc().toIso8601String();
+      await txn.update(
+        'sync_remote_sessions',
+        {'last_seen_at': authenticatedAt},
+        where: 'session_id=?',
+        whereArgs: [session['session_id']],
+      );
+      await txn.update(
+        'sync_devices',
+        {'last_seen_at': authenticatedAt},
+        where: 'device_id=?',
+        whereArgs: [deviceId],
+      );
 
       // A retry with the same request UID returns the original result. Reusing
       // that UID for different content is rejected rather than double-posted.
