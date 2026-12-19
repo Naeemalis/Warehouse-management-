@@ -110,12 +110,14 @@ class AuthorityElectionPolicy {
   List<AuthorityCandidate> eligibleStandbyOrder({
     required Iterable<AuthorityCandidate> candidates,
     required String? currentAuthorityDeviceId,
+    required int? currentAuthorityPriorityRank,
     required int requiredSchemaVersion,
     required int requiredLogSequence,
   }) {
     return List<AuthorityCandidate>.unmodifiable(_orderedCandidates(
       candidates: candidates,
       currentAuthorityDeviceId: currentAuthorityDeviceId,
+      currentAuthorityPriorityRank: currentAuthorityPriorityRank,
       requiredSchemaVersion: requiredSchemaVersion,
       requiredLogSequence: requiredLogSequence,
     ));
