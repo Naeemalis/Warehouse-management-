@@ -1,5 +1,4 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
+import 'package:naeemsoft_wms/data/password_security.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'wms_database.dart';
@@ -291,9 +290,6 @@ extension WmsAccessControl on WmsDatabase {
     });
   }
 
-  String _hashLoginPassword(String salt, String password) =>
-      sha256.convert(utf8.encode('$salt:$password')).toString();
-
   Future<Map<String, Object?>?> authenticateUser({
     required String username,
     required String password,
@@ -308,12 +304,26 @@ extension WmsAccessControl on WmsDatabase {
     final user = rows.first;
     final salt = user['password_salt'] as String? ?? '';
     final expected = user['password_hash'] as String? ?? '';
-    final actual = _hashLoginPassword(salt, password);
-    if (expected.isEmpty || actual != expected) return null;
+    if (!await PasswordSecurity.verify(
+      password: password, storedHash: expected, storedSalt: salt,
+    )) return null;
+
+    // Upgrade a verified legacy SHA-256 credential transparently at login.
+    var activeHash = expected;
+    if (PasswordSecurity.isLegacyHash(expected)) {
+      final upgraded = await PasswordSecurity.create(password);
+      await db.update('users', {
+        'password_hash': upgraded.hash,
+        'password_salt': upgraded.salt,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, where: 'id=?', whereArgs: [user['id']]);
+      activeHash = upgraded.hash;
+    }
+
     final now = DateTime.now().toIso8601String();
     await db.insert('user_sessions', {
       'id': 1, 'user_id': user['id'],
-      'password_hash_snapshot': expected,
+      'password_hash_snapshot': activeHash,
       'created_at': now, 'last_seen_at': now,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     return {
