@@ -1,7 +1,6 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'data/access_control.dart';
+import 'data/password_security.dart';
 import 'data/wms_database.dart';
 import 'roles_permission_gate.dart';
 
@@ -235,10 +234,9 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     if (ok == true) {
       try {
         if (password.text.length < 8) throw ArgumentError('Password must contain at least 8 characters');
-        final salt = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
-        final hash = sha256.convert(utf8.encode('$salt:${password.text}')).toString();
+        final credential = await PasswordSecurity.create(password.text);
         await db.createUser(username: username.text, fullName: fullName.text,
-          passwordHash: hash, passwordSalt: salt,
+          passwordHash: credential.hash, passwordSalt: credential.salt,
           departmentId: departmentId, roleId: roleId,
           createdByUserId: widget.currentUserId);
         await load();
@@ -267,13 +265,12 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     if (ok == true) {
       try {
         if (password.text.length < 8) throw ArgumentError('Password must contain at least 8 characters');
-        final salt = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
-        final hash = sha256.convert(utf8.encode('$salt:${password.text}')).toString();
+        final credential = await PasswordSecurity.create(password.text);
         await db.resetUserPassword(
           userId: user['id'] as int,
           changedByUserId: widget.currentUserId,
-          passwordHash: hash,
-          passwordSalt: salt,
+          passwordHash: credential.hash,
+          passwordSalt: credential.salt,
         );
         notify(tr('تم تحديث كلمة المرور وإغلاق جلسات المستخدم.'));
       } catch (e) {
