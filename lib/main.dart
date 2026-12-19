@@ -572,13 +572,13 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
     ),
     home: DeveloperStartupGate(
       language: locale.languageCode,
-      child: FirstRunSetupGate(
+      child: AuthGate(
         language: locale.languageCode,
         onLanguage: _changeLanguage,
-        child: AuthGate(
+        homeBuilder: (user, onLogout) => FirstRunSetupGate(
           language: locale.languageCode,
           onLanguage: _changeLanguage,
-          homeBuilder: (user, onLogout) => WarehouseHome(
+          child: WarehouseHome(
             language: locale.languageCode,
             onLanguage: _changeLanguage,
             currentUser: user,
