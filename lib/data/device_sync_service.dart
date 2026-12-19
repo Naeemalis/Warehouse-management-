@@ -58,7 +58,8 @@ class DeviceSyncService {
     if (expected.length != 64 || int.tryParse(expected, radix: 16) == null) {
       throw const FormatException('Invalid TLS fingerprint');
     }
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
+      ..connectionTimeout = const Duration(seconds: 15);
     client.badCertificateCallback = (cert, host, port) =>
         _constantTimeEquals(sha256.convert(cert.der).toString(), expected);
     return client;
