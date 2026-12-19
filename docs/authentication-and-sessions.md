@@ -24,3 +24,18 @@
 - The current password digest format is retained for compatibility with existing accounts; a future credential migration should move to a deliberately slow password KDF with a versioned hash format.
 - Market intelligence repository methods continue to require explicit permission keys. The first administrator is not silently granted confidential competitor access.
 - The next integration step is to pass the authenticated user ID into permission-aware navigation and market analytics screens, then add automated SQLite migration/session tests and verify the Android CI build.
+
+## Primary administrator and user-account authority
+
+- The first account created on an empty warehouse database is marked as the immutable primary administrator (`users.is_primary_admin=1`).
+- A partial unique index prevents more than one primary administrator from being designated in a single local database.
+- The primary administrator alone may create users, update user records, reset passwords, deactivate accounts, or delete accounts.
+- These restrictions are enforced in the database access layer, not only by hiding interface controls. Account-management methods require the authenticated primary-administrator user ID and reject other users.
+- The primary administrator cannot be deactivated or deleted through the account-management methods.
+- Resetting a password revokes all local sessions for that account. Deactivating or deleting an account also prevents further sign-in.
+- Users cannot change their own passwords through the user-management interface.
+- Database schema version 36 adds the primary-administrator marker and migrates existing databases by designating the earliest existing user as primary administrator.
+
+## Multi-device security boundary
+
+The primary-administrator marker is currently stored in each local SQLite database. This commit does not implement replication of user-account changes, a device-independent identity service, or cryptographic proof that a claimed primary-admin ID came from the original device. Until the shared-warehouse replication and fencing protocol carries and verifies this identity consistently, do not treat the account controls as a completed multi-device security boundary.
