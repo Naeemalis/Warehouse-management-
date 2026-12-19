@@ -71,28 +71,6 @@ class TransactionCommandExecutor {
 
       final actorId = session['user_id'] as int;
 
-      // A retry with the same request UID returns the original result. Reusing
-      // that UID for different content is rejected rather than double-posted.
-      final previous = await txn.query(
-        'sync_command_receipts',
-        where: 'device_id=? AND request_uid=?',
-        whereArgs: [deviceId, requestUid],
-        limit: 1,
-      );
-      if (previous.isNotEmpty) {
-        final receipt = previous.first;
-        if (receipt['payload_hash'] != payloadHash ||
-            receipt['command_type'] != commandType ||
-            receipt['actor_id'] != actorId) {
-          throw StateError('Idempotency key was reused with different content');
-        }
-        final decoded = jsonDecode(receipt['response_json'] as String);
-        if (decoded is! Map<String, dynamic>) {
-          throw StateError('Stored command receipt is invalid');
-        }
-        return Map<String, Object?>.from(decoded);
-      }
-
       final overrides = await txn.query(
         'user_permissions',
         columns: ['is_allowed'],
@@ -114,6 +92,29 @@ class TransactionCommandExecutor {
       }
       if (!allowed) {
         throw StateError('Employee does not have permission: $permissionKey');
+      }
+
+
+      // A retry with the same request UID returns the original result. Reusing
+      // that UID for different content is rejected rather than double-posted.
+      final previous = await txn.query(
+        'sync_command_receipts',
+        where: 'device_id=? AND request_uid=?',
+        whereArgs: [deviceId, requestUid],
+        limit: 1,
+      );
+      if (previous.isNotEmpty) {
+        final receipt = previous.first;
+        if (receipt['payload_hash'] != payloadHash ||
+            receipt['command_type'] != commandType ||
+            receipt['actor_id'] != actorId) {
+          throw StateError('Idempotency key was reused with different content');
+        }
+        final decoded = jsonDecode(receipt['response_json'] as String);
+        if (decoded is! Map<String, dynamic>) {
+          throw StateError('Stored command receipt is invalid');
+        }
+        return Map<String, Object?>.from(decoded);
       }
 
       final response = await apply(txn, actorId);
