@@ -60,8 +60,13 @@ class DeviceSyncService {
     }
     final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..connectionTimeout = const Duration(seconds: 15);
-    client.badCertificateCallback = (cert, host, port) =>
-        _constantTimeEquals(sha256.convert(cert.der).toString(), expected);
+    client.badCertificateCallback = (cert, host, port) {
+      final now = DateTime.now().toUtc();
+      final withinValidity = !now.isBefore(cert.startValidity.toUtc()) &&
+          !now.isAfter(cert.endValidity.toUtc());
+      return withinValidity &&
+          _constantTimeEquals(sha256.convert(cert.der).toString(), expected);
+    };
     return client;
   }
 
