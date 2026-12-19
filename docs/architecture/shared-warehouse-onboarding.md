@@ -80,7 +80,7 @@ Do not change the existing product, document, document-line, stock-movement, or 
 ## Implementation progress
 
 - The account gate now wraps the organization setup gate, so first-account creation/sign-in precedes the organization wizard.
-- Database schema version 33 initializes the transaction-sync protocol tables on both fresh installs and upgrades.
+- Database schema version 34 initializes the transaction-sync protocol and automatic-authority failover foundation tables on both fresh installs and upgrades (standby priority, lease/fencing epoch, and election claims).
 - Added device-scoped remote-session storage (token hashes only) and idempotency receipt storage. These are protocol foundations, not a completed network API.
 - Android CI is configured to run on this feature branch.
 
