@@ -15,7 +15,7 @@ class DeviceIdentity {
   static const String _privateKeyStorageKey = 'wms_device_ed25519_private_v1';
   static const String _publicKeyStorageKey = 'wms_device_ed25519_public_v1';
   static const String _domain = 'NaeemSoft-WMS/device-auth/v1:';
-  static const Ed25519 _algorithm = Ed25519();
+  static final Ed25519 _algorithm = Ed25519();
 
   final SimpleKeyPair _keyPair;
   final List<int> publicKeyBytes;
@@ -97,7 +97,6 @@ class DeviceIdentity {
           signatureBytes,
           publicKey: SimplePublicKey(publicKey, type: KeyPairType.ed25519),
         ),
-        publicKey: SimplePublicKey(publicKey, type: KeyPairType.ed25519),
       );
     } on FormatException {
       return false;
