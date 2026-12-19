@@ -32,7 +32,7 @@ A checksum detects accidental corruption; it does not provide confidentiality or
 
 ## Transport and request protection
 
-- Replace plain HTTP with TLS 1.3. The client must validate the server certificate against the fingerprint established during QR pairing; accepting every certificate through a permissive `badCertificateCallback` is prohibited.
+- Replace plain HTTP with authenticated TLS. The current client disables system trust roots and accepts only the exact SHA-256-pinned leaf certificate after checking its validity window; a permissive callback that accepts all certificates is prohibited. The current code does not yet enforce a specific TLS protocol-version floor.
 - Authenticate each client with its enrolled device identity (mutual TLS or a reviewed challenge-signature protocol).
 - Bind each request to the HTTP method, normalized path, device ID, authority term, request ID, timestamp, nonce, and body digest.
 - Reject reused nonces/request IDs, stale timestamps outside a narrowly defined clock-skew window, mismatched body digests, unknown keys, revoked devices, and stale authority terms.
