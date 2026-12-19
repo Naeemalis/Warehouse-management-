@@ -1,7 +1,6 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'data/access_control.dart';
+import 'data/password_security.dart';
 import 'data/wms_database.dart';
 
 typedef AuthenticatedHomeBuilder = Widget Function(
@@ -106,13 +105,12 @@ class _AuthGateState extends State<AuthGate> {
         setState(() => hasUsers = true);
         return;
       }
-      final salt = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
-      final hash = sha256.convert(utf8.encode('$salt:${password.text}')).toString();
+      final credential = await PasswordSecurity.create(password.text);
       await db.createUser(
         username: username.text,
         fullName: fullName.text,
-        passwordHash: hash,
-        passwordSalt: salt,
+        passwordHash: credential.hash,
+        passwordSalt: credential.salt,
       );
       final result = await db.authenticateUser(
         username: username.text,
