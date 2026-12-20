@@ -1221,7 +1221,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
               final p=visibleAvailable[i];
               final selectedQty=basket.where((line)=>line['product_id']==p['id'])
                 .fold<double>(0,(sum,line)=>sum+(line['quantity'] as num).toDouble());
-              final active=selectedQty>0||productId==p['id'];
+              final active=productId==p['id']||(!sales&&selectedQty>0);
               return OutlinedButton(
                 style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(2),
                   backgroundColor:active?Colors.green.withValues(alpha:.16):null,
