@@ -198,6 +198,23 @@ class _FinancialPositionReportScreenState
     }
   }
 
+  Future<void> _setPreset(String preset) async {
+    final now = DateTime.now();
+    setState(() {
+      if (preset == 'day') {
+        _start = DateTime(now.year, now.month, now.day);
+        _end = _start;
+      } else if (preset == 'month') {
+        _start = DateTime(now.year, now.month, 1);
+        _end = DateTime(now.year, now.month + 1, 0);
+      } else if (preset == 'year') {
+        _start = DateTime(now.year, 1, 1);
+        _end = DateTime(now.year, 12, 31);
+      }
+    });
+    await _refresh();
+  }
+
   Future<void> _chooseDate({required bool start}) async {
     final picked = await showDatePicker(
       context: context,
@@ -273,6 +290,18 @@ class _FinancialPositionReportScreenState
                             'Période sélectionnée'),
                         [
                           Wrap(spacing: 8, runSpacing: 8, children: [
+                            ActionChip(
+                              label: Text(_tr('اليوم', 'Day', 'Jour')),
+                              onPressed: () => _setPreset('day'),
+                            ),
+                            ActionChip(
+                              label: Text(_tr('هذا الشهر', 'This month', 'Ce mois')),
+                              onPressed: () => _setPreset('month'),
+                            ),
+                            ActionChip(
+                              label: Text(_tr('هذه السنة', 'This year', 'Cette année')),
+                              onPressed: () => _setPreset('year'),
+                            ),
                             OutlinedButton.icon(
                               onPressed: () => _chooseDate(start: true),
                               icon: const Icon(Icons.calendar_today),
