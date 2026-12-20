@@ -6,6 +6,7 @@ import 'package:printing/printing.dart';
 import 'pdf_fonts.dart';
 import 'package:sqflite/sqflite.dart';
 import 'data/wms_database.dart';
+import 'financial_position_report_screen.dart';
 
 class DailyFinancialReportScreen extends StatefulWidget {
   const DailyFinancialReportScreen({super.key,required this.language,required this.currencyCode});
@@ -586,6 +587,24 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
             subtitle:Text(day),
             trailing:TextButton(onPressed:chooseDate,child:Text(tr('تغيير','Change','Modifier'))),
           )),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.account_balance),
+              title: Text(tr('التقرير المالي الشامل','Financial position report','Rapport financier complet')),
+              subtitle: Text(tr(
+                'حركة المبيعات والتحصيلات والمشتريات والسداد، مع أرصدة المدينين والدائنين المتراكمة حتى نهاية الفترة.',
+                'Sales, collections, purchases and payments during a period, plus cumulative receivable and payable balances at period end.',
+                'Ventes, encaissements, achats et paiements de la période, avec les soldes cumulés des créances et dettes.',
+              )),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => FinancialPositionReportScreen(
+                  language: widget.language,
+                  currencyCode: widget.currencyCode,
+                ),
+              )),
+            ),
+          ),
           Card(
             child:Padding(
               padding:const EdgeInsets.all(12),
