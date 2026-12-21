@@ -29,7 +29,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String get day=>'${selected.year.toString().padLeft(4,'0')}-${selected.month.toString().padLeft(2,'0')}-${selected.day.toString().padLeft(2,'0')}';
   String money(num value)=>'${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
-  @override void initState(){super.initState();refresh();loadStockMovementReport();}
+  @override void initState(){super.initState();refresh();}
 
   Future<int> _sum(Database database,String sql,List<Object?> args)async{
     final rows=await database.rawQuery(sql,args);
@@ -621,7 +621,11 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                 else Text('${tr('عدد الأصناف في التقرير','Products in report','Produits dans le rapport')}: ${stockMovementRows.length}'),
                 const SizedBox(height:8),
                 SizedBox(width:double.infinity,child:FilledButton.icon(
-                  onPressed:stockReportLoading||stockReportPrinting?null:printStockMovementReport,
+                  onPressed:stockReportLoading||stockReportPrinting?null:()async{
+                     if(stockMovementRows.isEmpty) await loadStockMovementReport();
+                     if(!mounted || stockMovementRows.isEmpty) return;
+                     await printStockMovementReport();
+                   },
                   icon:stockReportPrinting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.print),
                   label:Text(tr('طباعة تقرير المخزون والأرباح','Print inventory and profit report','Imprimer le rapport du stock et des bénéfices')),
                 )),
