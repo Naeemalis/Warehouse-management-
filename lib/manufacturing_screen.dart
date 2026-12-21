@@ -75,7 +75,7 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         DropdownButtonFormField<int>(value:bom,items:boms.map((b)=>DropdownMenuItem(value:b['id'] as int,child:Text(b['output_product_name'].toString()+' V'+b['version'].toString()))).toList(),onChanged:(v)=>ss(()=>bom=v)),
         TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية المطلوبة','Target quantity','Quantité cible'))),
-        DropdownButtonFormField<int>(value:loc,items:factoryLocations.map((l)=>DropdownMenuItem(value:l['id'] as int,child:Text(l['name'].toString()))).toList(),onChanged:(v)=>ss(()=>loc=v)),
+        Text(tr('سيُستخدم مخزن المصنع الافتراضي تلقائياً.','The default factory warehouse will be selected automatically.','L’entrepôt usine par défaut sera sélectionné automatiquement.')),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('إرسال صرف المواد للاعتماد','Submit material issue','Soumettre sortie matière')))],
     )));
@@ -123,24 +123,43 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
   }
 
   Future<void> finish(Map<String,Object?> order) async{
-    final id=order['id'] as int,materials=await db.listManufacturingOrderMaterials(id);
-    final output=TextEditingController(text:order['planned_quantity'].toString()),labor=TextEditingController(text:'0'),energy=TextEditingController(text:'0'),overhead=TextEditingController(text:'0');
-    final actual=<int,TextEditingController>{};
-    for(final m in materials){actual[m['component_product_id'] as int]=TextEditingController(text:m['issued_quantity_base'].toString());}
+    final id=order['id'] as int;
+    final materials=await db.listManufacturingOrderMaterials(id);
+    final output=TextEditingController(text:order['planned_quantity'].toString());
+    final planned=(order['planned_quantity'] as num).toDouble();
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
-      title:Text(tr('تسجيل الإنتاج الفعلي','Record actual production','Saisir production réelle')),
-      content:SizedBox(width:450,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        TextField(controller:output,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية الجيدة المنتجة','Good output quantity','Quantité conforme produite'))),
-        const Divider(),
-        ...materials.map((m)=>TextField(controller:actual[m['component_product_id'] as int],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:m['product_name'].toString()+' · '+m['base_unit_name'].toString()+' (issued '+m['issued_quantity_base'].toString()+')'))),
-        TextField(controller:labor,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('تكلفة الأجور','Direct labor cost','Coût de la main-d’œuvre'))),
-        TextField(controller:energy,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('تكلفة الطاقة','Energy cost','Coût énergie'))),
-        TextField(controller:overhead,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('المصاريف الصناعية الأخرى','Other overhead','Autres frais indirects'))),
-      ]))),
-      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('اعتماد الإنتاج وإدخاله للمخزن','Post finished goods','Valider et stocker')))],
+      title:Text(tr('اعتماد الإنتاج','Complete production','Terminer la production')),
+      content:SizedBox(width:420,child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text(tr('أدخل الكمية الصالحة التي خرجت من التصنيع فقط. سيحسب النظام الهدر تلقائياً من الفرق.','Enter only the good quantity produced. The system calculates waste automatically from the difference.','Saisissez uniquement la quantité conforme. Le système calcule automatiquement la perte.')),
+        const SizedBox(height:12),
+        TextField(controller:output,autofocus:true,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية الصالحة المنتجة','Good quantity produced','Quantité conforme produite'))),
+        const SizedBox(height:8),
+        Text(tr('الكمية المخططة: $planned · لا يوجد احتساب للوقت.','Planned quantity: $planned · Production time is not calculated.','Quantité prévue : $planned · Le temps de production n’est pas calculé.')),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('اعتماد وإضافة للمخزون','Complete and add to stock','Valider et ajouter au stock')))],
     ));
-    if(ok==true){try{final used=<int,double>{};for(final e in actual.entries){used[e.key]=double.tryParse(e.value.text.replaceAll(',','.'))??-1;}await db.completeManufacturingOrder(orderId:id,goodOutputQuantity:double.tryParse(output.text.replaceAll(',','.'))??0,actualConsumptionBase:used,directLaborCostMinor:moneyMinor(labor.text),energyCostMinor:moneyMinor(energy.text),overheadCostMinor:moneyMinor(overhead.text),userId:widget.userId);await refresh();msg(tr('تم إدخال المنتج النهائي إلى مخزن المصنع وظهر ضمن كاشير المبيعات','Finished goods posted to factory stock and sales cashier','Produit fini ajouté au stock usine et à la caisse'));}catch(e){msg(e.toString());}}
-    output.dispose();labor.dispose();energy.dispose();overhead.dispose();for(final x in actual.values){x.dispose();}
+    if(ok==true){
+      try{
+        final good=double.tryParse(output.text.replaceAll(',','.'))??0;
+        final actual=<int,double>{};
+        for(final m in materials){
+          actual[m['component_product_id'] as int]=(m['issued_quantity_base'] as num).toDouble();
+        }
+        await db.completeManufacturingOrder(
+          orderId:id,
+          goodOutputQuantity:good,
+          actualConsumptionBase:actual,
+          directLaborCostMinor:0,
+          energyCostMinor:0,
+          overheadCostMinor:0,
+          userId:widget.userId,
+        );
+        await refresh();
+        final waste=(planned-good)>0?planned-good:0;
+        msg(tr('تم اعتماد الإنتاج. الكمية الصالحة: $good · الهدر المحسوب: $waste','Production completed. Good output: $good · Calculated waste: $waste','Production validée. Quantité conforme : $good · Perte calculée : $waste'));
+      }catch(e){msg(e.toString());}
+    }
+    output.dispose();
   }
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:Text(tr('إدارة التصنيع','Manufacturing','Fabrication')),actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh))]),
@@ -155,7 +174,7 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
       ...boms.map((b)=>ListTile(leading:const Icon(Icons.menu_book),title:Text(b['output_product_name'].toString()),subtitle:Text('V'+b['version'].toString()+' · '+b['standard_output_quantity'].toString()+' '+b['base_unit_name'].toString()))),
       const Divider(),Text(tr('ربحية المنتجات المصنعة','Manufactured product profitability','Rentabilité des produits fabriqués'),style:Theme.of(context).textTheme.titleLarge),
       if(profitability.isEmpty)ListTile(title:Text(tr('لا توجد دفعات إنتاج مكتملة بعد','No completed production batches yet','Aucune production terminée'))),
-      ...profitability.map((p)=>Card(child:ListTile(leading:const Icon(Icons.analytics_outlined),title:Text(p['product_name'].toString()),subtitle:Text(tr('إنتاج','Produced','Produit')+': ${p['produced_quantity']} · '+tr('مباع','Sold','Vendu')+': ${p['sold_quantity']} · '+tr('تكلفة الوحدة','Unit cost','Coût unitaire')+': ${(p['average_unit_cost_minor'] as num).toStringAsFixed(0)}'),trailing:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.end,children:[Text('${p['production_batches']} '+tr('دفعة','batches','lots')),Text(tr('الربح الإجمالي التقديري','Est. gross profit','Marge brute estimée')+': ${((p['estimated_gross_profit_minor'] as num)/1000).toStringAsFixed(2)}')])))),
+      ...profitability.map((p)=>Card(child:ListTile(leading:const Icon(Icons.analytics_outlined),title:Text(p['product_name'].toString()),subtitle:Text(tr('إنتاج صالح','Good output','Production conforme')+': ${p['produced_quantity']} · '+tr('الهدر','Waste','Perte')+': ${p['wasted_quantity']} · '+tr('مباع','Sold','Vendu')+': ${p['sold_quantity']} · '+tr('تكلفة الوحدة','Unit cost','Coût unitaire')+': ${(p['average_unit_cost_minor'] as num).toStringAsFixed(0)}'),trailing:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.end,children:[Text('${p['production_batches']} '+tr('دفعة','batches','lots')),Text(tr('الربح الإجمالي التقديري','Est. gross profit','Marge brute estimée')+': ${((p['estimated_gross_profit_minor'] as num)/1000).toStringAsFixed(2)}')])))),
       const Divider(),Text(tr('أوامر الإنتاج','Production orders','Ordres de production'),style:Theme.of(context).textTheme.titleLarge),
       if(orders.isEmpty)ListTile(title:Text(tr('لا توجد أوامر إنتاج','No production orders','Aucun ordre'))),
       ...orders.map((o)=>Card(child:ListTile(leading:const Icon(Icons.factory),title:Text(o['order_no'].toString()+' · '+o['output_product_name'].toString()),subtitle:Text(o['status'].toString()+' · '+tr('المطلوب','Planned','Prévu')+': '+o['planned_quantity'].toString()+' · '+tr('الناتج','Produced','Produit')+': '+o['actual_good_quantity'].toString()),trailing:PopupMenuButton<String>(onSelected:(v){if(v=='team')assignTeam(o);if(v=='cost')addCost(o);if(v=='finish'&&o['status']=='materials_issued')finish(o);},itemBuilder:(c)=>[PopupMenuItem(value:'team',child:Text(tr('تحديد الطباخ والمساعدين','Assign cook and assistants','Affecter équipe'))),PopupMenuItem(value:'cost',child:Text(tr('إضافة مصروف إنتاج','Add production cost','Ajouter un coût'))),if(o['status']=='materials_issued')PopupMenuItem(value:'finish',child:Text(tr('تسجيل الإنتاج الفعلي','Record actual output','Saisir production réelle')))],icon:const Icon(Icons.more_vert))))),
