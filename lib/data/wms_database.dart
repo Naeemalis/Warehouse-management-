@@ -1,6 +1,7 @@
 import '../domain/unit_conversion.dart';
 import 'market_analytics_schema.dart';
 import 'hr_schema.dart';
+import 'accounting_schema.dart';
 import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
 import 'transaction_sync_schema.dart';
@@ -20,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 36,
+      version: 37,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -293,6 +294,9 @@ class WmsDatabase {
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_report_date ON documents(status,kind,approved_at)');
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_reference_status_kind ON documents(reference_document_id,status,kind)');
         }
+        if (oldVersion < 37) {
+          await createAccountingSchema(db);
+        }
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
@@ -518,6 +522,7 @@ class WmsDatabase {
     await createLandedCostSchema(db);
     await _createUserSessionSchema(db);
     await createHrSchema(db);
+    await createAccountingSchema(db);
     await createStocktakeSchema(db);
     await createDeviceSyncSchema(db);
     await createOpeningStockSchema(db);
