@@ -222,6 +222,19 @@ extension WmsManufacturingOperations on WmsDatabase {
     await db.update('manufacturing_orders',{'return_document_id':returnId,'output_document_id':output,'actual_good_quantity':goodOutputQuantity,'direct_labor_cost_minor':directLaborCostMinor,'energy_cost_minor':energyCostMinor,'overhead_cost_minor':overheadCostMinor,'total_material_cost_minor':materialCost,'total_production_cost_minor':total,'status':'awaiting_output_approval'},where:'id=?',whereArgs:[orderId]);
     await submitDocument(documentId:output,userId:userId);
     await approveDocument(documentId:output,approverId:userId);
+    final planned=(o['planned_quantity'] as num).toDouble();
+    final rejected=(planned-goodOutputQuantity);
+    if(rejected>0.000001){
+      await db.insert('manufacturing_order_losses',{
+        'order_id':orderId,
+        'loss_type':'rejected_output',
+        'product_id':o['output_product_id'],
+        'quantity_base':rejected,
+        'reason':'Automatically calculated: planned output minus good output',
+        'created_by':userId,
+        'created_at':DateTime.now().toIso8601String(),
+      });
+    }
     await db.update('manufacturing_orders',{'status':'completed','completed_at':DateTime.now().toIso8601String()},where:'id=?',whereArgs:[orderId]);
 
   }
@@ -283,30 +296,34 @@ extension WmsManufacturingOperations on WmsDatabase {
       SELECT p.id AS product_id,p.name AS product_name,p.issue_price_minor AS current_sale_price_minor,
         COUNT(DISTINCT o.id) AS production_batches,
         COALESCE(SUM(o.actual_good_quantity),0) AS produced_quantity,
+        COALESCE((SELECT SUM(x.quantity_base) FROM manufacturing_order_losses x
+          JOIN manufacturing_orders mo ON mo.id=x.order_id
+          WHERE mo.output_product_id=p.id AND mo.status='completed'
+            AND x.loss_type='rejected_output'),0) AS wasted_quantity,
         COALESCE(SUM(o.total_production_cost_minor),0) AS production_cost_minor,
         CASE WHEN SUM(o.actual_good_quantity)>0 THEN
           CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END AS average_unit_cost_minor,
         COALESCE((SELECT SUM(l.entered_quantity) FROM document_lines l
           JOIN documents d ON d.id=l.document_id
           WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
-            AND d.document_type NOT IN ('production_issue')),0) AS sold_quantity,
+            AND d.document_type='sale'),0) AS sold_quantity,
         COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor) FROM document_lines l
           JOIN documents d ON d.id=l.document_id
           WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
-            AND d.document_type NOT IN ('production_issue')),0) AS sales_revenue_minor,
+            AND d.document_type='sale'),0) AS sales_revenue_minor,
         COALESCE((SELECT SUM(l.entered_quantity) FROM document_lines l
           JOIN documents d ON d.id=l.document_id
           WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
-            AND d.document_type NOT IN ('production_issue')),0) *
+            AND d.document_type='sale'),0) *
           CASE WHEN SUM(o.actual_good_quantity)>0 THEN CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END AS estimated_sold_cost_minor,
         COALESCE((SELECT SUM(l.entered_quantity*l.unit_price_minor) FROM document_lines l
           JOIN documents d ON d.id=l.document_id
           WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
-            AND d.document_type NOT IN ('production_issue')),0) -
+            AND d.document_type='sale'),0) -
         (COALESCE((SELECT SUM(l.entered_quantity) FROM document_lines l
           JOIN documents d ON d.id=l.document_id
           WHERE l.product_id=p.id AND d.kind='issue' AND d.status='approved'
-            AND d.document_type NOT IN ('production_issue')),0) *
+            AND d.document_type='sale'),0) *
           CASE WHEN SUM(o.actual_good_quantity)>0 THEN CAST(SUM(o.total_production_cost_minor) AS REAL)/SUM(o.actual_good_quantity) ELSE 0 END) AS estimated_gross_profit_minor
       FROM products p
       JOIN manufacturing_orders o ON o.output_product_id=p.id AND o.status='completed'
