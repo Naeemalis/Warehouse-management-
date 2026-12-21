@@ -1,6 +1,6 @@
 # Accounting foundation and opening-balance cutover
 
-Status: approved design baseline; implementation has not started.
+Status: foundation schema added on the working branch; service, migration verification, and acceptance tests remain pending.
 Base branch: `feature/shared-warehouse-onboarding`
 Working branch: `feature/accounting-foundation`
 
@@ -12,7 +12,7 @@ Do not replace or rewrite the existing operational screens or tables to introduc
 
 ## Existing structures confirmed in source
 
-- SQLite database currently opens at schema version 36 in `lib/data/wms_database.dart`.
+- The working branch advances SQLite from version 36 to 37. Version-36 migration calls `createAccountingSchema(db)`; this has been source-inspected but not yet exercised against a real version-36 database fixture.
 - `createHrSchema(db)` creates:
   - `cashbox_transactions`
   - `accounting_journals`
@@ -55,6 +55,21 @@ Before journal posting is enabled, provide:
 - General-ledger and trial-balance queries based only on posted journals.
 - Opening-balance batch and per-account/per-party/per-asset detail records; approval creates one balanced opening journal (or a rigorously defined set of linked opening journals) atomically.
 - Fixed-asset register with acquisition cost, in-service date, residual value, useful life, depreciation method, accumulated depreciation, carrying value, disposal and audit trail.
+
+## Approved-document cancellation and reversal policy
+
+Physical deletion of an approved sale, issue/expense, receipt, or any other approved source document is prohibited. The original document, its stock movements, cash movements, journal entries, and audit history must remain intact. Cancellation is represented by a new, linked reversal document and corresponding reversing financial entries.
+
+Every reversal must record the original document ID and document number, the acting user, device timestamp, mandatory reason, quantities reversed, amounts actually refunded or recovered, stock movement references, and financial movement references. These details must be visible in the relevant user audit, inventory, cashbox, receivable/payable, and accounting reports.
+
+- **Sale reversal:** return only goods physically received back and accepted into stock, with condition and quantity checks. Refund only the amount actually collected from the customer through the original payment method. For an unpaid/credit balance, reverse the customer's receivable instead of recording a cash refund. Never refund an amount that was not collected.
+- **Issue/expense reversal:** return the eligible issued quantity to stock and reverse the expense or other account originally charged, according to the source issue type. Do not create a cash inflow unless money was actually received.
+- **Purchase receipt reversal:** record goods returned to the supplier and reduce stock accordingly. Reverse the supplier payable for the returned value. If the supplier actually refunds money, record a cash inflow through the original/appropriate payment method. If the supplier has not refunded it, record an amount receivable from the supplier; do not fabricate a cash receipt.
+- **Partial reversals:** permitted when required. Cumulative reversed quantity and value must never exceed the still-reversible original quantity and value. The remaining balance stays available for a later partial reversal.
+- **Idempotency and atomicity:** a source line/quantity/value can be reversed only once to the extent permitted by its remaining balance. Reversal creation, stock effect, cash/party-balance effect, journal posting, and audit record must commit in one database transaction. Enforce unique reversal identities/keys in SQLite so retries cannot duplicate effects.
+- **No silent edits:** never delete or rewrite the original approved document or posted journal. Corrections after posting use a separately identified reversal/correction linked to the original, preserving both sides of the audit trail.
+
+A customer refund is a **cash outflow** from the business; a supplier refund is a **cash inflow** to the business. An unpaid supplier refund is a receivable from the supplier, not cash. These paths must remain separate in both data model and reports.
 
 ## Required accounting treatment
 
