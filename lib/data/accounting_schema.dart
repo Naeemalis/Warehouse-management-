@@ -25,7 +25,7 @@ Future<void> createAccountingSchema(DatabaseExecutor db) async {
     currency_code TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','approved','cancelled')),
     notes TEXT,
-    journal_id INTEGER REFERENCES accounting_journals(id) ON DELETE RESTRICT,
+    journal_id INTEGER UNIQUE REFERENCES accounting_journals(id) ON DELETE RESTRICT,
     created_by INTEGER,
     created_at TEXT NOT NULL,
     approved_by INTEGER,
@@ -117,6 +117,12 @@ Future<void> createAccountingSchema(DatabaseExecutor db) async {
     BEGIN SELECT RAISE(ABORT,'Approved opening session is immutable'); END
   """);
   await db.execute("""
+    CREATE TRIGGER IF NOT EXISTS trg_opening_session_no_delete_after_approval
+    BEFORE DELETE ON accounting_opening_sessions
+    WHEN OLD.status='approved'
+    BEGIN SELECT RAISE(ABORT,'Approved opening session is immutable'); END
+  """);
+  await db.execute("""
     CREATE TRIGGER IF NOT EXISTS trg_opening_line_no_insert_after_approval
     BEFORE INSERT ON accounting_opening_lines
     WHEN (SELECT status FROM accounting_opening_sessions WHERE id=NEW.session_id)='approved'
@@ -126,6 +132,8 @@ Future<void> createAccountingSchema(DatabaseExecutor db) async {
     CREATE TRIGGER IF NOT EXISTS trg_opening_line_no_update_after_approval
     BEFORE UPDATE ON accounting_opening_lines
     WHEN (SELECT status FROM accounting_opening_sessions WHERE id=OLD.session_id)='approved'
+      OR (SELECT status FROM accounting_opening_sessions WHERE id=NEW.session_id)='approved'
+      OR OLD.session_id != NEW.session_id
     BEGIN SELECT RAISE(ABORT,'Approved opening session is immutable'); END
   """);
   await db.execute("""
