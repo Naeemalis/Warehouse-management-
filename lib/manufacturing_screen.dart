@@ -68,7 +68,8 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
     if(boms.isEmpty){msg(tr('أنشئ وصفة أولاً','Create a recipe first','Créez une recette'));return;}
     final factoryLocations=locations.where((x)=>x['location_type']=='factory').toList();
     if(factoryLocations.isEmpty){msg(tr('مخزن المصنع غير مهيأ','Factory warehouse missing','Entrepôt usine absent'));return;}
-    int? bom=boms.first['id'] as int,loc=factoryLocations.first['id'] as int;
+    int? bom=boms.first['id'] as int;
+    final loc=factoryLocations.first['id'] as int;
     final qty=TextEditingController(text:'1');
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,ss)=>AlertDialog(
       title:Text(tr('أمر إنتاج جديد','New production order','Nouvel ordre de production')),
@@ -79,7 +80,7 @@ class _ManufacturingScreenState extends State<ManufacturingScreen>{
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(tr('إرسال صرف المواد للاعتماد','Submit material issue','Soumettre sortie matière')))],
     )));
-    if(ok==true&&bom!=null&&loc!=null){try{final q=double.tryParse(qty.text.replaceAll(',','.'))??0;await db.createManufacturingOrder(bomId:bom!,plannedQuantity:q,factoryLocationId:loc!,createdBy:widget.userId);await refresh();msg(tr('أُنشئ أمر الإنتاج. اعتمد صرف المواد من طلبات الاعتماد.','Order created. Approve its material issue in Approvals.','Ordre créé. Approuvez la sortie dans les validations.'));}catch(e){msg(e.toString());}}
+    if(ok==true&&bom!=null){try{final q=double.tryParse(qty.text.replaceAll(',','.'))??0;await db.createManufacturingOrder(bomId:bom,plannedQuantity:q,factoryLocationId:loc,createdBy:widget.userId);await refresh();msg(tr('أُنشئ أمر الإنتاج. اعتمد صرف المواد من طلبات الاعتماد.','Order created. Approve its material issue in Approvals.','Ordre créé. Approuvez la sortie dans les validations.'));}catch(e){msg(e.toString());}}
     qty.dispose();
   }
   Future<void> assignTeam(Map<String,Object?> order) async{
