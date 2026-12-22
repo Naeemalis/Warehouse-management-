@@ -29,7 +29,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String get day=>'${selected.year.toString().padLeft(4,'0')}-${selected.month.toString().padLeft(2,'0')}-${selected.day.toString().padLeft(2,'0')}';
   String money(num value)=>'${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
-  @override void initState(){super.initState();refresh();loadStockMovementReport();}
+  @override void initState(){super.initState();refresh();}
 
   Future<int> _sum(Database database,String sql,List<Object?> args)async{
     final rows=await database.rawQuery(sql,args);
@@ -158,6 +158,9 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   DateTime rangeStart=DateTime.now();
   DateTime rangeEnd=DateTime.now();
   bool stockReportLoading=false;
+  bool stockReportLoaded=false;
+  String? stockReportLoadedFrom;
+  String? stockReportLoadedUntil;
   bool stockReportPrinting=false;
   bool dailyReportPrinting=false;
   List<Map<String,Object?>> stockMovementRows=[];
@@ -166,7 +169,9 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   String get rangeFrom=>dateKey(rangeStart);
   String get rangeUntil=>dateKey(rangeEnd);
 
-  Future<void> loadStockMovementReport() async {
+  Future<void> loadStockMovementReport({bool force=false}) async {
+    if(stockReportLoading)return;
+    if(!force && stockReportLoaded && stockReportLoadedFrom==rangeFrom && stockReportLoadedUntil==rangeUntil)return;
     if(mounted)setState(()=>stockReportLoading=true);
     try {
       final database=await db.database;
@@ -254,7 +259,11 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         ORDER BY p.name COLLATE NOCASE
       """,[rangeFrom,rangeUntil]);
       stockMovementRows=rows;
+      stockReportLoaded=true;
+      stockReportLoadedFrom=rangeFrom;
+      stockReportLoadedUntil=rangeUntil;
     } catch(e) {
+      stockReportLoaded=false;
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));
     } finally {
       if(mounted)setState(()=>stockReportLoading=false);
@@ -278,7 +287,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         if(rangeStart.isAfter(rangeEnd))rangeStart=rangeEnd;
       }
     });
-    await loadStockMovementReport();
+    await loadStockMovementReport(force:true);
   }
 
   String quantityText(Object? value) {
@@ -406,9 +415,13 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   }
 
   Future<void> printStockMovementReport() async {
-    if(stockReportPrinting)return;
+    if(stockReportPrinting || stockReportLoading)return;
     if(mounted)setState(()=>stockReportPrinting=true);
     try {
+      if(!stockReportLoaded || stockReportLoadedFrom!=rangeFrom || stockReportLoadedUntil!=rangeUntil){
+        await loadStockMovementReport(force:true);
+      }
+      if(!stockReportLoaded) return;
       await Future<void>.delayed(Duration.zero);
       final bytes=await _buildStockMovementPdf();
       await Printing.layoutPdf(name:'inventory-profit-report-$rangeFrom-$rangeUntil.pdf',onLayout:(_)=>bytes);
@@ -618,13 +631,22 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                 ]),
                 const SizedBox(height:6),
                 if(stockReportLoading) const LinearProgressIndicator()
-                else Text('${tr('عدد الأصناف في التقرير','Products in report','Produits dans le rapport')}: ${stockMovementRows.length}'),
+                else Text(stockReportLoaded
+                  ? '${tr('عدد الأصناف في التقرير','Products in report','Produits dans le rapport')}: ${stockMovementRows.length}'
+                  : tr('لم يُحمّل تقرير حركة المخزون بعد','Stock movement report has not been loaded yet','Le rapport des mouvements de stock n’a pas encore été chargé')),
                 const SizedBox(height:8),
-                SizedBox(width:double.infinity,child:FilledButton.icon(
-                  onPressed:stockReportLoading||stockReportPrinting?null:printStockMovementReport,
-                  icon:stockReportPrinting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.print),
-                  label:Text(tr('طباعة تقرير المخزون والأرباح','Print inventory and profit report','Imprimer le rapport du stock et des bénéfices')),
-                )),
+                Wrap(spacing:8,runSpacing:8,children:[
+                  OutlinedButton.icon(
+                    onPressed:stockReportLoading||stockReportPrinting?null:()=>loadStockMovementReport(force:true),
+                    icon:const Icon(Icons.refresh),
+                    label:Text(tr('تحميل / تحديث التقرير','Load / refresh report','Charger / actualiser le rapport')),
+                  ),
+                  FilledButton.icon(
+                    onPressed:stockReportLoading||stockReportPrinting?null:printStockMovementReport,
+                    icon:stockReportPrinting?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.print),
+                    label:Text(tr('طباعة تقرير المخزون والأرباح','Print inventory and profit report','Imprimer le rapport du stock et des bénéfices')),
+                  ),
+                ]),
                 if(!stockReportLoading && stockMovementRows.isNotEmpty)
                   ...stockMovementRows.take(8).map((r)=>ListTile(
                     dense:true,
