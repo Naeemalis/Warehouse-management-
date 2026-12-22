@@ -219,6 +219,8 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     journal_id INTEGER NOT NULL REFERENCES accounting_journals(id) ON DELETE RESTRICT,
     account_code TEXT NOT NULL,
     account_name_snapshot TEXT NOT NULL,
+    party_type TEXT CHECK(party_type IN ('customer','supplier')),
+    party_id INTEGER,
     debit_minor INTEGER NOT NULL DEFAULT 0 CHECK(debit_minor >= 0),
     credit_minor INTEGER NOT NULL DEFAULT 0 CHECK(credit_minor >= 0),
     description TEXT,
