@@ -663,7 +663,7 @@ extension WmsHrOperations on WmsDatabase {
   }
 
   Future<List<Map<String,Object?>>> inventoryConditionSummary() async {
-    final db = await database;
+    final db=await database;
     return db.rawQuery('''
       SELECT p.id,p.name,p.base_unit_name,p.min_stock_base,
         COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity_base ELSE -m.quantity_base END)
@@ -678,42 +678,57 @@ extension WmsHrOperations on WmsDatabase {
             JOIN stock_movements sm ON sm.id=a.stock_movement_id
             JOIN documents sd ON sd.id=sm.document_id
             WHERE a.batch_id=b.id),0)>0) AS nearest_expiry_date,
-        (SELECT MAX(m.created_at) FROM stock_movements m
-          WHERE m.product_id=p.id) AS last_activity_at,
-        COALESCE((SELECT SUM(CASE WHEN action='flag' AND condition_type='damaged' THEN quantity_base
-          WHEN action='write_off' AND condition_type='damaged' THEN -quantity_base ELSE 0 END)
-          FROM hr_inventory_condition_events c WHERE c.product_id=p.id),0) AS damaged_flagged_base
+        (SELECT MAX(m.created_at) FROM stock_movements m WHERE m.product_id=p.id) AS last_activity_at,
+        COALESCE((SELECT SUM(CASE WHEN action='flag' THEN quantity_base
+          WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END)
+          FROM hr_inventory_condition_events c
+          WHERE c.product_id=p.id AND c.condition_type='damaged'),0) AS damaged_flagged_base,
+        COALESCE((SELECT SUM(b.received_quantity_base-COALESCE((
+          SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base
+            WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
+            ELSE 0 END)
+          FROM stock_movement_allocations a JOIN stock_movements sm ON sm.id=a.stock_movement_id
+          JOIN documents sd ON sd.id=sm.document_id WHERE a.batch_id=b.id
+        ),0)) FROM stock_batches b
+          WHERE b.product_id=p.id AND b.expiry_date IS NOT NULL
+          AND b.expiry_date < date('now','localtime')
+          AND b.received_quantity_base-COALESCE((SELECT SUM(CASE
+            WHEN sm.direction='OUT' THEN a.quantity_base
+            WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
+            ELSE 0 END)
+            FROM stock_movement_allocations a JOIN stock_movements sm ON sm.id=a.stock_movement_id
+            JOIN documents sd ON sd.id=sm.document_id WHERE a.batch_id=b.id),0)>0
+        ),0) AS expired_stock_base,
+        COALESCE((SELECT SUM(c.quantity_base) FROM hr_inventory_condition_events c
+          WHERE c.product_id=p.id AND c.condition_type IN ('damaged','expired')
+            AND c.action='write_off'),0) AS written_off_base
       FROM products p WHERE p.is_active=1 ORDER BY p.name COLLATE NOCASE
     ''');
   }
 
   Future<void> writeOffDamagedInventory({
     required int productId,
+    required int batchId,
     required double quantityBase,
     required int approvedBy,
     required String reason,
+    String conditionType = 'damaged',
   }) async {
     if (quantityBase <= 0) throw ArgumentError('Quantity must be greater than zero');
+    if (!['damaged','expired'].contains(conditionType)) {
+      throw ArgumentError('Only damaged or expired stock can be written off');
+    }
+    if (reason.trim().isEmpty) throw ArgumentError('A write-off reason is required');
     final db = await database;
     await db.transaction((txn) async {
-      final flaggedRows = await txn.rawQuery('''
-        SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
-          WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
-        FROM hr_inventory_condition_events
-        WHERE product_id=? AND condition_type='damaged'
-      ''',[productId]);
-      final flagged = (flaggedRows.first['flagged'] as num).toDouble();
-      if (quantityBase > flagged + 0.000001) {
-        throw StateError('Write-off quantity exceeds the damaged quantity already recorded');
-      }
-      final products = await txn.query('products',where:'id=? AND is_active=1',whereArgs:[productId],limit:1);
+      final products = await txn.query('products',
+        where:'id=? AND is_active=1',whereArgs:[productId],limit:1);
       if (products.isEmpty) throw StateError('Product not found');
       final product = products.first;
       final batches = await txn.rawQuery('''
         SELECT b.*,
           b.received_quantity_base-COALESCE((
-            SELECT SUM(CASE
-              WHEN sm.direction='OUT' THEN a.quantity_base
+            SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base
               WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
               ELSE 0 END)
             FROM stock_movement_allocations a
@@ -721,56 +736,102 @@ extension WmsHrOperations on WmsDatabase {
             JOIN documents sd ON sd.id=sm.document_id
             WHERE a.batch_id=b.id
           ),0) available_base
-        FROM stock_batches b WHERE b.product_id=?
-        ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END,b.expiry_date,b.created_at,b.id
-      ''',[productId]);
-      var availableTotal = batches.fold<double>(0,(sum,b)=>sum+(b['available_base'] as num).toDouble());
-      if (quantityBase > availableTotal + 0.000001) {
-        throw StateError('Damaged quantity exceeds the physically available batch balance');
+        FROM stock_batches b WHERE b.id=? AND b.product_id=?
+      ''',[batchId,productId]);
+      if (batches.isEmpty) throw StateError('Selected batch does not belong to this product');
+      final batch=batches.first;
+      final available=(batch['available_base'] as num).toDouble();
+      if (quantityBase > available + 0.000001) {
+        throw StateError('Write-off quantity exceeds the selected batch balance');
       }
-      final now = DateTime.now().toIso8601String();
-      final documentId = await txn.insert('documents',{
-        'document_no':'DMG-WO-${DateTime.now().microsecondsSinceEpoch}',
+      if (conditionType=='expired') {
+        final expiry=DateTime.tryParse(batch['expiry_date']?.toString()??'');
+        final today=DateTime.now();
+        if (expiry==null || !expiry.isBefore(DateTime(today.year,today.month,today.day))) {
+          throw StateError('The selected batch is not expired');
+        }
+      } else {
+        final flaggedRows=await txn.rawQuery('''
+          SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
+            WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
+          FROM hr_inventory_condition_events
+          WHERE product_id=? AND batch_id=? AND condition_type='damaged'
+        ''',[productId,batchId]);
+        final flagged=(flaggedRows.first['flagged'] as num).toDouble();
+        if(quantityBase>flagged+0.000001) {
+          throw StateError('Write-off quantity exceeds the damaged quantity recorded for this batch');
+        }
+      }
+      final costRows=await txn.rawQuery('''
+        SELECT l.unit_price_minor,l.factor_to_base_snapshot
+        FROM document_lines l
+        WHERE l.id=? AND l.product_id=?
+      ''',[batch['receipt_document_line_id'],productId]);
+      if(costRows.isEmpty) throw StateError('The selected batch has no traceable receipt cost');
+      final unitCost=(costRows.first['unit_price_minor'] as num).toDouble();
+      final factor=(costRows.first['factor_to_base_snapshot'] as num).toDouble();
+      if(unitCost<=0 || factor<=0) {
+        throw StateError('The selected batch has no positive recorded unit cost; financial write-off was blocked');
+      }
+      final costMinor=(quantityBase*unitCost/factor).round();
+      if(costMinor<=0) throw StateError('Calculated write-off cost is zero; review the batch cost');
+      final now=DateTime.now().toIso8601String();
+      final documentId=await txn.insert('documents',{
+        'document_no':'INV-WO-${DateTime.now().microsecondsSinceEpoch}',
         'kind':'adjustment','document_type':'standard','status':'approved',
-        'party_type':'warehouse','party_name_snapshot':'Damaged stock write-off',
+        'party_type':'warehouse','party_name_snapshot':conditionType=='expired'?'Expired stock write-off':'Damaged stock write-off',
         'notes':reason.trim(),'created_by':approvedBy,'created_at':now,
         'submitted_at':now,'approved_by':approvedBy,'approved_at':now,
       });
-      final baseUnit = product['base_unit_name'] as String;
-      final lineId = await txn.insert('document_lines',{
+      final baseUnit=product['base_unit_name'] as String;
+      final lineId=await txn.insert('document_lines',{
         'document_id':documentId,'product_id':productId,
         'product_name_snapshot':product['name'],'unit_name_snapshot':baseUnit,
         'entered_quantity':quantityBase,'factor_to_base_snapshot':1.0,
         'base_quantity':quantityBase,'unit_price_minor':0,
-        'packaging_note':'Damaged stock write-off','created_at':now,
+        'packaging_note':conditionType=='expired'?'Expired stock write-off':'Damaged stock write-off',
+        'created_at':now,
       });
-      final movementId = await txn.insert('stock_movements',{
+      final movementId=await txn.insert('stock_movements',{
         'document_id':documentId,'document_line_id':lineId,
         'product_id':productId,'direction':'OUT',
         'quantity_base':quantityBase,'created_by':approvedBy,'created_at':now,
       });
-      var remaining = quantityBase;
-      for (final batch in batches) {
-        if (remaining <= 0.000001) break;
-        final batchAvailable = (batch['available_base'] as num).toDouble();
-        if (batchAvailable <= 0) continue;
-        final take = batchAvailable < remaining ? batchAvailable : remaining;
-        await txn.insert('stock_movement_allocations',{
-          'stock_movement_id':movementId,'batch_id':batch['id'],
-          'quantity_base':take,'entered_quantity':take,
-          'unit_name_snapshot':baseUnit,'factor_to_base_snapshot':1.0,
-        });
-        remaining -= take;
-      }
+      await txn.insert('stock_movement_allocations',{
+        'stock_movement_id':movementId,'batch_id':batchId,
+        'quantity_base':quantityBase,'entered_quantity':quantityBase,
+        'unit_name_snapshot':baseUnit,'factor_to_base_snapshot':1.0,
+      });
       await txn.insert('hr_inventory_condition_events',{
-        'product_id':productId,'condition_type':'damaged',
+        'product_id':productId,'batch_id':batchId,'condition_type':conditionType,
         'quantity_base':quantityBase,'action':'write_off',
         'reason':reason.trim(),'approved_by':approvedBy,'approved_at':now,
         'created_by':approvedBy,'created_at':now,
       });
+      final journalId=await txn.insert('accounting_journals',{
+        'journal_no':'J-WO-${DateTime.now().microsecondsSinceEpoch}',
+        'entry_date':now.substring(0,10),'source_type':'inventory_write_off',
+        'source_id':documentId,
+        'description':conditionType=='expired'?'Expired inventory write-off':'Damaged inventory write-off',
+        'status':'posted','created_by':approvedBy,'approved_by':approvedBy,
+        'posted_at':now,'created_at':now,
+      });
+      await txn.insert('accounting_journal_lines',{
+        'journal_id':journalId,'account_code':'5300',
+        'account_name_snapshot':'Inventory write-off expense',
+        'debit_minor':costMinor,'credit_minor':0,
+        'description':'Batch #$batchId · $reason',
+      });
+      await txn.insert('accounting_journal_lines',{
+        'journal_id':journalId,'account_code':'1300',
+        'account_name_snapshot':'Inventory',
+        'debit_minor':0,'credit_minor':costMinor,
+        'description':'Inventory reduction · Batch #$batchId',
+      });
       await txn.insert('approval_history',{
         'document_id':documentId,'action':'approved','actor_id':approvedBy,
-        'actor_name_snapshot':'User #$approvedBy','notes':'Damaged stock write-off',
+        'actor_name_snapshot':'User #$approvedBy',
+        'notes':'Inventory write-off; journal #$journalId',
         'created_at':now,
       });
     });
@@ -788,34 +849,51 @@ extension WmsHrOperations on WmsDatabase {
       throw ArgumentError('Invalid inventory condition');
     }
     if (quantityBase <= 0) throw ArgumentError('Quantity must be greater than zero');
-    final db = await database;
+    if (batchId==null) throw ArgumentError('Select a stock batch');
+    final db=await database;
     return db.transaction((txn) async {
-      final stockRows = await txn.rawQuery('''
-        SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END),0) stock
-        FROM stock_movements WHERE product_id=?
-      ''',[productId]);
-      final flaggedRows = await txn.rawQuery('''
-        SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
-          WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
-        FROM hr_inventory_condition_events WHERE product_id=? AND condition_type='damaged'
-      ''',[productId]);
-      final stock = (stockRows.first['stock'] as num).toDouble();
-      final flagged = (flaggedRows.first['flagged'] as num).toDouble();
-      if (quantityBase + flagged > stock + 0.000001) {
-        throw StateError('Damaged quantity cannot exceed the unclassified stock balance');
+      final batchRows=await txn.rawQuery('''
+        SELECT b.*,
+          b.received_quantity_base-COALESCE((
+            SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base
+              WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
+              ELSE 0 END)
+            FROM stock_movement_allocations a
+            JOIN stock_movements sm ON sm.id=a.stock_movement_id
+            JOIN documents sd ON sd.id=sm.document_id
+            WHERE a.batch_id=b.id
+          ),0) available_base
+        FROM stock_batches b WHERE b.id=? AND b.product_id=?
+      ''',[batchId,productId]);
+      if(batchRows.isEmpty) throw StateError('Selected batch does not belong to this product');
+      final batch=batchRows.first;
+      final available=(batch['available_base'] as num).toDouble();
+      if(quantityBase>available+0.000001) throw StateError('Condition quantity exceeds selected batch balance');
+      if(conditionType=='expired') {
+        final expiry=DateTime.tryParse(batch['expiry_date']?.toString()??'');
+        final today=DateTime.now();
+        if(expiry==null || !expiry.isBefore(DateTime(today.year,today.month,today.day))) {
+          throw StateError('Selected batch is not expired');
+        }
       }
-      final now = DateTime.now().toIso8601String();
-      return txn.insert('hr_inventory_condition_events', {
-        'product_id': productId,
-        'batch_id': batchId,
-        'condition_type': conditionType,
-        'quantity_base': quantityBase,
-        'action': 'flag',
-        'reason': reason.trim(),
-        'created_by': createdBy,
-        'created_at': now,
+      if(conditionType=='damaged') {
+        final flaggedRows=await txn.rawQuery('''
+          SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
+            WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
+          FROM hr_inventory_condition_events
+          WHERE product_id=? AND batch_id=? AND condition_type='damaged'
+        ''',[productId,batchId]);
+        final flagged=(flaggedRows.first['flagged'] as num).toDouble();
+        if(quantityBase+flagged>available+0.000001) {
+          throw StateError('Damaged quantity exceeds the unclassified balance in this batch');
+        }
+      }
+      final now=DateTime.now().toIso8601String();
+      return txn.insert('hr_inventory_condition_events',{
+        'product_id':productId,'batch_id':batchId,'condition_type':conditionType,
+        'quantity_base':quantityBase,'action':'flag','reason':reason.trim(),
+        'created_by':createdBy,'created_at':now,
       });
     });
   }
-
 }
