@@ -715,6 +715,17 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           metric(tr('مجمل الربح','Gross profit','Marge brute'),grossProfit,Icons.trending_up),
           metric(tr('المصروفات التشغيلية','Operating expenses','Charges d’exploitation'),operatingExpenses,Icons.money_off),
           metric(tr('الرواتب المدفوعة','Payroll paid','Salaires payés'),salaryPayments,Icons.badge_outlined),
+          metric(tr('مصروف استبعاد الهدر والمنتهي','Inventory write-off expense','Charges de pertes de stock'),inventoryWriteOffCost,Icons.delete_sweep_outlined),
+          Card(child:ListTile(
+            leading:const Icon(Icons.event_busy_outlined),
+            title:Text(tr('المنتهي المتبقي حتى نهاية اليوم','Expired stock remaining at day end','Stock expiré restant en fin de journée')),
+            trailing:Text(expiredRemainingQty.toStringAsFixed(3)),
+          )),
+          Card(child:ListTile(
+            leading:const Icon(Icons.delete_outline),
+            title:Text(tr('إجمالي الهدر والتالف والمنتهي المستبعد اليوم','Damaged and expired stock written off today','Stock endommagé et expiré sorti aujourd’hui')),
+            trailing:Text((damagedWrittenOffQty+expiredWrittenOffQty).toStringAsFixed(3)),
+          )),
           Card(color:Theme.of(context).colorScheme.primaryContainer,child:ListTile(
             leading:const Icon(Icons.account_balance),
             title:Text(tr('صافي نتيجة اليوم بعد المصروفات والرواتب المدفوعة','Daily net result after expenses and payroll paid','Résultat net quotidien après charges et salaires payés'),style:const TextStyle(fontWeight:FontWeight.bold)),
