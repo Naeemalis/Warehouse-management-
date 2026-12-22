@@ -268,49 +268,75 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
 
-  Future<void> flagDamaged(Map<String,Object?> p)async{
-    final qty=TextEditingController();
-    final reason=TextEditingController();
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+  Future<void> flagDamaged(Map<String,Object?> p) async {
+    final batches=await db.productBatchBalances(p['id'] as int);
+    final usable=batches.where((b)=>(b['remaining_quantity_base'] as num).toDouble()>0.000001).toList();
+    if(usable.isEmpty){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('لا توجد دفعات برصيد متاح','No batches with available stock','Aucun lot disponible'))));return;}
+    final qty=TextEditingController(),reason=TextEditingController();
+    int? selectedBatchId=usable.first['id'] as int;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
       title:Text(tr('تسجيل كمية تالفة','Flag damaged quantity','Signaler une quantité endommagée')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         Text('${p['name']} · ${p['base_unit_name']}'),
+        DropdownButtonFormField<int>(
+          value:selectedBatchId,
+          isExpanded:true,
+          decoration:InputDecoration(labelText:tr('دفعة المنتج','Product batch','Lot du produit')),
+          items:usable.map((b)=>DropdownMenuItem(value:b['id'] as int,child:Text('#${b['id']} · ${b['expiry_date']??tr('بلا صلاحية','No expiry','Sans date')} · ${(b['remaining_quantity_base'] as num).toStringAsFixed(3)}'))).toList(),
+          onChanged:(v)=>setDialog(()=>selectedBatchId=v),
+        ),
         TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية التالفة','Damaged quantity','Quantité endommagée'))),
         TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب التلف','Reason','Motif'))),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('تسجيل','Record','Enregistrer')))],
-    ));
+    )));
     if(ok==true){
       try{
-        await db.flagInventoryCondition(productId:p['id'] as int,conditionType:'damaged',quantityBase:double.parse(qty.text),reason:reason.text,createdBy:(widget.user['id'] as num?)?.toInt()??1);
+        if(selectedBatchId==null)throw StateError('Select a batch');
+        await db.flagInventoryCondition(productId:p['id'] as int,batchId:selectedBatchId,conditionType:'damaged',quantityBase:double.parse(qty.text),reason:reason.text,createdBy:(widget.user['id'] as num?)?.toInt()??1);
         await refresh();
       }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     }
     qty.dispose();reason.dispose();
   }
-  Future<void> writeOffDamaged(Map<String,Object?> p)async{
-    final qty=TextEditingController();
-    final reason=TextEditingController();
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text(tr('اعتماد إتلاف كمية تالفة','Approve damaged stock write-off','Approuver la sortie du stock endommagé')),
+
+  Future<void> writeOffInventoryCondition(Map<String,Object?> p,String conditionType) async {
+    final batches=await db.productBatchBalances(p['id'] as int);
+    final usable=batches.where((b){
+      final available=(b['remaining_quantity_base'] as num).toDouble();
+      if(available<=0.000001)return false;
+      if(conditionType=='expired'){
+        final expiry=DateTime.tryParse(b['expiry_date']?.toString()??'');
+        final now=DateTime.now();
+        return expiry!=null && expiry.isBefore(DateTime(now.year,now.month,now.day));
+      }
+      return true;
+    }).toList();
+    if(usable.isEmpty){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('لا توجد دفعات مطابقة للاستبعاد','No eligible batches to write off','Aucun lot admissible à sortir'))));return;}
+    final qty=TextEditingController(),reason=TextEditingController();
+    int? selectedBatchId=usable.first['id'] as int;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setDialog)=>AlertDialog(
+      title:Text(conditionType=='expired'?tr('استبعاد مخزون منتهي الصلاحية','Write off expired stock','Sortir le stock expiré'):tr('اعتماد إتلاف كمية تالفة','Approve damaged stock write-off','Approuver la sortie du stock endommagé')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         Text('${p['name']} · ${p['base_unit_name']}'),
-        Text('${tr('التالف المسجل','Flagged damaged','Endommagé signalé')}: ${p['damaged_flagged_base']}'),
+        if(conditionType=='damaged')Text('${tr('التالف المسجل','Flagged damaged','Endommagé signalé')}: ${p['damaged_flagged_base']}'),
+        DropdownButtonFormField<int>(
+          value:selectedBatchId,isExpanded:true,
+          decoration:InputDecoration(labelText:tr('دفعة المنتج','Product batch','Lot du produit')),
+          items:usable.map((b)=>DropdownMenuItem(value:b['id'] as int,child:Text('#${b['id']} · ${b['expiry_date']??tr('بلا صلاحية','No expiry','Sans date')} · ${(b['remaining_quantity_base'] as num).toStringAsFixed(3)}'))).toList(),
+          onChanged:(v)=>setDialog(()=>selectedBatchId=v),
+        ),
         TextField(controller:qty,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('الكمية المراد استبعادها','Quantity to write off','Quantité à sortir'))),
-        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب الإتلاف','Write-off reason','Motif de sortie'))),
+        TextField(controller:reason,decoration:InputDecoration(labelText:tr('سبب الاستبعاد','Write-off reason','Motif de sortie'))),
       ]),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد الإتلاف','Approve write-off','Approuver')))],
-    ));
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('اعتماد الاستبعاد','Approve write-off','Approuver')))],
+    )));
     if(ok==true){
       try{
-        await db.writeOffDamagedInventory(
-          productId:p['id'] as int,
-          quantityBase:double.parse(qty.text),
-          approvedBy:(widget.user['id'] as num?)?.toInt()??1,
-          reason:reason.text,
-        );
+        if(selectedBatchId==null)throw StateError('Select a batch');
+        await db.writeOffDamagedInventory(productId:p['id'] as int,batchId:selectedBatchId!,quantityBase:double.parse(qty.text),approvedBy:(widget.user['id'] as num?)?.toInt()??1,reason:reason.text,conditionType:conditionType);
         await refresh();
-        if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم استبعاد التالف من المخزون','Damaged stock written off','Stock endommagé sorti du stock'))));
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم استبعاد الكمية وتسجيل أثرها المحاسبي','Quantity written off and accounting impact posted','Quantité sortie et impact comptable comptabilisé'))));
       }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     }
     qty.dispose();reason.dispose();
@@ -384,13 +410,16 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
                 Text('${tr('الرصيد الفعلي','Physical balance','Stock physique')}: $qty ${p['base_unit_name']}'),
                 Text('${tr('الصالح للصرف','Available to issue','Disponible à sortir')}: $available ${p['base_unit_name']}'),
                 if(damaged>0)Text('${tr('التالف المسجل','Flagged damaged','Endommagé signalé')}: $damaged ${p['base_unit_name']}'),
+                if(((p['expired_stock_base'] as num?)?.toDouble()??0)>0)Text('${tr('المنتهي المتبقي','Expired remaining','Stock expiré restant')}: ${(p['expired_stock_base'] as num).toStringAsFixed(3)} ${p['base_unit_name']}'),
+                if(((p['written_off_base'] as num?)?.toDouble()??0)>0)Text('${tr('إجمالي المستبعد','Total written off','Total sorti')}: ${(p['written_off_base'] as num).toStringAsFixed(3)} ${p['base_unit_name']}'),
                 if(p['nearest_expiry_date']!=null)Text('${tr('أقرب صلاحية','Nearest expiry','Expiration la plus proche')}: ${p['nearest_expiry_date']}'),
                 Text(label(state),style:TextStyle(fontWeight:FontWeight.w600,color:state=='good'?Colors.green:Colors.deepOrange)),
               ]),
               isThreeLine:true,
               trailing:Wrap(spacing:2,children:[
                 IconButton(tooltip:tr('تسجيل تالف','Flag damaged','Signaler endommagé'),icon:const Icon(Icons.report_problem_outlined),onPressed:()=>flagDamaged(p)),
-                if(damaged>0)IconButton(tooltip:tr('اعتماد استبعاد التالف','Approve write-off','Approuver la sortie'),icon:const Icon(Icons.delete_sweep_outlined),onPressed:()=>writeOffDamaged(p)),
+                if(damaged>0)IconButton(tooltip:tr('اعتماد استبعاد التالف','Approve write-off','Approuver la sortie'),icon:const Icon(Icons.delete_sweep_outlined),onPressed:()=>writeOffInventoryCondition(p,'damaged')),
+                if(state=='expired')IconButton(tooltip:tr('استبعاد المنتهي','Write off expired','Sortir les produits expirés'),icon:const Icon(Icons.event_busy_outlined),onPressed:()=>writeOffInventoryCondition(p,'expired')),
               ]),
             ));
           }),
