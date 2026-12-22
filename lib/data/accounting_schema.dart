@@ -47,6 +47,32 @@ Future<void> createAccountingSchema(DatabaseExecutor db) async {
   )''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_accounting_opening_lines_session ON accounting_opening_lines(session_id,account_code)');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_accounting_opening_lines_party ON accounting_opening_lines(party_type,party_id)');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_journal_lines_party ON accounting_journal_lines(party_type,party_id)');
+
+  await db.execute("""
+    CREATE TRIGGER IF NOT EXISTS trg_journal_line_party_validate_insert
+    BEFORE INSERT ON accounting_journal_lines
+    WHEN
+      (NEW.party_type IS NULL AND NEW.party_id IS NOT NULL) OR
+      (NEW.party_type IS NOT NULL AND NEW.party_id IS NULL) OR
+      (NEW.party_type='customer' AND NEW.account_code!='1200') OR
+      (NEW.party_type='supplier' AND NEW.account_code!='2100') OR
+      (NEW.party_type='customer' AND NOT EXISTS(SELECT 1 FROM customers WHERE id=NEW.party_id)) OR
+      (NEW.party_type='supplier' AND NOT EXISTS(SELECT 1 FROM suppliers WHERE id=NEW.party_id))
+    BEGIN SELECT RAISE(ABORT,'Invalid journal party dimension'); END
+  """);
+  await db.execute("""
+    CREATE TRIGGER IF NOT EXISTS trg_journal_line_party_validate_update
+    BEFORE UPDATE ON accounting_journal_lines
+    WHEN
+      (NEW.party_type IS NULL AND NEW.party_id IS NOT NULL) OR
+      (NEW.party_type IS NOT NULL AND NEW.party_id IS NULL) OR
+      (NEW.party_type='customer' AND NEW.account_code!='1200') OR
+      (NEW.party_type='supplier' AND NEW.account_code!='2100') OR
+      (NEW.party_type='customer' AND NOT EXISTS(SELECT 1 FROM customers WHERE id=NEW.party_id)) OR
+      (NEW.party_type='supplier' AND NOT EXISTS(SELECT 1 FROM suppliers WHERE id=NEW.party_id))
+    BEGIN SELECT RAISE(ABORT,'Invalid journal party dimension'); END
+  """);
 
   // Fixed-asset register only: depreciation/disposal posting is deliberately
   // disabled until its dedicated workflow and reconciliation tests are added.
