@@ -124,6 +124,7 @@ Future<void> createAccountingSchema(DatabaseExecutor db) async {
     {'account_code':'5000','name_ar':'المصروفات','name_en':'Expenses','name_fr':'Charges','account_type':'expense','normal_balance':'debit','parent_code':null},
     {'account_code':'5100','name_ar':'تكلفة البضاعة المباعة','name_en':'Cost of goods sold','name_fr':'Coût des marchandises vendues','account_type':'expense','normal_balance':'debit','parent_code':'5000'},
     {'account_code':'5200','name_ar':'مصروف الإهلاك','name_en':'Depreciation expense','name_fr':'Dotations aux amortissements','account_type':'expense','normal_balance':'debit','parent_code':'5000'},
+    {'account_code':'5300','name_ar':'مصروف الهدر والتالف والمنتهي','name_en':'Inventory write-off expense','name_fr':'Charges de pertes de stock','account_type':'expense','normal_balance':'debit','parent_code':'5000'},
   ];
   for (final account in accounts) {
     await db.insert('accounting_accounts', {
