@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 37,
+      version: 38,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -294,7 +294,9 @@ class WmsDatabase {
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_report_date ON documents(status,kind,approved_at)');
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_reference_status_kind ON documents(reference_document_id,status,kind)');
         }
-        if (oldVersion < 37) {
+        if (oldVersion < 38) {
+          // Re-run idempotent accounting schema creation to install journal
+          // integrity indexes and triggers on existing version-37 databases.
           await createAccountingSchema(db);
         }
       },
