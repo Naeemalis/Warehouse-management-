@@ -300,7 +300,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     if(ok==true){
       try{
         if(selectedBatchId==null)throw StateError('Select a batch');
-        await db.flagInventoryCondition(productId:p['id'] as int,batchId:selectedBatchId,conditionType:'damaged',quantityBase:double.parse(qty.text),reason:reason.text,createdBy:(widget.user['id'] as num?)?.toInt()??1);
+        await db.flagInventoryCondition(productId:p['id'] as int,batchId:selectedBatchId!,conditionType:'damaged',quantityBase:double.parse(qty.text),reason:reason.text,createdBy:(widget.user['id'] as num?)?.toInt()??1);
         await refresh();
       }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     }
