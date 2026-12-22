@@ -108,7 +108,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     final data = remainingRows.map((p) {
       final quantity = (p['stock_base'] as num?)?.toDouble() ?? 0;
       final damaged = (p['damaged_flagged_base'] as num?)?.toDouble() ?? 0;
-      final available = quantity - damaged;
+      final expired = (p['expired_stock_base'] as num?)?.toDouble() ?? 0;
+      final available = (quantity - damaged - expired).clamp(0.0, quantity);
       final expiry = p['nearest_expiry_date']?.toString() ?? '—';
       return <String>[
         label(status(p)),
@@ -421,7 +422,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
             final state=status(p);
             final qty=(p['stock_base'] as num?)?.toDouble()??0;
             final damaged=(p['damaged_flagged_base'] as num?)?.toDouble()??0;
-            final available=qty-damaged;
+            final expired=(p['expired_stock_base'] as num?)?.toDouble()??0;
+            final available=(qty-damaged-expired).clamp(0.0,qty);
             return Card(child:ListTile(
               title:Text('${p['name']}'),
               subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
