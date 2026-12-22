@@ -25,6 +25,8 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   int cashOpening=0,cashIn=0,cashOut=0,cashClosing=0;
   int inventoryOpeningValue=0,inventoryClosingValue=0;
   int inventoryOpeningProducts=0,inventoryClosingProducts=0;
+  double expiredRemainingQty=0,damagedWrittenOffQty=0,expiredWrittenOffQty=0;
+  int inventoryWriteOffCost=0;
   bool get ar=>widget.language=='ar';
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String get day=>'${selected.year.toString().padLeft(4,'0')}-${selected.month.toString().padLeft(2,'0')}-${selected.day.toString().padLeft(2,'0')}';
@@ -34,6 +36,11 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   Future<int> _sum(Database database,String sql,List<Object?> args)async{
     final rows=await database.rawQuery(sql,args);
     return (rows.first.values.first as num?)?.round()??0;
+  }
+
+  Future<double> _sumDouble(Database database,String sql,List<Object?> args)async{
+    final rows=await database.rawQuery(sql,args);
+    return (rows.first.values.first as num?)?.toDouble()??0;
   }
 
   Future<int> _inventoryValue(Database database,String asOf)async{
@@ -125,6 +132,40 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         SELECT COALESCE(SUM(amount_minor),0) FROM cashbox_transactions
         WHERE transaction_type='salary_payment' AND direction='OUT' AND substr(created_at,1,10)=?
       """,[day]);
+      damagedWrittenOffQty=await _sumDouble(database,"""
+        SELECT COALESCE(SUM(quantity_base),0) FROM hr_inventory_condition_events
+        WHERE action='write_off' AND condition_type='damaged'
+          AND substr(COALESCE(approved_at,created_at),1,10)=?
+      """,[day]);
+      expiredWrittenOffQty=await _sumDouble(database,"""
+        SELECT COALESCE(SUM(quantity_base),0) FROM hr_inventory_condition_events
+        WHERE action='write_off' AND condition_type='expired'
+          AND substr(COALESCE(approved_at,created_at),1,10)=?
+      """,[day]);
+      inventoryWriteOffCost=await _sum(database,"""
+        SELECT COALESCE(SUM(jl.debit_minor),0)
+        FROM accounting_journal_lines jl
+        JOIN accounting_journals j ON j.id=jl.journal_id
+        WHERE jl.account_code='5300' AND j.status='posted'
+          AND j.source_type='inventory_write_off' AND j.entry_date=?
+      """,[day]);
+      expiredRemainingQty=await _sumDouble(database,"""
+        SELECT COALESCE(SUM(b.received_quantity_base-COALESCE((
+          SELECT SUM(CASE WHEN m.direction='OUT' THEN a.quantity_base
+            WHEN m.direction='IN' AND d.kind IN ('return_in','adjustment') THEN -a.quantity_base
+            ELSE 0 END)
+          FROM stock_movement_allocations a
+          JOIN stock_movements m ON m.id=a.stock_movement_id
+          JOIN documents d ON d.id=m.document_id
+          WHERE a.batch_id=b.id AND d.status='approved'
+            AND substr(COALESCE(d.approved_at,d.created_at),1,10)<=?
+        ),0)),0)
+        FROM stock_batches b
+        JOIN documents bd ON bd.id=b.receipt_document_id
+        WHERE b.expiry_date IS NOT NULL AND b.expiry_date<?
+          AND bd.status='approved'
+          AND substr(COALESCE(bd.approved_at,bd.created_at),1,10)<=?
+      """,[day,day,day]);
       final seed=await database.query('app_settings',columns:['setting_value'],where:'setting_key=?',whereArgs:['cashbox_opening_balance_minor'],limit:1);
       final seedValue=seed.isEmpty?0:(int.tryParse(seed.first['setting_value'] as String)??0);
       final cashBefore=await _sum(database,"""
@@ -142,7 +183,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       """,[day]);
       cashClosing=cashOpening+cashIn-cashOut;
       grossProfit=(sales-customerReturns)-cogs;
-      netProfit=grossProfit-operatingExpenses-salaryPayments;
+      netProfit=grossProfit-operatingExpenses-salaryPayments-inventoryWriteOffCost;
       inventoryOpeningValue=await _inventoryValue(database,prior);
       inventoryClosingValue=await _inventoryValue(database,day);
       inventoryOpeningProducts=await _inventoryProductCount(database,prior);
@@ -481,6 +522,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         tr('مجمل الربح','Gross profit','Marge brute'),grossProfit,
         tr('المصروفات التشغيلية','Operating expenses','Charges d’exploitation'),operatingExpenses,
         tr('الرواتب المدفوعة','Payroll paid','Salaires payés'),salaryPayments,
+        tr('مصروف استبعاد الهدر والمنتهي','Inventory write-off expense','Charges de pertes de stock'),inventoryWriteOffCost,
         tr('صافي نتيجة اليوم','Daily net result','Résultat net du jour'),netProfit],
       [tr('ثانياً: المشتريات والموردون','2. Purchases & suppliers','2. Achats et fournisseurs'),
         tr('فواتير المشتريات المعتمدة','Approved purchase invoices','Factures d’achat approuvées'),purchases,
@@ -496,7 +538,10 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         tr('قيمة مخزون أول اليوم','Opening inventory value','Valeur du stock initial'),inventoryOpeningValue,
         tr('قيمة مخزون آخر اليوم','Closing inventory value','Valeur du stock final'),inventoryClosingValue,
         tr('عدد المنتجات أول اليوم','Products at opening','Produits à l’ouverture'),inventoryOpeningProducts,
-        tr('عدد المنتجات آخر اليوم','Products at closing','Produits à la clôture'),inventoryClosingProducts],
+        tr('عدد المنتجات آخر اليوم','Products at closing','Produits à la clôture'),inventoryClosingProducts,
+        tr('المنتهي المتبقي حتى نهاية اليوم (وحدة أساسية)','Expired stock remaining at day end (base units)','Stock expiré restant en fin de journée (unités de base)'),expiredRemainingQty.toStringAsFixed(3),
+        tr('الهدر والتالف المستبعد اليوم (وحدة أساسية)','Damaged stock written off today (base units)','Stock endommagé sorti aujourd’hui (unités de base)'),damagedWrittenOffQty.toStringAsFixed(3),
+        tr('المنتهي المستبعد اليوم (وحدة أساسية)','Expired stock written off today (base units)','Stock expiré sorti aujourd’hui (unités de base)'),expiredWrittenOffQty.toStringAsFixed(3)],
     ];
     pdf.addPage(pw.MultiPage(
       maxPages:1000,
