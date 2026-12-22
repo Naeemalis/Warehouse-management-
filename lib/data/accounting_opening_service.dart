@@ -105,6 +105,8 @@ extension WmsAccountingOpeningApproval on WmsDatabase {
         journalLines.add({
           'account_code': code,
           'account_name_snapshot': accounts.first['name_ar'] as String,
+          'party_type': partyType,
+          'party_id': partyId,
           'debit_minor': debit,
           'credit_minor': credit,
           'description': line['description'] ?? line['asset_reference'],
