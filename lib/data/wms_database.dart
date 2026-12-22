@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 38,
+      version: 39,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -297,6 +297,17 @@ class WmsDatabase {
         if (oldVersion < 38) {
           // Re-run idempotent accounting schema creation to install journal
           // integrity indexes and triggers on existing version-37 databases.
+          await createAccountingSchema(db);
+        }
+        if (oldVersion < 39) {
+          // Preserve existing journal history while adding party dimensions.
+          final journalColumns = await db.rawQuery('PRAGMA table_info(accounting_journal_lines)');
+          if (!journalColumns.any((row) => row['name'] == 'party_type')) {
+            await db.execute("ALTER TABLE accounting_journal_lines ADD COLUMN party_type TEXT CHECK(party_type IN ('customer','supplier'))");
+          }
+          if (!journalColumns.any((row) => row['name'] == 'party_id')) {
+            await db.execute('ALTER TABLE accounting_journal_lines ADD COLUMN party_id INTEGER');
+          }
           await createAccountingSchema(db);
         }
       },
