@@ -41,6 +41,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     });
     if(selectedSessionId!=null) await _loadStocktakeLines(selectedSessionId!);
   }
+  double get totalExpiredStockBase=>rows.fold<double>(0,(sum,p)=>sum+((p['expired_stock_base'] as num?)?.toDouble()??0));
+  double get totalWrittenOffBase=>rows.fold<double>(0,(sum,p)=>sum+((p['written_off_base'] as num?)?.toDouble()??0));
   String status(Map<String,Object?> p){
     final qty=(p['stock_base'] as num?)?.toDouble()??0;
     final min=(p['min_stock_base'] as num?)?.toDouble()??0;
@@ -96,6 +98,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
       tr('الحالة','Status','État'),
       tr('أقرب صلاحية','Nearest expiry','Expiration la plus proche'),
       tr('التالف','Damaged','Endommagé'),
+      tr('المنتهي المتبقي','Expired remaining','Stock expiré restant'),
+      tr('المستبعد','Written off','Sorti'),
       tr('الصالح للصرف','Available','Disponible'),
       tr('الرصيد المتبقي','Remaining','Restant'),
       tr('الوحدة','Unit','Unité'),
@@ -110,6 +114,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
         label(status(p)),
         expiry,
         damaged.toStringAsFixed(3),
+        ((p['expired_stock_base'] as num?)?.toDouble()??0).toStringAsFixed(3),
+        ((p['written_off_base'] as num?)?.toDouble()??0).toStringAsFixed(3),
         available.toStringAsFixed(3),
         quantity.toStringAsFixed(3),
         p['base_unit_name']?.toString() ?? '',
@@ -203,9 +209,10 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
             cellPadding:const pw.EdgeInsets.symmetric(horizontal:4,vertical:4),
             columnWidths:{
               0:const pw.FlexColumnWidth(1.5),1:const pw.FlexColumnWidth(1.5),
-              2:const pw.FlexColumnWidth(1),3:const pw.FlexColumnWidth(1.1),
-              4:const pw.FlexColumnWidth(1.1),5:const pw.FlexColumnWidth(1),
-              6:const pw.FlexColumnWidth(2.2),
+              2:const pw.FlexColumnWidth(1),3:const pw.FlexColumnWidth(1),
+              4:const pw.FlexColumnWidth(1),5:const pw.FlexColumnWidth(1.1),
+              6:const pw.FlexColumnWidth(1.1),7:const pw.FlexColumnWidth(1),
+              8:const pw.FlexColumnWidth(2.2),
             }),
       ],
     ));
@@ -398,6 +405,17 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
             for(final item in <String>['all','low','empty','near','expired','stagnant','damaged'])
               ChoiceChip(label:Text(item=='all'?tr('الكل','All','Tout'):label(item)),selected:filter==item,onSelected:(_)=>setState(()=>filter=item)),
           ]),
+          const SizedBox(height:8),
+          Card(child:Padding(padding:const EdgeInsets.all(12),child:Wrap(spacing:20,runSpacing:10,children:[
+            Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(tr('إجمالي المنتهي المتبقي','Expired stock remaining','Stock expiré restant')),
+              Text(totalExpiredStockBase.toStringAsFixed(3),style:Theme.of(context).textTheme.titleLarge),
+            ]),
+            Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(tr('إجمالي الكميات المستبعدة','Total quantities written off','Quantités totales sorties')),
+              Text(totalWrittenOffBase.toStringAsFixed(3),style:Theme.of(context).textTheme.titleLarge),
+            ]),
+          ]))),
           const SizedBox(height:8),
           ...rows.where((p)=>filter=='all'||status(p)==filter).map((p){
             final state=status(p);
