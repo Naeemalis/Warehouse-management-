@@ -295,8 +295,18 @@ class WmsDatabase {
           await db.execute('CREATE INDEX IF NOT EXISTS idx_documents_reference_status_kind ON documents(reference_document_id,status,kind)');
         }
         if (oldVersion < 38) {
-          // Re-run idempotent accounting schema creation to install journal
-          // integrity indexes and triggers on existing version-37 databases.
+          // Ensure party dimensions exist before accounting schema indexes use them.
+          final journalTable=await db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='accounting_journal_lines'");
+          if(journalTable.isNotEmpty) {
+            final journalColumns=await db.rawQuery('PRAGMA table_info(accounting_journal_lines)');
+            if(!journalColumns.any((row)=>row['name']=='party_type')) {
+              await db.execute("ALTER TABLE accounting_journal_lines ADD COLUMN party_type TEXT CHECK(party_type IN ('customer','supplier'))");
+            }
+            if(!journalColumns.any((row)=>row['name']=='party_id')) {
+              await db.execute('ALTER TABLE accounting_journal_lines ADD COLUMN party_id INTEGER');
+            }
+          }
           await createAccountingSchema(db);
         }
         if (oldVersion < 39) {
