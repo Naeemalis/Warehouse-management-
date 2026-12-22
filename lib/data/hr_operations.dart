@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import 'wms_database.dart';
+import '../domain/inventory_valuation.dart';
 
 String _hrPinHash(String salt, String value) => sha256.convert(utf8.encode('$salt:$value')).toString();
 String _hrPinSalt() => List<int>.generate(16, (_) => Random.secure().nextInt(256)).map((v) => v.toRadixString(16).padLeft(2,'0')).join();
@@ -773,8 +774,9 @@ extension WmsHrOperations on WmsDatabase {
       if(unitCost<=0 || factor<=0) {
         throw StateError('The selected batch has no positive recorded unit cost; financial write-off was blocked');
       }
-      final costMinor=(quantityBase*unitCost/factor).round();
-      if(costMinor<=0) throw StateError('Calculated write-off cost is zero; review the batch cost');
+      final costMinor=calculateInventoryWriteOffCostMinor(
+        quantityBase:quantityBase,unitCostMinor:unitCost,factorToBase:factor,
+      );
       final now=DateTime.now().toIso8601String();
       final documentId=await txn.insert('documents',{
         'document_no':'INV-WO-${DateTime.now().microsecondsSinceEpoch}',
