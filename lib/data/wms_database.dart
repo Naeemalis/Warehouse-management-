@@ -309,7 +309,8 @@ class WmsDatabase {
             await db.execute('ALTER TABLE accounting_journal_lines ADD COLUMN party_id INTEGER');
           }
           await createAccountingSchema(db);
-        }        if (oldVersion < 40) {
+        }
+        if (oldVersion < 40) {
           await createAccountingSchema(db);
           await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_accounting_inventory_writeoff_source ON accounting_journals(source_type,source_id) WHERE source_type='inventory_write_off' AND source_id IS NOT NULL");
         }
@@ -540,6 +541,7 @@ class WmsDatabase {
     await _createUserSessionSchema(db);
     await createHrSchema(db);
     await createAccountingSchema(db);
+    await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_accounting_inventory_writeoff_source ON accounting_journals(source_type,source_id) WHERE source_type='inventory_write_off' AND source_id IS NOT NULL");
     await createStocktakeSchema(db);
     await createDeviceSyncSchema(db);
     await createOpeningStockSchema(db);
