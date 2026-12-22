@@ -627,7 +627,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
                 Wrap(spacing:8,runSpacing:8,children:[
                   OutlinedButton.icon(onPressed:()=>chooseStockRange(start:true),icon:const Icon(Icons.calendar_today),label:Text('${tr('من','From','Du')}: $rangeFrom')),
                   OutlinedButton.icon(onPressed:()=>chooseStockRange(start:false),icon:const Icon(Icons.event),label:Text('${tr('إلى','To','Au')}: $rangeUntil')),
-                  TextButton(onPressed:()async{final now=DateTime.now();setState((){rangeStart=now;rangeEnd=now;});await loadStockMovementReport();},child:Text(tr('اليوم','Today','Aujourd’hui'))),
+                  TextButton(onPressed:()async{final now=DateTime.now();setState((){rangeStart=now;rangeEnd=now;});await loadStockMovementReport(force:true);},child:Text(tr('اليوم','Today','Aujourd’hui'))),
                 ]),
                 const SizedBox(height:6),
                 if(stockReportLoading) const LinearProgressIndicator()
