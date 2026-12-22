@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 39,
+      version: 40,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -298,6 +298,10 @@ class WmsDatabase {
           // Re-run idempotent accounting schema creation to install journal
           // integrity indexes and triggers on existing version-37 databases.
           await createAccountingSchema(db);
+        }
+        if (oldVersion < 40) {
+          await createAccountingSchema(db);
+          await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_accounting_inventory_writeoff_source ON accounting_journals(source_type,source_id) WHERE source_type='inventory_write_off' AND source_id IS NOT NULL");
         }
         if (oldVersion < 39) {
           // Preserve existing journal history while adding party dimensions.
