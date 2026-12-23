@@ -65,7 +65,7 @@ void main() {
   });
 
   test('accepts an outbound envelope matching the authenticated device', () {
-    expect(config().validateOutbound(offer), returnsNormally);
+    expect(() => config().validateOutbound(offer()), returnsNormally);
   });
 
   test('rejects an outbound envelope for another tenant', () {
