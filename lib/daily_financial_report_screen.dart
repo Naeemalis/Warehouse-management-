@@ -251,16 +251,22 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
               AND x.direction='OUT' AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
               THEN x.allocated_cost ELSE 0 END) issued_cost,
             SUM(CASE
-              WHEN x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.quantity_base
-              WHEN x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.quantity_base
+              WHEN x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+                AND x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.quantity_base
+              WHEN x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+                AND x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.quantity_base
               ELSE 0 END) sold_base,
             SUM(CASE
-              WHEN x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.allocated_cost
-              WHEN x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.allocated_cost
+              WHEN x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+                AND x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.allocated_cost
+              WHEN x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+                AND x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.allocated_cost
               ELSE 0 END) sold_cost,
             SUM(CASE
-              WHEN x.kind='issue' AND x.document_type='sale' THEN x.entered_quantity*x.unit_price_minor
-              WHEN x.kind='return_in' AND x.party_type='customer' THEN -x.entered_quantity*x.unit_price_minor
+              WHEN x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+                AND x.kind='issue' AND x.document_type='sale' THEN x.entered_quantity*x.unit_price_minor
+              WHEN x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+                AND x.kind='return_in' AND x.party_type='customer' THEN -x.entered_quantity*x.unit_price_minor
               ELSE 0 END) sales_value
           FROM movement_cost x
           WHERE x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
