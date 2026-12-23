@@ -154,7 +154,7 @@ extension WmsStocktakeOperations on WmsDatabase {
           final receipt=await txn.rawQuery("""
             SELECT l.unit_price_minor,l.factor_to_base_snapshot
             FROM document_lines l JOIN documents d ON d.id=l.document_id
-            WHERE l.product_id=? AND d.kind IN ('receipt','purchase','opening_stock')
+            WHERE l.product_id=? AND d.kind='receipt'
               AND l.unit_price_minor>0 AND l.factor_to_base_snapshot>0
             ORDER BY d.created_at DESC,l.id DESC LIMIT 1
           """,[productId]);
@@ -241,11 +241,6 @@ extension WmsStocktakeOperations on WmsDatabase {
             'receipt_document_line_id':lineId,'expiry_date':null,
             'received_quantity_base':quantity,'received_quantity':quantity,
             'unit_name_snapshot':baseUnit,'factor_to_base_snapshot':1.0,'created_at':now,
-          });
-          await txn.insert('stock_movement_allocations',{
-            'stock_movement_id':movementId,'batch_id':batchId,
-            'quantity_base':quantity,'entered_quantity':quantity,
-            'unit_name_snapshot':baseUnit,'factor_to_base_snapshot':1.0,
           });
         }else{
           final batches=await txn.rawQuery("""
