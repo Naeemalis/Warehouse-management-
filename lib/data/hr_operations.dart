@@ -684,6 +684,7 @@ extension WmsHrOperations on WmsDatabase {
           WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END)
           FROM hr_inventory_condition_events c
           WHERE c.product_id=p.id AND c.condition_type='damaged'),0) AS damaged_flagged_base,
+        COALESCE((SELECT SUM(CASE WHEN action='flag' THEN quantity_base WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END) FROM hr_inventory_condition_events c WHERE c.product_id=p.id AND c.condition_type='waste'),0) AS waste_flagged_base,
         COALESCE((SELECT SUM(b.received_quantity_base-COALESCE((
           SELECT SUM(CASE WHEN sm.direction='OUT' THEN a.quantity_base
             WHEN sm.direction='IN' AND sd.kind IN ('return_in','adjustment') THEN -a.quantity_base
@@ -716,7 +717,7 @@ extension WmsHrOperations on WmsDatabase {
     String conditionType = 'damaged',
   }) async {
     if (quantityBase <= 0) throw ArgumentError('Quantity must be greater than zero');
-    if (!['damaged','expired'].contains(conditionType)) {
+    if (!['damaged','waste','expired'].contains(conditionType)) {
       throw ArgumentError('Only damaged or expired stock can be written off');
     }
     if (reason.trim().isEmpty) throw ArgumentError('A write-off reason is required');
@@ -756,8 +757,8 @@ extension WmsHrOperations on WmsDatabase {
           SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
             WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
           FROM hr_inventory_condition_events
-          WHERE product_id=? AND batch_id=? AND condition_type='damaged'
-        ''',[productId,batchId]);
+          WHERE product_id=? AND batch_id=? AND condition_type=?
+        ''',[productId,batchId,conditionType]);
         final flagged=(flaggedRows.first['flagged'] as num).toDouble();
         if(quantityBase>flagged+0.000001) {
           throw StateError('Write-off quantity exceeds the damaged quantity recorded for this batch');
@@ -847,7 +848,7 @@ extension WmsHrOperations on WmsDatabase {
     required String reason,
     required int createdBy,
   }) async {
-    if (!['damaged','stagnant','expired','near_expiry','good'].contains(conditionType)) {
+    if (!['damaged','waste','stagnant','expired','near_expiry','good'].contains(conditionType)) {
       throw ArgumentError('Invalid inventory condition');
     }
     if (quantityBase <= 0) throw ArgumentError('Quantity must be greater than zero');
