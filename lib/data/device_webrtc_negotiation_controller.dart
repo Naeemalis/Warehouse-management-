@@ -10,6 +10,7 @@ enum DeviceWebRtcNegotiationState {
   idle,
   negotiating,
   sdpNegotiated,
+  connected,
   closed,
   failed,
 }
@@ -18,8 +19,12 @@ enum DeviceWebRtcNegotiationState {
 ///
 /// A concrete flutter_webrtc adapter can implement this interface after the
 /// platform API is verified. No business data is exposed by this contract.
+enum DeviceWebRtcDataChannelState { connecting, open, closing, closed }
+
 abstract interface class DeviceWebRtcPeerConnectionPort {
   Stream<DeviceWebRtcIceCandidate> get localIceCandidates;
+
+  Stream<DeviceWebRtcDataChannelState> get dataChannelStateChanges;
 
   Future<void> createDataChannel({
     required String label,
@@ -76,9 +81,11 @@ class DeviceWebRtcNegotiationController {
 
   StreamSubscription<DeviceSignalingMessage>? _signalingSubscription;
   StreamSubscription<DeviceWebRtcIceCandidate>? _iceSubscription;
+  StreamSubscription<DeviceWebRtcDataChannelState>? _dataChannelSubscription;
   Future<void> _messageTail = Future<void>.value();
   DeviceWebRtcNegotiationState _state = DeviceWebRtcNegotiationState.idle;
   bool _remoteDescriptionSet = false;
+  bool _dataChannelOpen = false;
   bool _closing = false;
   Future<void>? _disposeFuture;
 
@@ -102,6 +109,10 @@ class DeviceWebRtcNegotiationController {
     );
     _iceSubscription = peerConnection.localIceCandidates.listen(
       (candidate) => _queueOperation(() => _sendIceCandidate(candidate)),
+      onError: _fail,
+    );
+    _dataChannelSubscription = peerConnection.dataChannelStateChanges.listen(
+      _handleDataChannelState,
       onError: _fail,
     );
 
@@ -136,7 +147,8 @@ class DeviceWebRtcNegotiationController {
   Future<void> _handleInboundMessage(DeviceSignalingMessage message) async {
     if (_closing || _state == DeviceWebRtcNegotiationState.closed) return;
     if (_state != DeviceWebRtcNegotiationState.negotiating &&
-        _state != DeviceWebRtcNegotiationState.sdpNegotiated) {
+        _state != DeviceWebRtcNegotiationState.sdpNegotiated &&
+        _state != DeviceWebRtcNegotiationState.connected) {
       throw StateError('Signaling arrived outside an active negotiation.');
     }
 
@@ -171,7 +183,7 @@ class DeviceWebRtcNegotiationController {
         }
         await peerConnection.setLocalDescription(type: 'answer', sdp: answer);
         await _sendSdp(DeviceSignalingMessageType.answer, answer);
-        _setState(DeviceWebRtcNegotiationState.sdpNegotiated);
+        _markSdpNegotiated();
       case DeviceSignalingMessageType.answer:
         if (context.role != DeviceWebRtcRole.offerer ||
             _remoteDescriptionSet) {
@@ -183,11 +195,37 @@ class DeviceWebRtcNegotiationController {
         );
         _remoteDescriptionSet = true;
         await iceQueue.flush(peerConnection.addIceCandidate);
-        _setState(DeviceWebRtcNegotiationState.sdpNegotiated);
+        _markSdpNegotiated();
       case DeviceSignalingMessageType.close:
         _closing = true;
         _setState(DeviceWebRtcNegotiationState.closed);
         await _disposeResources();
+    }
+  }
+
+  void _markSdpNegotiated() {
+    _setState(_dataChannelOpen
+        ? DeviceWebRtcNegotiationState.connected
+        : DeviceWebRtcNegotiationState.sdpNegotiated);
+  }
+
+  void _handleDataChannelState(DeviceWebRtcDataChannelState next) {
+    if (_closing || _state == DeviceWebRtcNegotiationState.closed ||
+        _state == DeviceWebRtcNegotiationState.failed) {
+      return;
+    }
+    if (next == DeviceWebRtcDataChannelState.open) {
+      _dataChannelOpen = true;
+      if (_state == DeviceWebRtcNegotiationState.sdpNegotiated) {
+        _setState(DeviceWebRtcNegotiationState.connected);
+      }
+      return;
+    }
+    if (next == DeviceWebRtcDataChannelState.closed) {
+      _dataChannelOpen = false;
+      _closing = true;
+      _setState(DeviceWebRtcNegotiationState.closed);
+      unawaited(_disposeResources());
     }
   }
 
@@ -196,7 +234,8 @@ class DeviceWebRtcNegotiationController {
   ) async {
     if (_closing ||
         (_state != DeviceWebRtcNegotiationState.negotiating &&
-            _state != DeviceWebRtcNegotiationState.sdpNegotiated)) {
+            _state != DeviceWebRtcNegotiationState.sdpNegotiated &&
+            _state != DeviceWebRtcNegotiationState.connected)) {
       return;
     }
     candidate.validate();
@@ -261,7 +300,8 @@ class DeviceWebRtcNegotiationController {
 
     try {
       if (_state == DeviceWebRtcNegotiationState.negotiating ||
-          _state == DeviceWebRtcNegotiationState.sdpNegotiated) {
+          _state == DeviceWebRtcNegotiationState.sdpNegotiated ||
+          _state == DeviceWebRtcNegotiationState.connected) {
         await _send(type: DeviceSignalingMessageType.close);
       }
     } finally {
@@ -291,6 +331,7 @@ class DeviceWebRtcNegotiationController {
   Future<void> _disposeResourcesOnce() async {
     await _signalingSubscription?.cancel();
     await _iceSubscription?.cancel();
+    await _dataChannelSubscription?.cancel();
     iceQueue.clear();
     signalingGuard.clear();
     try {

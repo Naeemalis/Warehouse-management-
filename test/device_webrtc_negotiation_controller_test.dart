@@ -33,6 +33,8 @@ class FakeSignaling implements DeviceSignalingClient {
 class FakePeerConnection implements DeviceWebRtcPeerConnectionPort {
   final StreamController<DeviceWebRtcIceCandidate> localCandidates =
       StreamController<DeviceWebRtcIceCandidate>.broadcast();
+  final StreamController<DeviceWebRtcDataChannelState> channelStates =
+      StreamController<DeviceWebRtcDataChannelState>.broadcast();
   final List<String> operations = [];
   final List<DeviceWebRtcIceCandidate> addedCandidates = [];
   bool closed = false;
@@ -40,6 +42,9 @@ class FakePeerConnection implements DeviceWebRtcPeerConnectionPort {
   @override
   Stream<DeviceWebRtcIceCandidate> get localIceCandidates =>
       localCandidates.stream;
+  @override
+  Stream<DeviceWebRtcDataChannelState> get dataChannelStateChanges =>
+      channelStates.stream;
   @override
   Future<void> createDataChannel({
     required String label,
@@ -156,6 +161,7 @@ void main() {
     await controller.close();
     await signaling.incoming.close();
     await peer.localCandidates.close();
+    await peer.channelStates.close();
   });
 
   test('offerer applies answer and queued ICE only after remote SDP', () async {
@@ -243,6 +249,36 @@ void main() {
     await signaling.incoming.close();
     await peer.localCandidates.close();
   });
+  test('connection is connected only after the data channel opens', () async {
+    final signaling = FakeSignaling();
+    final peer = FakePeerConnection();
+    final controller = DeviceWebRtcNegotiationController(
+      context: makeContext(DeviceWebRtcRole.offerer),
+      signaling: signaling,
+      peerConnection: peer,
+      messageIdFactory: () => 'local-connected-test',
+    );
+    await controller.start();
+
+    signaling.incoming.add(inbound(
+      receiverRole: DeviceWebRtcRole.offerer,
+      type: DeviceSignalingMessageType.answer,
+      messageId: 'remote-answer-connected',
+      description: 'v=0 answer',
+    ));
+    await drainMicrotasks();
+
+    expect(controller.state, DeviceWebRtcNegotiationState.sdpNegotiated);
+    peer.channelStates.add(DeviceWebRtcDataChannelState.open);
+    await drainMicrotasks();
+    expect(controller.state, DeviceWebRtcNegotiationState.connected);
+
+    await controller.close();
+    await signaling.incoming.close();
+    await peer.localCandidates.close();
+    await peer.channelStates.close();
+  });
+
   test('inbound close emits closed before closing state stream', () async {
     final signaling = FakeSignaling();
     final peer = FakePeerConnection();
