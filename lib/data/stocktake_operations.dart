@@ -1,4 +1,5 @@
 import 'wms_database.dart';
+import '../domain/inventory_valuation.dart';
 
 extension WmsStocktakeOperations on WmsDatabase {
   Future<int> createStocktakeSession({required int createdBy,String? notes}) async {
@@ -111,7 +112,7 @@ extension WmsStocktakeOperations on WmsDatabase {
       }
       final lines=await txn.query('stocktake_lines',where:'session_id=?',whereArgs:[sessionId],orderBy:'product_id');
       if(lines.isEmpty || lines.any((l)=>l['counted_quantity_base']==null)) throw StateError('Count every product before preparing the adjustment');
-      double shortageExact=0,surplusExact=0;
+      int shortageCostMinor=0,surplusCostMinor=0;
       final now=DateTime.now().toIso8601String();
       final reviewId=await txn.insert('stocktake_adjustment_reviews',{
         'session_id':sessionId,'status':'reviewed','created_by':preparedBy,'created_at':now,
@@ -138,7 +139,7 @@ extension WmsStocktakeOperations on WmsDatabase {
           'review_id':reviewId,'stocktake_line_id':line['id'],
           'variance_quantity_base':variance,'cost_minor':0,'valuation_method':method,
         });
-        double lineExact=0;
+        int lineCostMinor=0;
         if(isShortage){
           final batches=await txn.rawQuery("""
             SELECT b.*,
@@ -170,7 +171,9 @@ extension WmsStocktakeOperations on WmsDatabase {
             if(unitPrice<=0 || !factor.isFinite || factor<=0) throw StateError('No valid recorded FIFO cost for product #$productId, batch #${batch['id']}');
             final entered=take/factor;
             final extended=entered*unitPrice;
-            lineExact+=extended;
+            lineCostMinor+=calculateInventoryWriteOffCostMinor(
+              quantityBase:take,unitCostMinor:unitPrice,factorToBase:factor,
+            );
             await txn.insert('stocktake_adjustment_review_allocations',{
               'review_line_id':reviewLineId,'batch_id':batch['id'],
               'source_document_line_id':batch['receipt_document_line_id'],
@@ -181,7 +184,7 @@ extension WmsStocktakeOperations on WmsDatabase {
             remaining-=take;
           }
           if(remaining>0.000001) throw StateError('FIFO batches do not cover the shortage for product #$productId');
-          shortageExact+=lineExact;
+          shortageCostMinor+=lineCostMinor;
         }else{
           final receipts=await txn.rawQuery("""
             SELECT l.id source_document_line_id,l.unit_price_minor,l.factor_to_base_snapshot,
@@ -198,24 +201,25 @@ extension WmsStocktakeOperations on WmsDatabase {
           final unitName=receipt['unit_name_snapshot'] as String;
           if(unitPrice<=0 || !factor.isFinite || factor<=0) throw StateError('Invalid latest receipt cost for surplus product #$productId');
           final entered=variance/factor;
-          lineExact=entered*unitPrice;
+          final extended=entered*unitPrice;
+          lineCostMinor=calculateInventoryWriteOffCostMinor(
+            quantityBase:variance,unitCostMinor:unitPrice,factorToBase:factor,
+          );
           await txn.insert('stocktake_adjustment_review_allocations',{
             'review_line_id':reviewLineId,'batch_id':null,
             'source_document_line_id':receipt['source_document_line_id'],
             'quantity_base':variance,'entered_quantity':entered,
             'unit_name_snapshot':unitName,'factor_to_base_snapshot':factor,
-            'unit_price_minor':unitPrice,'extended_cost_minor':lineExact,
+            'unit_price_minor':unitPrice,'extended_cost_minor':extended,
           });
-          surplusExact+=lineExact;
+          surplusCostMinor+=lineCostMinor;
         }
-        final costMinor=lineExact.round();
-        if(costMinor<=0) throw StateError('Calculated adjustment cost is zero for product #$productId');
-        await txn.update('stocktake_adjustment_review_lines',{'cost_minor':costMinor},
+        await txn.update('stocktake_adjustment_review_lines',{'cost_minor':lineCostMinor},
           where:'id=?',whereArgs:[reviewLineId]);
       }
       await txn.update('stocktake_adjustment_reviews',{
-        'shortage_cost_minor':shortageExact.round(),
-        'surplus_cost_minor':surplusExact.round(),
+        'shortage_cost_minor':shortageCostMinor,
+        'surplus_cost_minor':surplusCostMinor,
       },where:'id=?',whereArgs:[reviewId]);
       return reviewId;
     });
