@@ -61,7 +61,7 @@ extension WmsStocktakeOperations on WmsDatabase {
     required int lineId,required double countedQuantityBase,
     required int countedBy,String? notes,
   }) async {
-    if(countedQuantityBase<0) throw ArgumentError('Counted quantity cannot be negative');
+    if(!countedQuantityBase.isFinite || countedQuantityBase<0) throw ArgumentError('Counted quantity must be a finite non-negative number');
     final db=await database;
     await db.transaction((txn) async {
       final rows=await txn.rawQuery("""
