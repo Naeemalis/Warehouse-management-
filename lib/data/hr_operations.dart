@@ -884,8 +884,8 @@ extension WmsHrOperations on WmsDatabase {
           SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
             WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
           FROM hr_inventory_condition_events
-          WHERE product_id=? AND batch_id=? AND condition_type IN ('damaged','waste')
-        ''',[productId,batchId]);
+          WHERE product_id=? AND batch_id=? AND condition_type=?
+        ''',[productId,batchId,conditionType]);
         final flagged=(flaggedRows.first['flagged'] as num).toDouble();
         if(quantityBase+flagged>available+0.000001) {
           throw StateError('Damaged or waste quantity exceeds the unclassified balance in this batch');
