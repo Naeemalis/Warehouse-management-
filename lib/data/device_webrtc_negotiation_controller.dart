@@ -79,7 +79,8 @@ class DeviceWebRtcNegotiationController {
   Future<void> _messageTail = Future<void>.value();
   DeviceWebRtcNegotiationState _state = DeviceWebRtcNegotiationState.idle;
   bool _remoteDescriptionSet = false;
-  bool _disposed = false;
+  bool _closing = false;
+  Future<void>? _disposeFuture;
 
   Stream<DeviceWebRtcNegotiationState> get stateChanges => _states.stream;
 
@@ -133,8 +134,10 @@ class DeviceWebRtcNegotiationController {
   }
 
   Future<void> _handleInboundMessage(DeviceSignalingMessage message) async {
-    if (_state != DeviceWebRtcNegotiationState.negotiating &&
-        _state != DeviceWebRtcNegotiationState.sdpNegotiated) {
+    if (_closing || _state == DeviceWebRtcNegotiationState.closed) return;
+    if (_closing ||
+        (_state != DeviceWebRtcNegotiationState.negotiating &&
+            _state != DeviceWebRtcNegotiationState.sdpNegotiated)) {
       throw StateError('Signaling arrived outside an active negotiation.');
     }
 
@@ -183,8 +186,9 @@ class DeviceWebRtcNegotiationController {
         await iceQueue.flush(peerConnection.addIceCandidate);
         _setState(DeviceWebRtcNegotiationState.sdpNegotiated);
       case DeviceSignalingMessageType.close:
-        await _disposeResources();
+        _closing = true;
         _setState(DeviceWebRtcNegotiationState.closed);
+        await _disposeResources();
     }
   }
 
@@ -235,25 +239,35 @@ class DeviceWebRtcNegotiationController {
   }
 
   Future<void> close() async {
-    if (_state == DeviceWebRtcNegotiationState.closed) return;
+    if (_state == DeviceWebRtcNegotiationState.closed) {
+      await _disposeResources();
+      return;
+    }
     if (_state == DeviceWebRtcNegotiationState.failed) {
       await _disposeResources();
       return;
     }
 
-    if (_state == DeviceWebRtcNegotiationState.negotiating ||
-        _state == DeviceWebRtcNegotiationState.sdpNegotiated) {
-      try {
-        await _send(type: DeviceSignalingMessageType.close);
-      } finally {
-        await _disposeResources();
-        _setState(DeviceWebRtcNegotiationState.closed);
-      }
+    // Stop accepting new inbound/ICE work, then let already queued work finish
+    // before sending the close envelope and disposing the peer connection.
+    _closing = true;
+    await _messageTail;
+
+    if (_state == DeviceWebRtcNegotiationState.closed ||
+        _state == DeviceWebRtcNegotiationState.failed) {
+      await _disposeResources();
       return;
     }
 
-    await _disposeResources();
-    _setState(DeviceWebRtcNegotiationState.closed);
+    try {
+      if (_state == DeviceWebRtcNegotiationState.negotiating ||
+          _state == DeviceWebRtcNegotiationState.sdpNegotiated) {
+        await _send(type: DeviceSignalingMessageType.close);
+      }
+    } finally {
+      _setState(DeviceWebRtcNegotiationState.closed);
+      await _disposeResources();
+    }
   }
 
   void _fail(Object error, [StackTrace? stackTrace]) {
@@ -271,14 +285,19 @@ class DeviceWebRtcNegotiationController {
     if (!_states.isClosed) _states.add(next);
   }
 
-  Future<void> _disposeResources() async {
-    if (_disposed) return;
-    _disposed = true;
+  Future<void> _disposeResources() =>
+      _disposeFuture ??= _disposeResourcesOnce();
+
+  Future<void> _disposeResourcesOnce() async {
     await _signalingSubscription?.cancel();
     await _iceSubscription?.cancel();
     iceQueue.clear();
     signalingGuard.clear();
-    await peerConnection.close();
-    await _states.close();
+    try {
+      await peerConnection.close();
+    } finally {
+      // State changes must be emitted before closing this stream.
+      await _states.close();
+    }
   }
 }
