@@ -25,7 +25,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   int cashOpening=0,cashIn=0,cashOut=0,cashClosing=0;
   int inventoryOpeningValue=0,inventoryClosingValue=0;
   int inventoryOpeningProducts=0,inventoryClosingProducts=0;
-  double expiredRemainingQty=0,damagedWrittenOffQty=0,expiredWrittenOffQty=0;
+  double expiredRemainingQty=0,damagedWrittenOffQty=0,expiredWrittenOffQty=0,wasteWrittenOffQty=0;
   int inventoryWriteOffCost=0;
   bool get ar=>widget.language=='ar';
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
@@ -140,6 +140,11 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       expiredWrittenOffQty=await _sumDouble(database,"""
         SELECT COALESCE(SUM(quantity_base),0) FROM hr_inventory_condition_events
         WHERE action='write_off' AND condition_type='expired'
+          AND substr(COALESCE(approved_at,created_at),1,10)=?
+      """,[day]);
+      wasteWrittenOffQty=await _sumDouble(database,"""
+        SELECT COALESCE(SUM(quantity_base),0) FROM hr_inventory_condition_events
+        WHERE action='write_off' AND condition_type='waste'
           AND substr(COALESCE(approved_at,created_at),1,10)=?
       """,[day]);
       inventoryWriteOffCost=await _sum(database,"""
@@ -557,7 +562,8 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         tr('عدد المنتجات آخر اليوم','Products at closing','Produits à la clôture'),inventoryClosingProducts,
         tr('المنتهي المتبقي حتى نهاية اليوم (وحدة أساسية)','Expired stock remaining at day end (base units)','Stock expiré restant en fin de journée (unités de base)'),expiredRemainingQty.toStringAsFixed(3),
         tr('الهدر والتالف المستبعد اليوم (وحدة أساسية)','Damaged stock written off today (base units)','Stock endommagé sorti aujourd’hui (unités de base)'),damagedWrittenOffQty.toStringAsFixed(3),
-        tr('المنتهي المستبعد اليوم (وحدة أساسية)','Expired stock written off today (base units)','Stock expiré sorti aujourd’hui (unités de base)'),expiredWrittenOffQty.toStringAsFixed(3)],
+        tr('المنتهي المستبعد اليوم (وحدة أساسية)','Expired stock written off today (base units)','Stock expiré sorti aujourd’hui (unités de base)'),expiredWrittenOffQty.toStringAsFixed(3),
+        tr('الهدر المستبعد اليوم (وحدة أساسية)','Waste written off today (base units)','Gaspillage sorti aujourd’hui (unités de base)'),wasteWrittenOffQty.toStringAsFixed(3)],
     ];
     pdf.addPage(pw.MultiPage(
       maxPages:1000,
@@ -740,7 +746,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           Card(child:ListTile(
             leading:const Icon(Icons.delete_outline),
             title:Text(tr('إجمالي الهدر والتالف والمنتهي المستبعد اليوم','Damaged and expired stock written off today','Stock endommagé et expiré sorti aujourd’hui')),
-            trailing:Text((damagedWrittenOffQty+expiredWrittenOffQty).toStringAsFixed(3)),
+            trailing:Text((damagedWrittenOffQty+expiredWrittenOffQty+wasteWrittenOffQty).toStringAsFixed(3)),
           )),
           Card(color:Theme.of(context).colorScheme.primaryContainer,child:ListTile(
             leading:const Icon(Icons.account_balance),
