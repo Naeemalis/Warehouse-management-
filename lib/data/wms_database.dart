@@ -348,6 +348,7 @@ class WmsDatabase {
         }
         if (oldVersion < 42) {
           await createStocktakeSchema(db);
+          await createAccountingSchema(db);
         }
 
       },
