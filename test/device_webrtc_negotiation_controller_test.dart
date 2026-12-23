@@ -243,4 +243,33 @@ void main() {
     await signaling.incoming.close();
     await peer.localCandidates.close();
   });
+  test('inbound close emits closed before closing state stream', () async {
+    final signaling = FakeSignaling();
+    final peer = FakePeerConnection();
+    final controller = DeviceWebRtcNegotiationController(
+      context: makeContext(DeviceWebRtcRole.offerer),
+      signaling: signaling,
+      peerConnection: peer,
+      messageIdFactory: () => 'local-close-test',
+    );
+    final states = <DeviceWebRtcNegotiationState>[];
+    final stateSubscription = controller.stateChanges.listen(states.add);
+
+    await controller.start();
+    signaling.incoming.add(inbound(
+      receiverRole: DeviceWebRtcRole.offerer,
+      type: DeviceSignalingMessageType.close,
+      messageId: 'remote-close',
+    ));
+    await drainMicrotasks();
+
+    expect(controller.state, DeviceWebRtcNegotiationState.closed);
+    expect(states, contains(DeviceWebRtcNegotiationState.closed));
+    expect(peer.closed, isTrue);
+
+    await stateSubscription.cancel();
+    await signaling.incoming.close();
+    await peer.localCandidates.close();
+  });
+
 }
