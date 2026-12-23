@@ -19,18 +19,15 @@ void main() {
       ), 33);
     });
 
-    test('sums independently rounded FIFO batch lines exactly as posted document lines', () {
-      final batchCosts = <int>[
-        calculateInventoryWriteOffCostMinor(quantityBase: 1, unitCostMinor: 1000, factorToBase: 3),
-        calculateInventoryWriteOffCostMinor(quantityBase: 1, unitCostMinor: 1000, factorToBase: 3),
-        calculateInventoryWriteOffCostMinor(quantityBase: 1, unitCostMinor: 1000, factorToBase: 3),
-      ];
+    test('rounds combined FIFO allocations once per product adjustment line', () {
+      final exactAllocations = <num>[1000 / 3, 1000 / 3, 1000 / 3];
+      expect(calculateInventoryAdjustmentLineCostMinor(exactAllocations), 1000);
+    });
 
-      // Each FIFO allocation becomes its own document line. The journal must
-      // sum the same rounded line values, not round one combined exact amount.
-      expect(batchCosts, [333, 333, 333]);
-      expect(batchCosts.reduce((a, b) => a + b), 999);
-      expect((3 * 1000 / 3).round(), 1000);
+    test('rejects empty, non-positive, or non-finite allocation totals', () {
+      expect(() => calculateInventoryAdjustmentLineCostMinor([]), throwsArgumentError);
+      expect(() => calculateInventoryAdjustmentLineCostMinor([0]), throwsArgumentError);
+      expect(() => calculateInventoryAdjustmentLineCostMinor([double.nan]), throwsArgumentError);
     });
 
     test('rejects missing or invalid quantity, cost, and conversion factor', () {
