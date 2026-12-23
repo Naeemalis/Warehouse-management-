@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 40,
+      version: 41,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -323,6 +323,28 @@ class WmsDatabase {
         if (oldVersion < 40) {
           await createAccountingSchema(db);
           await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_accounting_inventory_writeoff_source ON accounting_journals(source_type,source_id) WHERE source_type='inventory_write_off' AND source_id IS NOT NULL");
+        }
+        if (oldVersion < 41) {
+          // Extend condition types while preserving all existing audit events.
+          await db.execute('''CREATE TABLE hr_inventory_condition_events_v41 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+            batch_id INTEGER REFERENCES stock_batches(id) ON DELETE RESTRICT,
+            condition_type TEXT NOT NULL CHECK(condition_type IN ('damaged','waste','stagnant','expired','near_expiry','good')),
+            quantity_base REAL NOT NULL CHECK(quantity_base > 0),
+            action TEXT NOT NULL CHECK(action IN ('flag','write_off','restore')),
+            reason TEXT,
+            approved_by INTEGER,
+            approved_at TEXT,
+            created_by INTEGER,
+            created_at TEXT NOT NULL
+          )''');
+          await db.execute('''INSERT INTO hr_inventory_condition_events_v41
+            (id,product_id,batch_id,condition_type,quantity_base,action,reason,approved_by,approved_at,created_by,created_at)
+            SELECT id,product_id,batch_id,condition_type,quantity_base,action,reason,approved_by,approved_at,created_by,created_at
+            FROM hr_inventory_condition_events''');
+          await db.execute('DROP TABLE hr_inventory_condition_events');
+          await db.execute('ALTER TABLE hr_inventory_condition_events_v41 RENAME TO hr_inventory_condition_events');
         }
 
       },
