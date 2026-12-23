@@ -18,8 +18,13 @@ jobs:
           python3 tooling/prepare_pdf_fonts.py
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.50.4'
           cache: true
+      - name: Record Flutter and Dart toolchain versions
+        run: |
+          flutter --version
+          dart --version
+          java -version
       - name: Generate Android platform project
         run: flutter create . --platforms=android --project-name naeemsoft_wms --no-pub
       - name: Set Android compile SDK to 36
