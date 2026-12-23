@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 43,
+      version: 44,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -364,6 +364,28 @@ class WmsDatabase {
         if (oldVersion < 42) {
           await createStocktakeSchema(db);
           await createAccountingSchema(db);
+        }
+        if (oldVersion < 44) {
+          await createStocktakeSchema(db);
+          // Earlier unapproved reviews stored only rounded aggregate costs.
+          // Invalidate them so the user reviews fresh source-batch allocations.
+          final openReviews = await db.query(
+            'stocktake_adjustment_reviews',
+            columns: ['id'],
+            where: "status='reviewed'",
+          );
+          for (final review in openReviews) {
+            await db.delete(
+              'stocktake_adjustment_review_lines',
+              where: 'review_id=?',
+              whereArgs: [review['id']],
+            );
+            await db.delete(
+              'stocktake_adjustment_reviews',
+              where: 'id=?',
+              whereArgs: [review['id']],
+            );
+          }
         }
 
       },
