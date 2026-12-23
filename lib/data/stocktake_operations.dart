@@ -98,6 +98,31 @@ extension WmsStocktakeOperations on WmsDatabase {
   }
 
 
+  Future<double> _stocktakeProductInventoryValueMinor(
+    dynamic txn,
+    int productId,
+  ) async {
+    final rows=await txn.rawQuery("""
+      SELECT COALESCE(SUM(
+        (b.received_quantity_base-COALESCE((
+          SELECT SUM(CASE
+            WHEN m.direction='OUT' THEN a.quantity_base
+            WHEN m.direction='IN' AND d.kind='return_in' AND d.party_type='customer' THEN -a.quantity_base
+            ELSE 0 END)
+          FROM stock_movement_allocations a
+          JOIN stock_movements m ON m.id=a.stock_movement_id
+          JOIN documents d ON d.id=m.document_id
+          WHERE a.batch_id=b.id AND d.status='approved'
+        ),0))*rl.unit_price_minor/NULLIF(rl.factor_to_base_snapshot,0)
+      ),0) value
+      FROM stock_batches b
+      JOIN documents bd ON bd.id=b.receipt_document_id
+      JOIN document_lines rl ON rl.id=b.receipt_document_line_id
+      WHERE b.product_id=? AND bd.status='approved'
+    """,[productId]);
+    return (rows.first['value'] as num?)?.toDouble()??0;
+  }
+
   Future<int> prepareStocktakeAdjustment({required int sessionId,required int preparedBy}) async {
     final db=await database;
     return db.transaction((txn) async {
@@ -183,9 +208,12 @@ extension WmsStocktakeOperations on WmsDatabase {
             remaining-=take;
           }
           if(remaining>0.000001) throw StateError('FIFO batches do not cover the shortage for product #$productId');
-          // Round the exact FIFO allocations once for this product, matching
-          // the product-level carrying value used by inventory reports.
-          lineCostMinor=calculateInventoryAdjustmentLineCostMinor(allocationCostsMinor);
+          final inventoryValueBefore=await _stocktakeProductInventoryValueMinor(txn,productId);
+          lineCostMinor=calculateInventoryAdjustmentLineCostMinor(
+            inventoryValueBeforeMinor:inventoryValueBefore,
+            allocationCostsMinor:allocationCostsMinor,
+            increase:false,
+          );
           shortageCostMinor+=lineCostMinor;
         }else{
           final receipts=await txn.rawQuery("""
@@ -205,7 +233,12 @@ extension WmsStocktakeOperations on WmsDatabase {
           final entered=variance/factor;
           final extended=entered*unitPrice;
           allocationCostsMinor.add(extended);
-          lineCostMinor=calculateInventoryAdjustmentLineCostMinor(allocationCostsMinor);
+          final inventoryValueBefore=await _stocktakeProductInventoryValueMinor(txn,productId);
+          lineCostMinor=calculateInventoryAdjustmentLineCostMinor(
+            inventoryValueBeforeMinor:inventoryValueBefore,
+            allocationCostsMinor:allocationCostsMinor,
+            increase:true,
+          );
           await txn.insert('stocktake_adjustment_review_allocations',{
             'review_line_id':reviewLineId,'batch_id':null,
             'source_document_line_id':receipt['source_document_line_id'],
