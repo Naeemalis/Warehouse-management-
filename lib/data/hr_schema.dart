@@ -232,7 +232,7 @@ Future<void> createHrSchema(DatabaseExecutor db) async {
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
     batch_id INTEGER REFERENCES stock_batches(id) ON DELETE RESTRICT,
-    condition_type TEXT NOT NULL CHECK(condition_type IN ('damaged','stagnant','expired','near_expiry','good')),
+    condition_type TEXT NOT NULL CHECK(condition_type IN ('damaged','waste','stagnant','expired','near_expiry','good')),
     quantity_base REAL NOT NULL CHECK(quantity_base > 0),
     action TEXT NOT NULL CHECK(action IN ('flag','write_off','restore')),
     reason TEXT,
