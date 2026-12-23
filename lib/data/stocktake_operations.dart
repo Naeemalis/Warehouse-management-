@@ -131,7 +131,7 @@ extension WmsStocktakeOperations on WmsDatabase {
                 WHERE a.batch_id=b.id
               ),0) available_base
             FROM stock_batches b WHERE b.product_id=?
-            ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END,b.expiry_date,b.created_at,b.id
+            ORDER BY b.created_at,b.id
           """,[productId]);
           var remaining=variance.abs();
           for(final batch in batches){
