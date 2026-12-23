@@ -46,6 +46,15 @@ jobs:
           else:
               raise SystemExit('Android app Gradle file not found')
           PY
+      - name: Record Android Gradle and NDK toolchain versions
+        run: |
+          (cd android && ./gradlew --version)
+          echo "Android Gradle Plugin declaration:"
+          grep -n "com.android.application" android/settings.gradle* || true
+          echo "NDK declaration:"
+          grep -n "ndkVersion" android/app/build.gradle* || true
+          echo "Installed NDK versions:"
+          if [ -d "$ANDROID_SDK_ROOT/ndk" ]; then ls "$ANDROID_SDK_ROOT/ndk"; else echo "No side-by-side NDK directory"; fi
       - name: Apply NaeemSoft WMS app name and launcher icon
         run: python3 tooling/generate_android_branding.py
       - name: Configure camera and local-network permissions
