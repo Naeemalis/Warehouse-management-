@@ -135,9 +135,8 @@ class DeviceWebRtcNegotiationController {
 
   Future<void> _handleInboundMessage(DeviceSignalingMessage message) async {
     if (_closing || _state == DeviceWebRtcNegotiationState.closed) return;
-    if (_closing ||
-        (_state != DeviceWebRtcNegotiationState.negotiating &&
-            _state != DeviceWebRtcNegotiationState.sdpNegotiated)) {
+    if (_state != DeviceWebRtcNegotiationState.negotiating &&
+        _state != DeviceWebRtcNegotiationState.sdpNegotiated) {
       throw StateError('Signaling arrived outside an active negotiation.');
     }
 
@@ -195,8 +194,9 @@ class DeviceWebRtcNegotiationController {
   Future<void> _sendIceCandidate(
     DeviceWebRtcIceCandidate candidate,
   ) async {
-    if (_state != DeviceWebRtcNegotiationState.negotiating &&
-        _state != DeviceWebRtcNegotiationState.sdpNegotiated) {
+    if (_closing ||
+        (_state != DeviceWebRtcNegotiationState.negotiating &&
+            _state != DeviceWebRtcNegotiationState.sdpNegotiated)) {
       return;
     }
     candidate.validate();
