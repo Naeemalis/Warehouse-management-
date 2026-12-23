@@ -140,6 +140,7 @@ extension WmsStocktakeOperations on WmsDatabase {
           'variance_quantity_base':variance,'cost_minor':0,'valuation_method':method,
         });
         int lineCostMinor=0;
+        final allocationCostsMinor=<num>[];
         if(isShortage){
           final batches=await txn.rawQuery("""
             SELECT b.*,
@@ -171,9 +172,7 @@ extension WmsStocktakeOperations on WmsDatabase {
             if(unitPrice<=0 || !factor.isFinite || factor<=0) throw StateError('No valid recorded FIFO cost for product #$productId, batch #${batch['id']}');
             final entered=take/factor;
             final extended=entered*unitPrice;
-            lineCostMinor+=calculateInventoryWriteOffCostMinor(
-              quantityBase:take,unitCostMinor:unitPrice,factorToBase:factor,
-            );
+            allocationCostsMinor.add(extended);
             await txn.insert('stocktake_adjustment_review_allocations',{
               'review_line_id':reviewLineId,'batch_id':batch['id'],
               'source_document_line_id':batch['receipt_document_line_id'],
@@ -184,6 +183,9 @@ extension WmsStocktakeOperations on WmsDatabase {
             remaining-=take;
           }
           if(remaining>0.000001) throw StateError('FIFO batches do not cover the shortage for product #$productId');
+          // Round the exact FIFO allocations once for this product, matching
+          // the product-level carrying value used by inventory reports.
+          lineCostMinor=calculateInventoryAdjustmentLineCostMinor(allocationCostsMinor);
           shortageCostMinor+=lineCostMinor;
         }else{
           final receipts=await txn.rawQuery("""
@@ -202,9 +204,8 @@ extension WmsStocktakeOperations on WmsDatabase {
           if(unitPrice<=0 || !factor.isFinite || factor<=0) throw StateError('Invalid latest receipt cost for surplus product #$productId');
           final entered=variance/factor;
           final extended=entered*unitPrice;
-          lineCostMinor=calculateInventoryWriteOffCostMinor(
-            quantityBase:variance,unitCostMinor:unitPrice,factorToBase:factor,
-          );
+          allocationCostsMinor.add(extended);
+          lineCostMinor=calculateInventoryAdjustmentLineCostMinor(allocationCostsMinor);
           await txn.insert('stocktake_adjustment_review_allocations',{
             'review_line_id':reviewLineId,'batch_id':null,
             'source_document_line_id':receipt['source_document_line_id'],
