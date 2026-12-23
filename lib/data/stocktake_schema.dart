@@ -48,4 +48,20 @@ Future<void> createStocktakeSchema(DatabaseExecutor db) async {
     valuation_method TEXT NOT NULL,
     UNIQUE(review_id,stocktake_line_id)
   )''');
+  // Preserve the exact source batch and source-unit cost for every reviewed
+  // variance allocation. REAL extended cost retains fractional minor units
+  // until the review total is rounded once for the accounting journal.
+  await db.execute('''CREATE TABLE IF NOT EXISTS stocktake_adjustment_review_allocations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_line_id INTEGER NOT NULL REFERENCES stocktake_adjustment_review_lines(id) ON DELETE RESTRICT,
+    batch_id INTEGER REFERENCES stock_batches(id) ON DELETE RESTRICT,
+    source_document_line_id INTEGER NOT NULL REFERENCES document_lines(id) ON DELETE RESTRICT,
+    quantity_base REAL NOT NULL CHECK(quantity_base > 0),
+    entered_quantity REAL NOT NULL CHECK(entered_quantity > 0),
+    unit_name_snapshot TEXT NOT NULL,
+    factor_to_base_snapshot REAL NOT NULL CHECK(factor_to_base_snapshot > 0),
+    unit_price_minor INTEGER NOT NULL CHECK(unit_price_minor > 0),
+    extended_cost_minor REAL NOT NULL CHECK(extended_cost_minor > 0)
+  )''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_stocktake_review_allocations_line ON stocktake_adjustment_review_allocations(review_line_id)');
 }
