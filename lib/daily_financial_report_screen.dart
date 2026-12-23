@@ -232,50 +232,44 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           WHERE d.status='approved'
             AND substr(COALESCE(d.approved_at,d.created_at),1,10)<=(SELECT to_day FROM bounds)
           GROUP BY m.id
-        )
-        SELECT p.id,p.code,p.name,p.base_unit_name,
-          COALESCE((SELECT SUM(CASE WHEN x.direction='IN' THEN x.quantity_base ELSE -x.quantity_base END)
-            FROM movement_cost x WHERE x.product_id=p.id
-              AND x.movement_day<(SELECT from_day FROM bounds)),0) opening_base,
-          COALESCE((SELECT SUM(CASE WHEN x.direction='IN' THEN x.quantity_base ELSE -x.quantity_base END)
-            FROM movement_cost x WHERE x.product_id=p.id),0) closing_base,
-          COALESCE((SELECT SUM(x.quantity_base) FROM movement_cost x
-            WHERE x.product_id=p.id AND x.kind='receipt'
-              AND COALESCE(x.document_type,'standard')<>'opening_stock'
-              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) received_base,
-          COALESCE((SELECT SUM(x.base_quantity*x.unit_price_minor/NULLIF(x.factor_to_base_snapshot,0))
-            FROM movement_cost x WHERE x.product_id=p.id AND x.kind='receipt'
-              AND COALESCE(x.document_type,'standard')<>'opening_stock'
-              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) received_cost,
-          COALESCE((SELECT SUM(x.quantity_base) FROM movement_cost x
-            WHERE x.product_id=p.id AND x.kind='issue'
-              AND COALESCE(x.document_type,'standard')='standard'
-              AND x.direction='OUT'
-              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) issued_base,
-          COALESCE((SELECT SUM(x.allocated_cost) FROM movement_cost x
-            WHERE x.product_id=p.id AND x.kind='issue'
-              AND COALESCE(x.document_type,'standard')='standard'
-              AND x.direction='OUT'
-              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) issued_cost,
-          COALESCE((SELECT SUM(CASE
+        ),
+        movement_totals AS (
+          SELECT x.product_id,
+            SUM(CASE WHEN x.movement_day<(SELECT from_day FROM bounds)
+              THEN CASE WHEN x.direction='IN' THEN x.quantity_base ELSE -x.quantity_base END ELSE 0 END) opening_base,
+            SUM(CASE WHEN x.direction='IN' THEN x.quantity_base ELSE -x.quantity_base END) closing_base,
+            SUM(CASE WHEN x.kind='receipt' AND COALESCE(x.document_type,'standard')<>'opening_stock'
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+              THEN x.quantity_base ELSE 0 END) received_base,
+            SUM(CASE WHEN x.kind='receipt' AND COALESCE(x.document_type,'standard')<>'opening_stock'
+              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+              THEN x.base_quantity*x.unit_price_minor/NULLIF(x.factor_to_base_snapshot,0) ELSE 0 END) received_cost,
+            SUM(CASE WHEN x.kind='issue' AND COALESCE(x.document_type,'standard')='standard'
+              AND x.direction='OUT' AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+              THEN x.quantity_base ELSE 0 END) issued_base,
+            SUM(CASE WHEN x.kind='issue' AND COALESCE(x.document_type,'standard')='standard'
+              AND x.direction='OUT' AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+              THEN x.allocated_cost ELSE 0 END) issued_cost,
+            SUM(CASE
               WHEN x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.quantity_base
               WHEN x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.quantity_base
-              ELSE 0 END)
-            FROM movement_cost x WHERE x.product_id=p.id
-              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) sold_base,
-          COALESCE((SELECT SUM(CASE
+              ELSE 0 END) sold_base,
+            SUM(CASE
               WHEN x.kind='issue' AND x.document_type='sale' AND x.direction='OUT' THEN x.allocated_cost
               WHEN x.kind='return_in' AND x.party_type='customer' AND x.direction='IN' THEN -x.allocated_cost
-              ELSE 0 END)
-            FROM movement_cost x WHERE x.product_id=p.id
-              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) sold_cost,
-          COALESCE((SELECT SUM(CASE
+              ELSE 0 END) sold_cost,
+            SUM(CASE
               WHEN x.kind='issue' AND x.document_type='sale' THEN x.entered_quantity*x.unit_price_minor
               WHEN x.kind='return_in' AND x.party_type='customer' THEN -x.entered_quantity*x.unit_price_minor
-              ELSE 0 END)
-            FROM movement_cost x WHERE x.product_id=p.id
-              AND x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)),0) sales_value,
-          COALESCE((SELECT SUM(MAX(0,b.received_quantity_base-COALESCE((
+              ELSE 0 END) sales_value
+          FROM movement_cost x
+          WHERE x.movement_day BETWEEN (SELECT from_day FROM bounds) AND (SELECT to_day FROM bounds)
+             OR x.movement_day<(SELECT from_day FROM bounds)
+          GROUP BY x.product_id
+        ),
+        remaining_by_product AS (
+          SELECT b.product_id,
+            SUM(MAX(0,b.received_quantity_base-COALESCE((
               SELECT SUM(CASE
                 WHEN am.direction='OUT' THEN aa.quantity_base
                 WHEN am.direction='IN' AND ad.kind IN ('return_in','adjustment') THEN -aa.quantity_base
@@ -285,18 +279,34 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
               JOIN documents ad ON ad.id=am.document_id
               WHERE aa.batch_id=b.id AND ad.status='approved'
                 AND substr(COALESCE(ad.approved_at,ad.created_at),1,10)<=(SELECT to_day FROM bounds)
-            ),0))*bl.unit_price_minor/NULLIF(bl.factor_to_base_snapshot,0))
-            FROM stock_batches b
-            JOIN documents bd ON bd.id=b.receipt_document_id AND bd.status='approved'
-            JOIN document_lines bl ON bl.id=b.receipt_document_line_id
-            WHERE b.product_id=p.id
-              AND substr(COALESCE(bd.approved_at,bd.created_at),1,10)<=(SELECT to_day FROM bounds)),0) remaining_value
+            ),0))*bl.unit_price_minor/NULLIF(bl.factor_to_base_snapshot,0)) remaining_value
+          FROM stock_batches b
+          JOIN documents bd ON bd.id=b.receipt_document_id AND bd.status='approved'
+          JOIN document_lines bl ON bl.id=b.receipt_document_line_id
+          WHERE substr(COALESCE(bd.approved_at,bd.created_at),1,10)<=(SELECT to_day FROM bounds)
+          GROUP BY b.product_id
+        )
+        SELECT p.id,p.code,p.name,p.base_unit_name,
+          COALESCE(t.opening_base,0) opening_base,
+          COALESCE(t.closing_base,0) closing_base,
+          COALESCE(t.received_base,0) received_base,
+          COALESCE(t.received_cost,0) received_cost,
+          COALESCE(t.issued_base,0) issued_base,
+          COALESCE(t.issued_cost,0) issued_cost,
+          COALESCE(t.sold_base,0) sold_base,
+          COALESCE(t.sold_cost,0) sold_cost,
+          COALESCE(t.sales_value,0) sales_value,
+          COALESCE(r.remaining_value,0) remaining_value
         FROM products p
+        LEFT JOIN movement_totals t ON t.product_id=p.id
+        LEFT JOIN remaining_by_product r ON r.product_id=p.id
         WHERE p.approval_status='approved'
-        GROUP BY p.id,p.code,p.name,p.base_unit_name
-        HAVING ABS(opening_base)>0.000001 OR ABS(closing_base)>0.000001
-          OR ABS(received_base)>0.000001 OR ABS(issued_base)>0.000001
-          OR ABS(sold_base)>0.000001 OR ABS(remaining_value)>0.000001
+          AND (ABS(COALESCE(t.opening_base,0))>0.000001
+            OR ABS(COALESCE(t.closing_base,0))>0.000001
+            OR ABS(COALESCE(t.received_base,0))>0.000001
+            OR ABS(COALESCE(t.issued_base,0))>0.000001
+            OR ABS(COALESCE(t.sold_base,0))>0.000001
+            OR ABS(COALESCE(r.remaining_value,0))>0.000001)
         ORDER BY p.name COLLATE NOCASE
       """,[rangeFrom,rangeUntil]);
       stockMovementRows=rows;
