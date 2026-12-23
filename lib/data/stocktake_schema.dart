@@ -27,3 +27,24 @@ Future<void> createStocktakeSchema(DatabaseExecutor db) async {
   )''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_stocktake_lines_session ON stocktake_lines(session_id,product_id)');
 }
+
+  await db.execute('''CREATE TABLE IF NOT EXISTS stocktake_adjustment_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL UNIQUE REFERENCES stocktake_sessions(id) ON DELETE RESTRICT,
+    status TEXT NOT NULL DEFAULT 'reviewed' CHECK(status IN ('reviewed','approved','superseded')),
+    shortage_cost_minor INTEGER NOT NULL DEFAULT 0 CHECK(shortage_cost_minor >= 0),
+    surplus_cost_minor INTEGER NOT NULL DEFAULT 0 CHECK(surplus_cost_minor >= 0),
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    approved_by INTEGER,
+    approved_at TEXT
+  )''');
+  await db.execute('''CREATE TABLE IF NOT EXISTS stocktake_adjustment_review_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL REFERENCES stocktake_adjustment_reviews(id) ON DELETE RESTRICT,
+    stocktake_line_id INTEGER NOT NULL REFERENCES stocktake_lines(id) ON DELETE RESTRICT,
+    variance_quantity_base REAL NOT NULL,
+    cost_minor INTEGER NOT NULL DEFAULT 0 CHECK(cost_minor >= 0),
+    valuation_method TEXT NOT NULL,
+    UNIQUE(review_id,stocktake_line_id)
+  )''');
