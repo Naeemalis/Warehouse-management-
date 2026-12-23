@@ -68,17 +68,17 @@ void main() {
   });
 
   test('rejects unsupported protocol versions', () {
-    final encoded = codec.encode(message()).replace('"version":1', '"version":2');
+    final encoded = codec.encode(message()).replaceAll('"version":1', '"version":2');
     expect(() => codec.decode(encoded), throwsFormatException);
   });
 
   test('rejects unknown message types', () {
-    final encoded = codec.encode(message()).replace('"type":"offer"', '"type":"payload"');
+    final encoded = codec.encode(message()).replaceAll('"type":"offer"', '"type":"payload"');
     expect(() => codec.decode(encoded), throwsFormatException);
   });
 
   test('rejects unknown envelope fields', () {
-    final encoded = codec.encode(message()).replace(
+    final encoded = codec.encode(message()).replaceAll(
       '"version":1',
       '"version":1,"warehouse_payload":{"stock":10}',
     );
@@ -86,7 +86,7 @@ void main() {
   });
 
   test('rejects fields with the wrong JSON type', () {
-    final encoded = codec.encode(message()).replace(
+    final encoded = codec.encode(message()).replaceAll(
       '"tenant_id":"tenant-a"',
       '"tenant_id":42',
     );
