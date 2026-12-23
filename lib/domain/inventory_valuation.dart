@@ -23,3 +23,27 @@ int calculateInventoryWriteOffCostMinor({
   }
   return rounded;
 }
+
+
+/// Rounds exact source-cost allocations once per product adjustment line.
+/// Inventory reports apply the same product-level aggregation before
+/// converting the carrying value to the canonical integer minor-unit scale.
+int calculateInventoryAdjustmentLineCostMinor(Iterable<num> allocationCostsMinor) {
+  var exactTotal = 0.0;
+  var hasAllocation = false;
+  for (final value in allocationCostsMinor) {
+    if (!value.isFinite || value <= 0) {
+      throw ArgumentError.value(value, 'allocationCostsMinor');
+    }
+    exactTotal += value.toDouble();
+    hasAllocation = true;
+  }
+  if (!hasAllocation) {
+    throw ArgumentError('At least one positive source-cost allocation is required');
+  }
+  final rounded = exactTotal.round();
+  if (rounded <= 0) {
+    throw StateError('Calculated adjustment cost is zero; review the source cost');
+  }
+  return rounded;
+}
