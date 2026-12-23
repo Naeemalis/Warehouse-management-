@@ -54,6 +54,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     if(expiry!=null && expiry.difference(DateTime(now.year,now.month,now.day)).inDays<=30)return 'near';
     if(qty<=0)return 'empty';
     if(damaged>0)return 'damaged';
+    if(waste>0)return 'waste';
     if(min>0 && qty<=min)return 'low';
     final last=DateTime.tryParse(p['last_activity_at']?.toString()??'');
     if(last!=null && now.difference(last).inDays>=30)return 'stagnant';
@@ -425,8 +426,9 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
             final state=status(p);
             final qty=(p['stock_base'] as num?)?.toDouble()??0;
             final damaged=(p['damaged_flagged_base'] as num?)?.toDouble()??0;
+            final waste=(p['waste_flagged_base'] as num?)?.toDouble()??0;
             final expired=(p['expired_stock_base'] as num?)?.toDouble()??0;
-            final available=(qty-damaged-expired).clamp(0.0,qty);
+            final available=(qty-damaged-waste-expired).clamp(0.0,qty);
             return Card(child:ListTile(
               title:Text('${p['name']}'),
               subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
