@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 41,
+      version: 44,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -345,6 +345,47 @@ class WmsDatabase {
             FROM hr_inventory_condition_events''');
           await db.execute('DROP TABLE hr_inventory_condition_events');
           await db.execute('ALTER TABLE hr_inventory_condition_events_v41 RENAME TO hr_inventory_condition_events');
+        }
+        if (oldVersion < 43) {
+          final stocktakeColumns = await db.rawQuery('PRAGMA table_info(stocktake_lines)');
+          if (!stocktakeColumns.any((column) => column['name'] == 'counted_movement_id_snapshot')) {
+            await db.execute('ALTER TABLE stocktake_lines ADD COLUMN counted_movement_id_snapshot INTEGER');
+          }
+          // Existing counts predate movement snapshots and cannot be proven current.
+          // Require a fresh count for each item in every still-open session.
+          await db.execute("""
+            UPDATE stocktake_lines
+            SET counted_quantity_base=NULL, variance_quantity_base=NULL,
+                counted_by=NULL, counted_at=NULL, counted_movement_id_snapshot=NULL
+            WHERE session_id IN (SELECT id FROM stocktake_sessions WHERE status='draft')
+          """);
+        }
+
+        if (oldVersion < 42) {
+          await createStocktakeSchema(db);
+          await createAccountingSchema(db);
+        }
+        if (oldVersion < 44) {
+          await createStocktakeSchema(db);
+          // Earlier unapproved reviews stored only rounded aggregate costs.
+          // Invalidate them so the user reviews fresh source-batch allocations.
+          final openReviews = await db.query(
+            'stocktake_adjustment_reviews',
+            columns: ['id'],
+            where: "status='reviewed'",
+          );
+          for (final review in openReviews) {
+            await db.delete(
+              'stocktake_adjustment_review_lines',
+              where: 'review_id=?',
+              whereArgs: [review['id']],
+            );
+            await db.delete(
+              'stocktake_adjustment_reviews',
+              where: 'id=?',
+              whereArgs: [review['id']],
+            );
+          }
         }
 
       },
