@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 41,
+      version: 42,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -345,6 +345,9 @@ class WmsDatabase {
             FROM hr_inventory_condition_events''');
           await db.execute('DROP TABLE hr_inventory_condition_events');
           await db.execute('ALTER TABLE hr_inventory_condition_events_v41 RENAME TO hr_inventory_condition_events');
+        }
+        if (oldVersion < 42) {
+          await createStocktakeSchema(db);
         }
 
       },
