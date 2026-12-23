@@ -19,6 +19,20 @@ void main() {
       ), 33);
     });
 
+    test('sums independently rounded FIFO batch lines exactly as posted document lines', () {
+      final batchCosts = <int>[
+        calculateInventoryWriteOffCostMinor(quantityBase: 1, unitCostMinor: 1000, factorToBase: 3),
+        calculateInventoryWriteOffCostMinor(quantityBase: 1, unitCostMinor: 1000, factorToBase: 3),
+        calculateInventoryWriteOffCostMinor(quantityBase: 1, unitCostMinor: 1000, factorToBase: 3),
+      ];
+
+      // Each FIFO allocation becomes its own document line. The journal must
+      // sum the same rounded line values, not round one combined exact amount.
+      expect(batchCosts, [333, 333, 333]);
+      expect(batchCosts.reduce((a, b) => a + b), 999);
+      expect((3 * 1000 / 3).round(), 1000);
+    });
+
     test('rejects missing or invalid quantity, cost, and conversion factor', () {
       expect(() => calculateInventoryWriteOffCostMinor(
         quantityBase: 0, unitCostMinor: 100, factorToBase: 1,
