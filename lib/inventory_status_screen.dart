@@ -79,7 +79,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
   };
   Future<void> _loadStocktakeLines(int sessionId)async{
     final values=await Future.wait([db.stocktakeLines(sessionId),db.stocktakeAdjustmentReview(sessionId)]);
-    if(mounted)setState(()=>{stocktakeLines=values[0] as List<Map<String,Object?>>,stocktakeReview=values[1] as Map<String,Object?>?});
+    if(mounted)setState(() { stocktakeLines=values[0] as List<Map<String,Object?>>; stocktakeReview=values[1] as Map<String,Object?>?; });
   }
 
   Future<Uint8List> _buildRemainingInventoryPdf() async {
