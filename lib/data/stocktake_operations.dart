@@ -236,7 +236,7 @@ extension WmsStocktakeOperations on WmsDatabase {
           'quantity_base':quantity,'created_by':approvedBy,'created_at':now,
         });
         if(variance>0){
-          final batchId=await txn.insert('stock_batches',{
+          await txn.insert('stock_batches',{
             'product_id':productId,'receipt_document_id':documentId,
             'receipt_document_line_id':lineId,'expiry_date':null,
             'received_quantity_base':quantity,'received_quantity':quantity,
@@ -255,7 +255,7 @@ extension WmsStocktakeOperations on WmsDatabase {
                 WHERE a.batch_id=b.id
               ),0) available_base
             FROM stock_batches b WHERE b.product_id=?
-            ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END,b.expiry_date,b.created_at,b.id
+            ORDER BY b.created_at,b.id
           """,[productId]);
           var remaining=quantity;
           for(final batch in batches){
