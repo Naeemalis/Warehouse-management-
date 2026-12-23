@@ -702,7 +702,7 @@ extension WmsHrOperations on WmsDatabase {
             JOIN documents sd ON sd.id=sm.document_id WHERE a.batch_id=b.id),0)>0
         ),0) AS expired_stock_base,
         COALESCE((SELECT SUM(c.quantity_base) FROM hr_inventory_condition_events c
-          WHERE c.product_id=p.id AND c.condition_type IN ('damaged','expired')
+          WHERE c.product_id=p.id AND c.condition_type IN ('damaged','waste','expired')
             AND c.action='write_off'),0) AS written_off_base
       FROM products p WHERE p.is_active=1 ORDER BY p.name COLLATE NOCASE
     ''');
@@ -757,8 +757,8 @@ extension WmsHrOperations on WmsDatabase {
           SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
             WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
           FROM hr_inventory_condition_events
-          WHERE product_id=? AND batch_id=? AND condition_type=?
-        ''',[productId,batchId,conditionType]);
+          WHERE product_id=? AND batch_id=? AND condition_type IN ('damaged','waste')
+        ''',[productId,batchId]);
         final flagged=(flaggedRows.first['flagged'] as num).toDouble();
         if(quantityBase>flagged+0.000001) {
           throw StateError('Write-off quantity exceeds the damaged quantity recorded for this batch');
@@ -879,7 +879,7 @@ extension WmsHrOperations on WmsDatabase {
           throw StateError('Selected batch is not expired');
         }
       }
-      if(conditionType=='damaged') {
+      if(conditionType=='damaged' || conditionType=='waste') {
         final flaggedRows=await txn.rawQuery('''
           SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
             WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
