@@ -408,8 +408,9 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
                 if(stocktakeReview!=null && stocktakeReview!['status']=='reviewed')...[
                   Card(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                     Text(tr('مراجعة تسوية الجرد','Stocktake adjustment review','Vérification de régularisation'),style:Theme.of(context).textTheme.titleSmall),
-                    Text('${tr('تكلفة العجز','Shortage cost','Coût du déficit')}: ${stocktakeReview!['shortage_cost_minor']}'),
-                    Text('${tr('قيمة الزيادة','Surplus value','Valeur de l’excédent')}: ${stocktakeReview!['surplus_cost_minor']}'),
+                    Text('${tr('تكلفة العجز','Shortage cost','Coût du déficit')}: ${((stocktakeReview!['shortage_cost_minor'] as num).toDouble()/1000).toStringAsFixed(3)} ${widget.currencyCode}'),
+                    Text('${tr('قيمة الزيادة','Surplus value','Valeur de l’excédent')}: ${((stocktakeReview!['surplus_cost_minor'] as num).toDouble()/1000).toStringAsFixed(3)} ${widget.currencyCode}'),
+                    ...(stocktakeReview!['lines'] as List).map((item)=>Text('${item['name']}: ${(item['variance_quantity_base'] as num).toStringAsFixed(3)} · ${item['valuation_method']} · ${(((item['cost_minor'] as num).toDouble())/1000).toStringAsFixed(3)} ${widget.currencyCode}')),
                     Text(tr('لم يتم تعديل المخزون أو ترحيل قيد محاسبي حتى الآن.','No stock or accounting entries have been posted yet.','Aucun stock ni écriture comptable n’a encore été modifié.')),
                   ]))),
                   Align(alignment:AlignmentDirectional.centerEnd,child:FilledButton.icon(onPressed:_approveStocktake,icon:const Icon(Icons.verified),label:Text(tr('اعتماد الجرد النهائي','Final stocktake approval','Approuver définitivement l’inventaire')))),
