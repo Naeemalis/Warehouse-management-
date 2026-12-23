@@ -59,7 +59,7 @@ class DeviceTransportPacket {
     required this.messageId,
     required this.senderDeviceId,
     required this.recipientDeviceId,
-    required this.payload,
+    required Uint8List payload,
   }) : payload = Uint8List.fromList(payload);
 
   static const int currentProtocolVersion = 1;
