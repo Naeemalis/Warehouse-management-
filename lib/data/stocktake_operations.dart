@@ -349,8 +349,7 @@ extension WmsStocktakeOperations on WmsDatabase {
           'journal_no':'J-STK-$sessionId','entry_date':now.substring(0,10),
           'source_type':'stocktake_adjustment','source_id':sessionId,
           'description':'Physical stocktake adjustment #$sessionId',
-          'status':'posted','created_by':approvedBy,'approved_by':approvedBy,
-          'posted_at':now,'created_at':now,
+          'status':'draft','created_by':approvedBy,'created_at':now,
         });
         if(shortage>0){
           await txn.insert('accounting_journal_lines',{
@@ -377,6 +376,10 @@ extension WmsStocktakeOperations on WmsDatabase {
           FROM accounting_journal_lines WHERE journal_id=?
         """,[journalId]);
         if((totals.first['debits'] as num).toInt()!=(totals.first['credits'] as num).toInt()) throw StateError('Stocktake journal is not balanced');
+        final posted=await txn.update('accounting_journals',{
+          'status':'posted','approved_by':approvedBy,'posted_at':now,
+        },where:"id=? AND status='draft'",whereArgs:[journalId]);
+        if(posted!=1) throw StateError('Stocktake journal could not be posted');
       }
       if(documentId!=null){
         await txn.insert('approval_history',{
