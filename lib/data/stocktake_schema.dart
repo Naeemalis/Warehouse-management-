@@ -23,6 +23,7 @@ Future<void> createStocktakeSchema(DatabaseExecutor db) async {
     notes TEXT,
     counted_by INTEGER,
     counted_at TEXT,
+    counted_movement_id_snapshot INTEGER,
     UNIQUE(session_id,product_id)
   )''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_stocktake_lines_session ON stocktake_lines(session_id,product_id)');
