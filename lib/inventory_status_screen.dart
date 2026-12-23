@@ -23,6 +23,7 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
   List<Map<String,Object?>> rows=[];
   List<Map<String,Object?>> sessions=[];
   List<Map<String,Object?>> stocktakeLines=[];
+  Map<String,Object?>? stocktakeReview;
   int? selectedSessionId;
   bool loading=true;
   String filter='all';
@@ -77,8 +78,8 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     _=>tr('طبيعي','Normal','Normal'),
   };
   Future<void> _loadStocktakeLines(int sessionId)async{
-    final result=await db.stocktakeLines(sessionId);
-    if(mounted)setState(()=>stocktakeLines=result);
+    final values=await Future.wait([db.stocktakeLines(sessionId),db.stocktakeAdjustmentReview(sessionId)]);
+    if(mounted)setState(()=>{stocktakeLines=values[0] as List<Map<String,Object?>>,stocktakeReview=values[1] as Map<String,Object?>?});
   }
 
   Future<Uint8List> _buildRemainingInventoryPdf() async {
@@ -270,6 +271,15 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
     controller.dispose();notes.dispose();
   }
 
+  Future<void> _prepareStocktake()async{
+    if(selectedSessionId==null)return;
+    try{
+      await db.prepareStocktakeAdjustment(sessionId:selectedSessionId!,preparedBy:(widget.user['id'] as num?)?.toInt()??1);
+      await refresh();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تم إعداد التسوية للمراجعة. لم يتغير المخزون.','Adjustment review prepared. Stock has not changed.','Régularisation préparée. Le stock n’a pas changé.'))));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+
   Future<void> _approveStocktake()async{
     if(selectedSessionId==null)return;
     try{
@@ -392,8 +402,19 @@ class _InventoryStatusScreenState extends State<InventoryStatusScreen>{
                 items:sessions.map((s)=>DropdownMenuItem(value:s['id'] as int,child:Text('${s['session_no']} · ${sessionStatusLabel(s['status'].toString())} · ${s['counted_count']}/${s['line_count']}'))).toList(),
                 onChanged:(v)async{if(v!=null){setState(()=>selectedSessionId=v);await _loadStocktakeLines(v);}},
               ),
-              if(sessions.firstWhere((s)=>s['id']==selectedSessionId)['status']=='draft')
-                Align(alignment:AlignmentDirectional.centerEnd,child:FilledButton.icon(onPressed:_approveStocktake,icon:const Icon(Icons.verified),label:Text(tr('اعتماد الجرد وتسوية الفروقات','Approve count & adjust stock','Approuver et régulariser')))),
+              if(sessions.firstWhere((s)=>s['id']==selectedSessionId)['status']=='draft')...[
+                if(stocktakeReview==null || stocktakeReview!['status']!='reviewed')
+                  Align(alignment:AlignmentDirectional.centerEnd,child:FilledButton.icon(onPressed:_prepareStocktake,icon:const Icon(Icons.fact_check_outlined),label:Text(tr('إعداد التسوية للمراجعة','Prepare adjustment review','Préparer la régularisation')))),
+                if(stocktakeReview!=null && stocktakeReview!['status']=='reviewed')...[
+                  Card(color:Theme.of(context).colorScheme.surfaceContainerHighest,child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    Text(tr('مراجعة تسوية الجرد','Stocktake adjustment review','Vérification de régularisation'),style:Theme.of(context).textTheme.titleSmall),
+                    Text('${tr('تكلفة العجز','Shortage cost','Coût du déficit')}: ${stocktakeReview!['shortage_cost_minor']}'),
+                    Text('${tr('قيمة الزيادة','Surplus value','Valeur de l’excédent')}: ${stocktakeReview!['surplus_cost_minor']}'),
+                    Text(tr('لم يتم تعديل المخزون أو ترحيل قيد محاسبي حتى الآن.','No stock or accounting entries have been posted yet.','Aucun stock ni écriture comptable n’a encore été modifié.')),
+                  ]))),
+                  Align(alignment:AlignmentDirectional.centerEnd,child:FilledButton.icon(onPressed:_approveStocktake,icon:const Icon(Icons.verified),label:Text(tr('اعتماد الجرد النهائي','Final stocktake approval','Approuver définitivement l’inventaire')))),
+                ],
+              ],
               ...stocktakeLines.map((line){
                 final counted=line['counted_quantity_base'];
                 final variance=(line['variance_quantity_base'] as num?)?.toDouble();
