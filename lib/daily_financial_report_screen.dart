@@ -45,24 +45,28 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
 
   Future<int> _inventoryValue(Database database,String asOf)async{
     return _sum(database,"""
-      SELECT COALESCE(SUM(
-        (b.received_quantity_base-COALESCE((
-          SELECT SUM(CASE
-            WHEN m.direction='OUT' THEN a.quantity_base
-            WHEN m.direction='IN' AND d.kind='return_in' AND d.party_type='customer' THEN -a.quantity_base
-            ELSE 0 END)
-          FROM stock_movement_allocations a
-          JOIN stock_movements m ON m.id=a.stock_movement_id
-          JOIN documents d ON d.id=m.document_id
-          WHERE a.batch_id=b.id AND d.status='approved'
-            AND substr(COALESCE(d.approved_at,d.created_at),1,10)<=?
-        ),0))*rl.unit_price_minor/NULLIF(rl.factor_to_base_snapshot,0)
-      ),0) value
-      FROM stock_batches b
-      JOIN documents bd ON bd.id=b.receipt_document_id
-      JOIN document_lines rl ON rl.id=b.receipt_document_line_id
-      WHERE bd.status='approved'
-        AND substr(COALESCE(bd.approved_at,bd.created_at),1,10)<=?
+      SELECT COALESCE(SUM(product_value),0) value
+      FROM (
+        SELECT ROUND(SUM(
+          (b.received_quantity_base-COALESCE((
+            SELECT SUM(CASE
+              WHEN m.direction='OUT' THEN a.quantity_base
+              WHEN m.direction='IN' AND d.kind='return_in' AND d.party_type='customer' THEN -a.quantity_base
+              ELSE 0 END)
+            FROM stock_movement_allocations a
+            JOIN stock_movements m ON m.id=a.stock_movement_id
+            JOIN documents d ON d.id=m.document_id
+            WHERE a.batch_id=b.id AND d.status='approved'
+              AND substr(COALESCE(d.approved_at,d.created_at),1,10)<=?
+          ),0))*rl.unit_price_minor/NULLIF(rl.factor_to_base_snapshot,0)
+        )) product_value
+        FROM stock_batches b
+        JOIN documents bd ON bd.id=b.receipt_document_id
+        JOIN document_lines rl ON rl.id=b.receipt_document_line_id
+        WHERE bd.status='approved'
+          AND substr(COALESCE(bd.approved_at,bd.created_at),1,10)<=?
+        GROUP BY b.product_id
+      )
     """,[asOf,asOf]);
   }
 
@@ -280,7 +284,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         ),
         remaining_by_product AS (
           SELECT b.product_id,
-            SUM(MAX(0,b.received_quantity_base-COALESCE((
+            ROUND(SUM(MAX(0,b.received_quantity_base-COALESCE((
               SELECT SUM(CASE
                 WHEN am.direction='OUT' THEN aa.quantity_base
                 WHEN am.direction='IN' AND ad.kind IN ('return_in','adjustment') THEN -aa.quantity_base
@@ -290,7 +294,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
               JOIN documents ad ON ad.id=am.document_id
               WHERE aa.batch_id=b.id AND ad.status='approved'
                 AND substr(COALESCE(ad.approved_at,ad.created_at),1,10)<=(SELECT to_day FROM bounds)
-            ),0))*bl.unit_price_minor/NULLIF(bl.factor_to_base_snapshot,0)) remaining_value
+            ),0))*bl.unit_price_minor/NULLIF(bl.factor_to_base_snapshot,0))) remaining_value
           FROM stock_batches b
           JOIN documents bd ON bd.id=b.receipt_document_id AND bd.status='approved'
           JOIN document_lines bl ON bl.id=b.receipt_document_line_id
