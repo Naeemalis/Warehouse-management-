@@ -757,11 +757,11 @@ extension WmsHrOperations on WmsDatabase {
           SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
             WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
           FROM hr_inventory_condition_events
-          WHERE product_id=? AND batch_id=? AND condition_type IN ('damaged','waste')
-        ''',[productId,batchId]);
+          WHERE product_id=? AND batch_id=? AND condition_type=?
+        ''',[productId,batchId,conditionType]);
         final flagged=(flaggedRows.first['flagged'] as num).toDouble();
         if(quantityBase>flagged+0.000001) {
-          throw StateError('Write-off quantity exceeds the damaged quantity recorded for this batch');
+          throw StateError('Write-off quantity exceeds the recorded condition quantity for this batch');
         }
       }
       final costRows=await txn.rawQuery('''
@@ -782,7 +782,7 @@ extension WmsHrOperations on WmsDatabase {
       final documentId=await txn.insert('documents',{
         'document_no':'INV-WO-${DateTime.now().microsecondsSinceEpoch}',
         'kind':'adjustment','document_type':'standard','status':'approved',
-        'party_type':'warehouse','party_name_snapshot':conditionType=='expired'?'Expired stock write-off':'Damaged stock write-off',
+        'party_type':'warehouse','party_name_snapshot':conditionType=='expired'?'Expired stock write-off':conditionType=='waste'?'Waste stock write-off':'Damaged stock write-off',
         'notes':reason.trim(),'created_by':approvedBy,'created_at':now,
         'submitted_at':now,'approved_by':approvedBy,'approved_at':now,
       });
@@ -792,7 +792,7 @@ extension WmsHrOperations on WmsDatabase {
         'product_name_snapshot':product['name'],'unit_name_snapshot':baseUnit,
         'entered_quantity':quantityBase,'factor_to_base_snapshot':1.0,
         'base_quantity':quantityBase,'unit_price_minor':0,
-        'packaging_note':conditionType=='expired'?'Expired stock write-off':'Damaged stock write-off',
+        'packaging_note':conditionType=='expired'?'Expired stock write-off':conditionType=='waste'?'Waste stock write-off':'Damaged stock write-off',
         'created_at':now,
       });
       final movementId=await txn.insert('stock_movements',{
@@ -815,7 +815,7 @@ extension WmsHrOperations on WmsDatabase {
         'journal_no':'J-WO-${DateTime.now().microsecondsSinceEpoch}',
         'entry_date':now.substring(0,10),'source_type':'inventory_write_off',
         'source_id':documentId,
-        'description':conditionType=='expired'?'Expired inventory write-off':'Damaged inventory write-off',
+        'description':conditionType=='expired'?'Expired inventory write-off':conditionType=='waste'?'Waste inventory write-off':'Damaged inventory write-off',
         'status':'posted','created_by':approvedBy,'approved_by':approvedBy,
         'posted_at':now,'created_at':now,
       });
@@ -884,11 +884,11 @@ extension WmsHrOperations on WmsDatabase {
           SELECT COALESCE(SUM(CASE WHEN action='flag' THEN quantity_base
             WHEN action IN ('write_off','restore') THEN -quantity_base ELSE 0 END),0) flagged
           FROM hr_inventory_condition_events
-          WHERE product_id=? AND batch_id=? AND condition_type='damaged'
+          WHERE product_id=? AND batch_id=? AND condition_type IN ('damaged','waste')
         ''',[productId,batchId]);
         final flagged=(flaggedRows.first['flagged'] as num).toDouble();
         if(quantityBase+flagged>available+0.000001) {
-          throw StateError('Damaged quantity exceeds the unclassified balance in this batch');
+          throw StateError('Damaged or waste quantity exceeds the unclassified balance in this batch');
         }
       }
       final now=DateTime.now().toIso8601String();
