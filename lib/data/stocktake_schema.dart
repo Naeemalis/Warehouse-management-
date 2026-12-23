@@ -26,7 +26,6 @@ Future<void> createStocktakeSchema(DatabaseExecutor db) async {
     UNIQUE(session_id,product_id)
   )''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_stocktake_lines_session ON stocktake_lines(session_id,product_id)');
-}
 
   await db.execute('''CREATE TABLE IF NOT EXISTS stocktake_adjustment_reviews (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,3 +47,4 @@ Future<void> createStocktakeSchema(DatabaseExecutor db) async {
     valuation_method TEXT NOT NULL,
     UNIQUE(review_id,stocktake_line_id)
   )''');
+}
