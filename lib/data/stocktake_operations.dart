@@ -77,7 +77,9 @@ extension WmsStocktakeOperations on WmsDatabase {
       }
       final line=(await txn.query('stocktake_lines',where:'id=?',whereArgs:[lineId],limit:1)).first;
       final expected=(line['expected_quantity_base'] as num).toDouble();
+      final movementRows=await txn.rawQuery('SELECT COALESCE(MAX(id),0) AS latest_id FROM stock_movements WHERE product_id=?',[line['product_id']]);
       await txn.update('stocktake_lines',{
+        'counted_movement_id_snapshot':(movementRows.first['latest_id'] as num).toInt(),
         'counted_quantity_base':countedQuantityBase,
         'variance_quantity_base':countedQuantityBase-expected,
         'counted_by':countedBy,'counted_at':DateTime.now().toIso8601String(),'notes':notes,
@@ -113,7 +115,10 @@ extension WmsStocktakeOperations on WmsDatabase {
           FROM stock_movements WHERE product_id=?
         """,[productId]);
         final current=(currentRows.first['quantity'] as num).toDouble();
-        if((current-expected).abs()>0.000001) throw StateError('Stock changed after counting for product #$productId. Refresh the count before review.');
+        final movementRows=await txn.rawQuery('SELECT COALESCE(MAX(id),0) AS latest_id FROM stock_movements WHERE product_id=?',[productId]);
+        final countedMovementId=(line['counted_movement_id_snapshot'] as num?)?.toInt();
+        if(countedMovementId==null || countedMovementId!=(movementRows.first['latest_id'] as num).toInt()) throw StateError('A stock movement occurred after counting product #$productId. Count it again before review.');
+        if((current-expected).abs()>0.000001) throw StateError('Stock balance changed for product #$productId. Refresh the count before review.');
         if(variance.abs()<=0.000001) continue;
         var costMinor=0;
         var method='';
@@ -206,8 +211,13 @@ extension WmsStocktakeOperations on WmsDatabase {
           SELECT COALESCE(SUM(CASE WHEN direction='IN' THEN quantity_base ELSE -quantity_base END),0) quantity
           FROM stock_movements WHERE product_id=?
         """,[productId]);
+        final movementRows=await txn.rawQuery('SELECT COALESCE(MAX(id),0) AS latest_id FROM stock_movements WHERE product_id=?',[productId]);
+        final countedMovementId=(line['counted_movement_id_snapshot'] as num?)?.toInt();
+        if(countedMovementId==null || countedMovementId!=(movementRows.first['latest_id'] as num).toInt()) {
+          throw StateError('A stock movement occurred after counting product #$productId. Recount and prepare the adjustment again.');
+        }
         if((((currentRows.first['quantity'] as num).toDouble())-expected).abs()>0.000001) {
-          throw StateError('Stock changed since review for product #$productId. Recount and prepare the adjustment again.');
+          throw StateError('Stock balance changed since review for product #$productId. Recount and prepare the adjustment again.');
         }
         final variance=actual-expected;
         if(variance.abs()<=0.000001)continue;
