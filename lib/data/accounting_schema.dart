@@ -121,10 +121,12 @@ Future<void> createAccountingSchema(DatabaseExecutor db) async {
     {'account_code':'3200','name_ar':'الأرباح المحتجزة','name_en':'Retained earnings','name_fr':'Résultats reportés','account_type':'equity','normal_balance':'credit','parent_code':'3000'},
     {'account_code':'4000','name_ar':'الإيرادات','name_en':'Revenue','name_fr':'Produits','account_type':'revenue','normal_balance':'credit','parent_code':null},
     {'account_code':'4100','name_ar':'إيرادات المبيعات','name_en':'Sales revenue','name_fr':'Chiffre d’affaires','account_type':'revenue','normal_balance':'credit','parent_code':'4000'},
+    {'account_code':'4200','name_ar':'فائض تسوية المخزون','name_en':'Inventory adjustment gain','name_fr':'Gain sur ajustement de stock','account_type':'revenue','normal_balance':'credit','parent_code':'4000'},
     {'account_code':'5000','name_ar':'المصروفات','name_en':'Expenses','name_fr':'Charges','account_type':'expense','normal_balance':'debit','parent_code':null},
     {'account_code':'5100','name_ar':'تكلفة البضاعة المباعة','name_en':'Cost of goods sold','name_fr':'Coût des marchandises vendues','account_type':'expense','normal_balance':'debit','parent_code':'5000'},
     {'account_code':'5200','name_ar':'مصروف الإهلاك','name_en':'Depreciation expense','name_fr':'Dotations aux amortissements','account_type':'expense','normal_balance':'debit','parent_code':'5000'},
     {'account_code':'5300','name_ar':'مصروف الهدر والتالف والمنتهي','name_en':'Inventory write-off expense','name_fr':'Charges de pertes de stock','account_type':'expense','normal_balance':'debit','parent_code':'5000'},
+    {'account_code':'5400','name_ar':'مصروف عجز الجرد','name_en':'Inventory shortage expense','name_fr':'Charge de déficit de stock','account_type':'expense','normal_balance':'debit','parent_code':'5000'},
   ];
   for (final account in accounts) {
     await db.insert('accounting_accounts', {
