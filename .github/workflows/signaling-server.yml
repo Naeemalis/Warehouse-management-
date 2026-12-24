@@ -1,0 +1,43 @@
+name: WMS Signaling Server
+
+on:
+  push:
+    branches:
+      - feature/wms-p2p-connectivity-foundation
+    paths:
+      - "signaling-server/**"
+      - "docs/device-authentication-service-contract.md"
+      - ".github/workflows/signaling-server.yml"
+  pull_request:
+    paths:
+      - "signaling-server/**"
+      - "docs/device-authentication-service-contract.md"
+      - ".github/workflows/signaling-server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signaling-server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: signaling-server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: signaling-server/package.json
+      - name: Install dependencies
+        run: npm install
+      - name: Type check
+        run: npm run typecheck
+      - name: Run tests
+        run: npm test
+      - name: Build
+        run: npm run build
