@@ -4,6 +4,8 @@ import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'device_enrollment_transcript.dart';
+
 /// A device-bound Ed25519 identity.
 ///
 /// The private key is persisted only in platform secure storage. It is never
@@ -74,6 +76,45 @@ class DeviceIdentity {
     final message = <int>[...utf8.encode(_domain), ...challenge];
     final signature = await _algorithm.sign(message, keyPair: _keyPair);
     return base64Encode(signature.bytes);
+  }
+
+
+  /// Signs the complete canonical enrollment transcript (protocol v1).
+  ///
+  /// Unlike the legacy challenge helper, the transcript already includes its
+  /// domain separator and every enrollment binding field.
+  Future<String> signEnrollmentTranscript(
+    DeviceEnrollmentTranscript transcript,
+  ) async {
+    final signature = await _algorithm.sign(
+      transcript.encode(),
+      keyPair: _keyPair,
+    );
+    return base64Encode(signature.bytes);
+  }
+
+  /// Verifies an enrollment signature over the exact canonical transcript.
+  static Future<bool> verifyEnrollmentTranscript({
+    required DeviceEnrollmentTranscript transcript,
+    required String signatureBase64,
+    required List<int> publicKey,
+  }) async {
+    if (publicKey.length != 32) return false;
+    try {
+      final signatureBytes = base64Decode(signatureBase64);
+      if (signatureBytes.length != 64) return false;
+      return await _algorithm.verify(
+        transcript.encode(),
+        signature: Signature(
+          signatureBytes,
+          publicKey: SimplePublicKey(publicKey, type: KeyPairType.ed25519),
+        ),
+      );
+    } on FormatException {
+      return false;
+    } on ArgumentError {
+      return false;
+    }
   }
 
   /// Verifies a challenge signature using an enrolled public key.
