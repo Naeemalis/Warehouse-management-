@@ -23,7 +23,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   try { parsed = new URL(databaseUrl); }
   catch { throw new Error("DATABASE_URL must be a valid PostgreSQL URL"); }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-    throw new Error("DATABASE_URL must use the postgres:// or postgresql:// scheme");
+    throw new Error("DATABASE_URL must be a PostgreSQL URL using postgres:// or postgresql://");
   }
   const sslValue = (env.DATABASE_SSL || "false").toLowerCase();
   if (sslValue !== "true" && sslValue !== "false") {
