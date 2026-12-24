@@ -50,16 +50,19 @@ The QR invitation must not contain a long-lived bearer token or private key. The
 
 The challenge signature must cover a canonical, versioned transcript containing:
 
-- domain separator NaeemSoft-WMS/device-enrollment/v1
-- server-generated random challenge (at least 32 bytes)
-- tenant UUID and warehouse UUID
-- claimed device identifier and public-key fingerprint
-- enrollment invitation ID and expiry
-- protocol version
+The enrollment signature uses **canonical transcript protocol v1**, implemented in both Flutter and Node.js. The signature input is the exact byte sequence below; no JSON serialization or Unicode normalization is involved:
+
+1. ASCII bytes `NaeemSoft-WMS/device-enrollment/v1` followed by one zero byte.
+2. Protocol version as unsigned 16-bit big-endian integer (`0x0001`).
+3. Exactly 32 raw challenge bytes.
+4. Five fields in this exact order: `tenant_id`, `warehouse_id`, `device_id`, `key_fingerprint`, `invitation_id`. Each is UTF-8 encoded and preceded by its byte length as unsigned 16-bit big-endian. Empty fields and fields over 256 UTF-8 bytes are rejected.
+5. Challenge expiry as unsigned 64-bit big-endian Unix seconds.
+
+The key fingerprint is exactly 64 lowercase hexadecimal characters and is SHA-256 of the raw 32-byte Ed25519 public key. The signature is Ed25519 over the complete transcript bytes. The server verifies the signature against the enrolled public key and independently compares all transcript fields with server-owned invitation, challenge, and device records.
 
 The server stores only a cryptographic hash of the challenge, enforces single use, and expires it quickly (target 2 minutes). A challenge cannot be reused across tenants, warehouses, devices, or enrollment attempts.
 
-The current Flutter DeviceIdentity.signChallenge method prepends its own versioned domain separator to the supplied bytes. Integration must define the exact canonical byte encoding and add cross-language test vectors before it is used in production.
+The Flutter `DeviceIdentity.signEnrollmentTranscript` and Node.js `verifyDeviceEnrollmentSignature` APIs implement this format. The older `signChallenge` / `verifyChallenge` API uses a different legacy domain separator and is not valid for enrollment protocol v1. Both platforms include the same fixed transcript hex test vector; the Node.js suite also signs and verifies a complete transcript with Ed25519 and rejects a signature if any bound field changes.
 
 ## Registry requirements
 
