@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS enrolled_devices (
   CHECK ((status = 'approved' AND approved_at IS NOT NULL) OR status <> 'approved')
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS one_primary_device_per_warehouse_idx
+  ON enrolled_devices (tenant_id, warehouse_id)
+  WHERE device_role = 'primary' AND status <> 'revoked';
+
 CREATE INDEX IF NOT EXISTS enrolled_devices_presence_idx
   ON enrolled_devices (tenant_id, warehouse_id, status, last_seen_at DESC);
 
