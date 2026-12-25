@@ -113,16 +113,19 @@ export class DeviceEnrollmentService {
 
       const invitationId = randomUUID();
       const invitationToken = randomBytes(32).toString("base64url");
-      const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
-      await client.query(
+      const inserted = await client.query<{ expires_at: Date }>(
         `INSERT INTO device_enrollment_invitations
           (invitation_id, tenant_id, warehouse_id, created_by_device_id,
            requested_role, invitation_token_hash, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+         VALUES ($1, $2, $3, $4, $5, $6,
+                 now() + ($7 * interval '1 millisecond'))
+         RETURNING expires_at`,
         [invitationId, input.tenantId, input.warehouseId, input.primaryDeviceId,
-          input.requestedRole, hash(Buffer.from(invitationToken, "utf8")), expiresAt],
+          input.requestedRole, hash(Buffer.from(invitationToken, "utf8")), INVITATION_TTL_MS],
       );
-      return { invitationId, invitationToken, expiresAt };
+      const expiresAt = inserted.rows[0]?.expires_at;
+      if (!expiresAt) throw new Error("INVITATION_EXPIRY_NOT_RETURNED");
+      return { invitationId, invitationToken, expiresAt: new Date(expiresAt) };
     });
   }
 
@@ -148,18 +151,17 @@ export class DeviceEnrollmentService {
       const invitationResult = await client.query<{
         invitation_id: string; tenant_id: string; warehouse_id: string;
         created_by_device_id: string; requested_role: SecondaryDeviceRole;
-        status: string; expires_at: Date;
+        status: string; expires_at: Date; is_unexpired: boolean;
       }>(
         `SELECT invitation_id, tenant_id, warehouse_id, created_by_device_id,
-                requested_role, status, expires_at
+                requested_role, status, expires_at, expires_at > now() AS is_unexpired
            FROM device_enrollment_invitations
           WHERE invitation_token_hash = $1
           FOR UPDATE`,
         [hash(Buffer.from(input.invitationToken, "utf8"))],
       );
       const invitation = invitationResult.rows[0];
-      if (!invitation || invitation.status !== "open" ||
-          new Date(invitation.expires_at).getTime() <= Date.now()) {
+      if (!invitation || invitation.status !== "open" || !invitation.is_unexpired) {
         throw new Error("INVITATION_INVALID_OR_EXPIRED");
       }
 
@@ -189,10 +191,12 @@ export class DeviceEnrollmentService {
 
       const challenge = randomBytes(32);
       const challengeId = randomUUID();
-      const expiresAt = new Date(Math.min(
-        Date.now() + CHALLENGE_TTL_MS,
-        new Date(invitation.expires_at).getTime(),
-      ));
+      const challengeExpiry = await client.query<{ expires_at: Date }>(
+        `SELECT LEAST(now() + ($1 * interval '1 millisecond'), $2::timestamptz) AS expires_at`,
+        [CHALLENGE_TTL_MS, invitation.expires_at],
+      );
+      const expiresAt = challengeExpiry.rows[0]?.expires_at;
+      if (!expiresAt) throw new Error("CHALLENGE_EXPIRY_NOT_RETURNED");
       await client.query(
         `INSERT INTO device_auth_challenges
           (challenge_id, tenant_id, warehouse_id, device_id, challenge_hash,
