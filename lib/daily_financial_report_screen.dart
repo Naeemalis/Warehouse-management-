@@ -35,6 +35,14 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String get day=>'${selected.year.toString().padLeft(4,'0')}-${selected.month.toString().padLeft(2,'0')}-${selected.day.toString().padLeft(2,'0')}';
   String money(num value)=>'${(value/1000).toStringAsFixed(3)} ${widget.currencyCode}';
+  String monthLabel(String value) {
+    final month=int.tryParse(value.substring(5,7))??1;
+    const arMonths=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+    const enMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const frMonths=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+    final names=ar?arMonths:(widget.language=='fr'?frMonths:enMonths);
+    return '${names[month.clamp(1,12)-1]} ${value.substring(0,4)}';
+  }
   @override void initState(){super.initState();refresh();}
 
   Future<int> _sum(Database database,String sql,List<Object?> args)async{
@@ -669,9 +677,9 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           for(final payment in customerPaymentRows)...[
             line('${payment['customer_name']} · ${payment['payment_date']}',money((payment['amount_minor'] as num).round())),
             if(payment['applies_to_month']!=null)
-              line('${tr('مدين شهر','Debt for month','Dette du mois')} ${payment['applies_to_month']} – ${tr('نهاية الشهر','month end','fin du mois')}',money((payment['month_debit_minor'] as num).round())),
+              line('${tr('مدين شهر','Debt for month','Dette du mois')} ${monthLabel(payment['applies_to_month'] as String)} – ${tr('نهاية الشهر','month end','fin du mois')}',money((payment['month_debit_minor'] as num).round())),
             if(payment['applies_to_month']!=null)
-              line('${tr('المتبقي من المديونية','Remaining debt','Dette restante')} ${payment['applies_to_month']}',money((payment['month_remaining_minor'] as num).round())),
+              line('${tr('المتبقي من مديونية','Remaining debt','Dette restante')} ${monthLabel(payment['applies_to_month'] as String)}',money((payment['month_remaining_minor'] as num).round())),
             line(tr('البيان','Description','Description'),(payment['notes'] as String?)?.trim().isNotEmpty==true?payment['notes']!:'—'),
           ],
           pw.SizedBox(height:8),
@@ -839,13 +847,13 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
             final month=payment['applies_to_month'] as String?;
             final monthTitle=month==null
               ?tr('الشهر غير محدد','Month not specified','Mois non précisé')
-              :'${tr('مدين شهر','Debt for month','Dette du mois')} $month – ${tr('نهاية الشهر','month end','fin du mois')}';
+              :'${tr('مدين شهر','Debt for month','Dette du mois')} ${monthLabel(month)} – ${tr('نهاية الشهر','month end','fin du mois')}';
             final details=month==null
               ?'${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\n${tr('لا يمكن إسناد الدفعة إلى مديونية شهرية دون تحديد الشهر','This payment is not assigned to a monthly debt until a month is selected','Ce paiement ne peut être affecté à une dette mensuelle sans mois')}'
-              :'${tr('المدين','Debt','Dette')}: ${money((payment['month_debit_minor'] as num).round())}\n'
+              :'${tr('مدين شهر','Debt for month','Dette du mois')} ${monthLabel(month)} – ${tr('نهاية الشهر','month end','fin du mois')}: ${money((payment['month_debit_minor'] as num).round())}\n'
                '${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\n'
                '${tr('إجمالي المدفوع لهذا الشهر حتى اليوم','Total paid for this month through today','Total payé pour ce mois à ce jour')}: ${money((payment['month_paid_to_date_minor'] as num).round())}\n'
-               '${tr('المتبقي من مديونية الشهر','Remaining debt for month','Dette restante du mois')}: ${money((payment['month_remaining_minor'] as num).round())}';
+               '${tr('المتبقي من مديونية الشهر','Remaining debt for month','Dette restante du mois')} ${monthLabel(month)}: ${money((payment['month_remaining_minor'] as num).round())}';
             return Card(child:ListTile(
               leading:const Icon(Icons.person_outline),
               title:Text('${payment['customer_name']} · $monthTitle'),
