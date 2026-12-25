@@ -824,7 +824,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           metric(tr('إجمالي دفعات العملاء المسجلة اليوم','Customer payments recorded today','Paiements clients enregistrés aujourd’hui'),customerPayments,Icons.payments_outlined),
           DropdownButtonFormField<int?>(
             value:selectedCustomerId,
-            decoration:InputDecoration(labelText:tr('العميل','Customer','Client')),
+            decoration:InputDecoration(labelText:tr('تصفية حسب العميل','Filter by customer','Filtrer par client')),
             items:[
               DropdownMenuItem<int?>(value:null,child:Text(tr('جميع العملاء','All customers','Tous les clients'))),
               ...customers.map((customer)=>DropdownMenuItem<int?>(
@@ -841,10 +841,10 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
               ?tr('الشهر غير محدد','Month not specified','Mois non précisé')
               :'${tr('مدين شهر','Debt for month','Dette du mois')} $month – ${tr('نهاية الشهر','month end','fin du mois')}';
             final details=month==null
-              ?'${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\\n${tr('لا يمكن إسناد الدفعة إلى مديونية شهرية دون تحديد الشهر','This payment is not assigned to a monthly debt until a month is selected','Ce paiement ne peut être affecté à une dette mensuelle sans mois')}'
-              :'${tr('المدين','Debt','Dette')}: ${money((payment['month_debit_minor'] as num).round())}\\n'
-               '${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\\n'
-               '${tr('إجمالي المدفوع لهذا الشهر حتى اليوم','Total paid for this month through today','Total payé pour ce mois à ce jour')}: ${money((payment['month_paid_to_date_minor'] as num).round())}\\n'
+              ?'${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\n${tr('لا يمكن إسناد الدفعة إلى مديونية شهرية دون تحديد الشهر','This payment is not assigned to a monthly debt until a month is selected','Ce paiement ne peut être affecté à une dette mensuelle sans mois')}'
+              :'${tr('المدين','Debt','Dette')}: ${money((payment['month_debit_minor'] as num).round())}\n'
+               '${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\n'
+               '${tr('إجمالي المدفوع لهذا الشهر حتى اليوم','Total paid for this month through today','Total payé pour ce mois à ce jour')}: ${money((payment['month_paid_to_date_minor'] as num).round())}\n'
                '${tr('المتبقي من مديونية الشهر','Remaining debt for month','Dette restante du mois')}: ${money((payment['month_remaining_minor'] as num).round())}';
             return Card(child:ListTile(
               leading:const Icon(Icons.person_outline),
