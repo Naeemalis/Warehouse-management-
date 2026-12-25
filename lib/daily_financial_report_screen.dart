@@ -27,6 +27,9 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   int inventoryOpeningProducts=0,inventoryClosingProducts=0;
   double expiredRemainingQty=0,damagedWrittenOffQty=0,expiredWrittenOffQty=0,wasteWrittenOffQty=0;
   int inventoryWriteOffCost=0;
+  List<Map<String,Object?>> customerMonthlyBalances=[];
+  List<Map<String,Object?>> customerPaymentsOnDay=[];
+  List<Map<String,Object?>> customerPaymentsWithoutMonth=[];
   bool get ar=>widget.language=='ar';
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String get day=>'${selected.year.toString().padLeft(4,'0')}-${selected.month.toString().padLeft(2,'0')}-${selected.day.toString().padLeft(2,'0')}';
@@ -88,6 +91,45 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       final database=await db.database;
       final priorDay=DateTime(selected.year,selected.month,selected.day).subtract(const Duration(days:1));
       final prior=priorDay.toIso8601String().substring(0,10);
+      customerMonthlyBalances=await database.rawQuery("""
+        WITH monthly_debt AS (
+          SELECT d.party_id AS customer_id,
+            substr(COALESCE(d.approved_at,d.created_at),1,7) AS due_month,
+            SUM(CASE
+              WHEN d.kind='issue' AND d.document_type='sale' THEN l.entered_quantity*l.unit_price_minor
+              WHEN d.kind='return_in' AND d.party_type='customer' THEN -l.entered_quantity*l.unit_price_minor
+              ELSE 0 END) AS debit_minor
+          FROM documents d JOIN document_lines l ON l.document_id=d.id
+          WHERE d.party_type='customer' AND d.status='approved'
+            AND ((d.kind='issue' AND d.document_type='sale') OR (d.kind='return_in' AND d.party_type='customer'))
+            AND substr(COALESCE(d.approved_at,d.created_at),1,10)<=?
+          GROUP BY d.party_id,substr(COALESCE(d.approved_at,d.created_at),1,7)
+        ),
+        paid AS (
+          SELECT customer_id,due_month,SUM(amount_minor) AS paid_minor
+          FROM customer_payments
+          WHERE due_month IS NOT NULL AND due_month<>'' AND substr(payment_date,1,10)<=?
+          GROUP BY customer_id,due_month
+        )
+        SELECT c.id AS customer_id,c.name AS customer_name,m.due_month,m.debit_minor,
+          COALESCE(p.paid_minor,0) AS paid_minor,
+          m.debit_minor-COALESCE(p.paid_minor,0) AS remaining_minor
+        FROM monthly_debt m JOIN customers c ON c.id=m.customer_id
+        LEFT JOIN paid p ON p.customer_id=m.customer_id AND p.due_month=m.due_month
+        WHERE m.debit_minor>0 ORDER BY c.name COLLATE NOCASE,m.due_month
+      """,[day,day]);
+      customerPaymentsOnDay=await database.rawQuery("""
+        SELECT cp.id,cp.customer_id,c.name AS customer_name,cp.amount_minor,cp.payment_date,
+          cp.reference_no,cp.due_month,cp.payment_method
+        FROM customer_payments cp JOIN customers c ON c.id=cp.customer_id
+        WHERE substr(cp.payment_date,1,10)=? ORDER BY cp.payment_date,cp.id
+      """,[day]);
+      customerPaymentsWithoutMonth=await database.rawQuery("""
+        SELECT cp.id,cp.customer_id,c.name AS customer_name,cp.amount_minor,cp.payment_date,cp.reference_no
+        FROM customer_payments cp JOIN customers c ON c.id=cp.customer_id
+        WHERE (cp.due_month IS NULL OR cp.due_month='') AND substr(cp.payment_date,1,10)<=?
+        ORDER BY cp.payment_date,cp.id
+      """,[day]);
       sales=await _sum(database,"""
         SELECT COALESCE(SUM(l.entered_quantity*l.unit_price_minor),0)
         FROM documents d JOIN document_lines l ON l.document_id=d.id
@@ -569,6 +611,27 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         tr('المنتهي المستبعد اليوم (وحدة أساسية)','Expired stock written off today (base units)','Stock expiré sorti aujourd’hui (unités de base)'),expiredWrittenOffQty.toStringAsFixed(3),
         tr('الهدر المستبعد اليوم (وحدة أساسية)','Waste written off today (base units)','Gaspillage sorti aujourd’hui (unités de base)'),wasteWrittenOffQty.toStringAsFixed(3)],
     ];
+    sections.add([
+      tr('خامساً: مديونية العملاء حسب شهر الاستحقاق','5. Customer balances by due month','5. Soldes clients par mois dû'),
+      ...customerMonthlyBalances.expand((row) => <Object>[
+        '${row['customer_name']} · ${row['due_month']}',
+        '${tr('مدين','Debit','Débit')}: ${money((row['debit_minor'] as num?)??0)} | ${tr('مدفوع','Paid','Payé')}: ${money((row['paid_minor'] as num?)??0)} | ${tr('متبقي','Remaining','Restant')}: ${money((row['remaining_minor'] as num?)??0)}',
+      ]),
+    ]);
+    sections.add([
+      tr('سادساً: سندات قبض العملاء المسجلة في هذا اليوم','6. Customer receipts recorded on this day','6. Encaissements clients du jour'),
+      ...customerPaymentsOnDay.expand((row) => <Object>[
+        '${row['customer_name']} · ${row['due_month']??tr('شهر غير محدد','Month unspecified','Mois non précisé')}',
+        '${money((row['amount_minor'] as num?)??0)} · ${row['payment_date']} · ${row['reference_no']??''}',
+      ]),
+      if(customerPaymentsOnDay.isEmpty) tr('لا توجد سندات قبض عملاء في هذا اليوم','No customer receipts on this day','Aucun encaissement client ce jour'),
+    ]);
+    if(customerPaymentsWithoutMonth.isNotEmpty){
+      sections.add([
+        tr('دفعات قديمة غير محدد شهر استحقاقها (لا تخصم من شهر عشوائي)','Legacy payments with no due month (not allocated to any month)','Anciens paiements sans mois dû (non imputés)'),
+        ...customerPaymentsWithoutMonth.map((row) => '${row['customer_name']} · ${money((row['amount_minor'] as num?)??0)} · ${row['payment_date']}'),
+      ]);
+    }
     pdf.addPage(pw.MultiPage(
       maxPages:1000,
       pageFormat: PdfPageFormat.a4,
@@ -733,6 +796,39 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
               ]),
             ),
           ),
+          Text(tr('متابعة مديونية العملاء حسب الشهر','Customer balances by month','Soldes clients par mois'),style:Theme.of(context).textTheme.titleMedium),
+          if(customerMonthlyBalances.isEmpty)
+            Card(child:ListTile(title:Text(tr('لا توجد مديونية شهرية مسجلة حتى هذا التاريخ','No monthly customer debt recorded as of this date','Aucune dette client mensuelle à cette date'))))
+          else
+            ...customerMonthlyBalances.map((row){
+              final remaining=(row['remaining_minor'] as num?)??0;
+              final status=remaining>0?tr('متبقي عليه','Outstanding','À payer')
+                :remaining<0?tr('رصيد دائن للعميل','Customer credit','Crédit client')
+                :tr('مسدد بالكامل','Paid in full','Soldé');
+              return Card(child:ListTile(
+                dense:true,
+                title:Text('${row['customer_name']} · ${row['due_month']}'),
+                subtitle:Text('${tr('مدين الشهر','Monthly debit','Débit mensuel')}: ${money((row['debit_minor'] as num?)??0)}\n${tr('المدفوع','Paid','Payé')}: ${money((row['paid_minor'] as num?)??0)} · $status'),
+                trailing:Text(money(remaining),style:TextStyle(fontWeight:FontWeight.bold,color:remaining>0?Theme.of(context).colorScheme.error:null)),
+              ));
+            }),
+          const SizedBox(height:8),
+          Text(tr('سندات قبض العملاء في يوم التقرير','Customer receipts on report date','Encaissements clients à la date du rapport'),style:Theme.of(context).textTheme.titleMedium),
+          if(customerPaymentsOnDay.isEmpty)
+            Card(child:ListTile(title:Text(tr('لا توجد سندات قبض عملاء في هذا اليوم','No customer receipts on this day','Aucun encaissement client ce jour'))))
+          else
+            ...customerPaymentsOnDay.map((row)=>Card(child:ListTile(
+              dense:true,
+              title:Text('${row['customer_name']} · ${money((row['amount_minor'] as num?)??0)}'),
+              subtitle:Text('${tr('تاريخ الدفع','Payment date','Date du paiement')}: ${row['payment_date']}\n${tr('مقابل شهر','For month','Pour le mois')}: ${row['due_month']??tr('غير محدد','Unspecified','Non précisé')} · ${tr('المرجع','Reference','Référence')}: ${row['reference_no']??'—'}'),
+            ))),
+          if(customerPaymentsWithoutMonth.isNotEmpty)
+            Card(child:ListTile(
+              leading:const Icon(Icons.info_outline),
+              title:Text(tr('دفعات قديمة غير محدد شهر استحقاقها','Legacy payments with no due month','Anciens paiements sans mois dû')),
+              subtitle:Text(tr('عددها','Count','Nombre')+': ${customerPaymentsWithoutMonth.length} · '+tr('لم تُخصم من أي شهر','Not allocated to any month','Non imputés à un mois')),
+            )),
+          const SizedBox(height:12),
           Text(tr('أولاً: نتيجة النشاط','1. Operating result','1. Résultat de l’activité'),style:Theme.of(context).textTheme.titleMedium),
           metric(tr('إجمالي المبيعات المعتمدة','Approved sales','Ventes approuvées'),sales,Icons.point_of_sale),
           metric(tr('مرتجعات العملاء','Customer returns','Retours clients'),customerReturns,Icons.assignment_return),

@@ -3578,6 +3578,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr3('المبلغ','Amount','Montant'))),
         const SizedBox(height:8),
+        TextField(controller:dueMonth,decoration:InputDecoration(
+          labelText:tr3('السداد مقابل شهر (YYYY-MM)','Payment for month (YYYY-MM)','Paiement pour le mois (AAAA-MM)'),
+          hintText:'2026-11',
+        )),
+        const SizedBox(height:8),
         DropdownButtonFormField<String>(value:method,decoration:InputDecoration(labelText:tr3('طريقة الدفع','Payment method','Mode de paiement')),
           items:[DropdownMenuItem(value:'cash',child:Text(tr3('نقداً','Cash','Espèces'))),DropdownMenuItem(value:'bank',child:Text(tr3('تحويل بنكي','Bank transfer','Virement'))),DropdownMenuItem(value:'other',child:Text(tr3('أخرى','Other','Autre')))],
           onChanged:(v)=>setLocal(()=>method=v??'cash')),
@@ -3592,7 +3597,11 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       final value=double.tryParse(amount.text.replaceAll(',','.'))??0;
       if(value<=0){message(tr3('أدخل مبلغاً صحيحاً','Enter a valid amount','Saisissez un montant valide'));return;}
       final monthKey=dueMonth.text.trim();
-      if(!RegExp(r'^\d{4}-(0[1-9]|1[0-2])
+      if(!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(monthKey)){
+        message(tr3('أدخل الشهر بصيغة YYYY-MM','Enter month as YYYY-MM','Saisissez le mois au format AAAA-MM'));return;
+      }
+      await db.addCustomerPayment(customerId:customerId,amountMinor:moneyToMinor(value),
+        paymentDate:DateTime.now().toIso8601String(),dueMonth:monthKey,method:method,
         referenceNo:reference.text,notes:notes.text);
       if(sheetContext.mounted){ message(tr3('تم تسجيل الدفعة','Payment recorded','Paiement enregistré')); }
     }
