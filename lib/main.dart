@@ -3608,14 +3608,3 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
   }
 
 }
-).hasMatch(monthKey)){
-        message(tr3('أدخل الشهر بصيغة YYYY-MM','Enter month as YYYY-MM','Saisissez le mois au format AAAA-MM'));return;
-      }
-      await db.addCustomerPayment(customerId:customerId,amountMinor:moneyToMinor(value),
-        paymentDate:DateTime.now().toIso8601String(),dueMonth:monthKey,method:method,
-        referenceNo:reference.text,notes:notes.text);
-      if(sheetContext.mounted){ message(tr3('تم تسجيل الدفعة','Payment recorded','Paiement enregistré')); }
-    }
-  }
-
-}
