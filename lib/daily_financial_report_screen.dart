@@ -94,7 +94,13 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
       customerMonthlyBalances=await database.rawQuery("""
         WITH monthly_debt AS (
           SELECT d.party_id AS customer_id,
-            substr(COALESCE(d.approved_at,d.created_at),1,7) AS due_month,
+            CASE WHEN d.kind='return_in' THEN
+              substr(COALESCE(
+                (SELECT COALESCE(original.approved_at,original.created_at)
+                 FROM documents original WHERE original.id=d.reference_document_id),
+                d.approved_at,d.created_at
+              ),1,7)
+            ELSE substr(COALESCE(d.approved_at,d.created_at),1,7) END AS due_month,
             SUM(CASE
               WHEN d.kind='issue' AND d.document_type='sale' THEN l.entered_quantity*l.unit_price_minor
               WHEN d.kind='return_in' AND d.party_type='customer' THEN -l.entered_quantity*l.unit_price_minor
@@ -103,7 +109,13 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           WHERE d.party_type='customer' AND d.status='approved'
             AND ((d.kind='issue' AND d.document_type='sale') OR (d.kind='return_in' AND d.party_type='customer'))
             AND substr(COALESCE(d.approved_at,d.created_at),1,10)<=?
-          GROUP BY d.party_id,substr(COALESCE(d.approved_at,d.created_at),1,7)
+          GROUP BY d.party_id,CASE WHEN d.kind='return_in' THEN
+            substr(COALESCE(
+              (SELECT COALESCE(original.approved_at,original.created_at)
+               FROM documents original WHERE original.id=d.reference_document_id),
+              d.approved_at,d.created_at
+            ),1,7)
+          ELSE substr(COALESCE(d.approved_at,d.created_at),1,7) END
         ),
         paid AS (
           SELECT customer_id,due_month,SUM(amount_minor) AS paid_minor
