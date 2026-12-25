@@ -36,6 +36,13 @@ export interface EnrollmentChallenge {
   expiresAtUnixSeconds: string;
 }
 
+export interface ApprovePendingDeviceInput {
+  tenantId: string;
+  warehouseId: string;
+  primaryDeviceId: string;
+  targetDeviceId: string;
+}
+
 export interface VerifyEnrollmentProofInput {
   challengeId: string;
   challenge: Uint8Array;
@@ -213,6 +220,41 @@ export class DeviceEnrollmentService {
         expiresAt,
         expiresAtUnixSeconds: String(Math.floor(expiresAt.getTime() / 1000)),
       };
+    });
+  }
+
+  /** Approves a proof-verified pending device by the active primary only. */
+  async approvePendingDevice(input: ApprovePendingDeviceInput): Promise<void> {
+    requireIdentifier(input.tenantId, "tenantId");
+    requireIdentifier(input.warehouseId, "warehouseId");
+    requireIdentifier(input.primaryDeviceId, "primaryDeviceId");
+    requireIdentifier(input.targetDeviceId, "targetDeviceId");
+    if (input.primaryDeviceId === input.targetDeviceId) throw new Error("PRIMARY_CANNOT_APPROVE_ITSELF");
+    await inTransaction(this.pool, async (client) => {
+      const primary = await client.query(
+        "SELECT d.device_id FROM enrolled_devices d " +
+        "JOIN tenants t ON t.tenant_id = d.tenant_id AND t.status = 'active' " +
+        "JOIN warehouses w ON w.tenant_id = d.tenant_id AND w.warehouse_id = d.warehouse_id AND w.status = 'active' " +
+        "WHERE d.tenant_id = $1 AND d.warehouse_id = $2 AND d.device_id = $3 " +
+        "AND d.device_role = 'primary' AND d.status = 'approved' FOR UPDATE OF d",
+        [input.tenantId, input.warehouseId, input.primaryDeviceId],
+      );
+      if (primary.rowCount !== 1) throw new Error("PRIMARY_NOT_AUTHORIZED");
+      const target = await client.query(
+        "SELECT d.device_id FROM enrolled_devices d " +
+        "WHERE d.tenant_id = $1 AND d.warehouse_id = $2 AND d.device_id = $3 " +
+        "AND d.status = 'pending' AND EXISTS (SELECT 1 FROM device_auth_challenges c " +
+        "WHERE c.tenant_id = d.tenant_id AND c.warehouse_id = d.warehouse_id " +
+        "AND c.device_id = d.device_id AND c.consumed_at IS NOT NULL) FOR UPDATE OF d",
+        [input.tenantId, input.warehouseId, input.targetDeviceId],
+      );
+      if (target.rowCount !== 1) throw new Error("DEVICE_NOT_PROOF_VERIFIED_PENDING");
+      const updated = await client.query(
+        "UPDATE enrolled_devices SET status = 'approved', approved_by_device_id = $4, approved_at = now() " +
+        "WHERE tenant_id = $1 AND warehouse_id = $2 AND device_id = $3 AND status = 'pending'",
+        [input.tenantId, input.warehouseId, input.targetDeviceId, input.primaryDeviceId],
+      );
+      if (updated.rowCount !== 1) throw new Error("DEVICE_APPROVAL_RACE");
     });
   }
 
