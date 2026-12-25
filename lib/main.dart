@@ -3570,10 +3570,34 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final reference=TextEditingController();
     final notes=TextEditingController();
     String method='cash';
+    DateTime paymentDate=DateTime.now();
+    String? appliesToMonth;
     final ok=await showDialog<bool>(context:context,builder:(d)=>StatefulBuilder(builder:(d,setLocal)=>AlertDialog(
       title:Text(tr3('تسجيل دفعة من العميل','Record customer payment','Enregistrer un paiement client')),
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr3('المبلغ','Amount','Montant'))),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr3('المبلغ المدفوع','Amount paid','Montant payé'))),
+        const SizedBox(height:8),
+        Align(alignment:AlignmentDirectional.centerStart,child:TextButton.icon(
+          onPressed:() async {
+            final picked=await showDatePicker(context:d,initialDate:paymentDate,firstDate:DateTime(2000),lastDate:DateTime(2100));
+            if(picked!=null)setLocal(()=>paymentDate=picked);
+          },
+          icon:const Icon(Icons.calendar_today),
+          label:Text('${tr3('تاريخ الدفع','Payment date','Date du paiement')}: ${paymentDate.toIso8601String().substring(0,10)}'),
+        )),
+        Align(alignment:AlignmentDirectional.centerStart,child:Wrap(crossAxisAlignment:WrapCrossAlignment.center,spacing:8,children:[
+          Text(tr3('الشهر الذي تخصه عملية الدفع (اختياري)','Month this payment applies to (optional)','Mois concerné par le paiement (facultatif)')),
+          TextButton.icon(
+            onPressed:() async {
+              final initial=appliesToMonth==null?paymentDate:DateTime(int.parse(appliesToMonth!.substring(0,4)),int.parse(appliesToMonth!.substring(5,7)));
+              final picked=await showDatePicker(context:d,initialDate:initial,firstDate:DateTime(2000),lastDate:DateTime(2100));
+              if(picked!=null)setLocal(()=>appliesToMonth='${picked.year.toString().padLeft(4,'0')}-${picked.month.toString().padLeft(2,'0')}');
+            },
+            icon:const Icon(Icons.date_range),
+            label:Text(appliesToMonth??tr3('غير محدد','Not specified','Non précisé')),
+          ),
+          if(appliesToMonth!=null)TextButton(onPressed:()=>setLocal(()=>appliesToMonth=null),child:Text(tr3('مسح','Clear','Effacer'))),
+        ])),
         const SizedBox(height:8),
         DropdownButtonFormField<String>(value:method,decoration:InputDecoration(labelText:tr3('طريقة الدفع','Payment method','Mode de paiement')),
           items:[DropdownMenuItem(value:'cash',child:Text(tr3('نقداً','Cash','Espèces'))),DropdownMenuItem(value:'bank',child:Text(tr3('تحويل بنكي','Bank transfer','Virement'))),DropdownMenuItem(value:'other',child:Text(tr3('أخرى','Other','Autre')))],
@@ -3581,7 +3605,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
         const SizedBox(height:8),
         TextField(controller:reference,decoration:InputDecoration(labelText:tr3('رقم المرجع','Reference','Référence'))),
         const SizedBox(height:8),
-        TextField(controller:notes,decoration:InputDecoration(labelText:tr3('ملاحظات','Notes','Notes'))),
+        TextField(controller:notes,decoration:InputDecoration(labelText:tr3('البيان','Description','Description'))),
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:Text(t('cancel'))),FilledButton(onPressed:()=>Navigator.pop(d,true),child:Text(t('save')))],
     )));
@@ -3589,7 +3613,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       final value=double.tryParse(amount.text.replaceAll(',','.'))??0;
       if(value<=0){message(tr3('أدخل مبلغاً صحيحاً','Enter a valid amount','Saisissez un montant valide'));return;}
       await db.addCustomerPayment(customerId:customerId,amountMinor:moneyToMinor(value),
-        paymentDate:DateTime.now().toIso8601String(),method:method,
+        paymentDate:paymentDate.toIso8601String(),method:method,appliesToMonth:appliesToMonth,
         referenceNo:reference.text,notes:notes.text);
       if(sheetContext.mounted){ message(tr3('تم تسجيل الدفعة','Payment recorded','Paiement enregistré')); }
     }
