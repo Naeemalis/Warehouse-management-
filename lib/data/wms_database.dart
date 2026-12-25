@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 41,
+      version: 42,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -35,6 +35,7 @@ class WmsDatabase {
             created_by INTEGER, created_at TEXT NOT NULL
           )''');
           await db.execute('CREATE INDEX idx_customer_payments_customer_date ON customer_payments(customer_id, payment_date)');
+    await db.execute('CREATE INDEX idx_customer_payments_customer_month_date ON customer_payments(customer_id, applies_to_month, payment_date)');
         }
         if (oldVersion < 3) {
           await _createExpiryTraceabilitySchema(db);
@@ -346,6 +347,13 @@ class WmsDatabase {
           await db.execute('DROP TABLE hr_inventory_condition_events');
           await db.execute('ALTER TABLE hr_inventory_condition_events_v41 RENAME TO hr_inventory_condition_events');
         }
+        if (oldVersion < 42) {
+          final paymentColumns = await db.rawQuery('PRAGMA table_info(customer_payments)');
+          if (!paymentColumns.any((row) => row['name'] == 'applies_to_month')) {
+            await db.execute('ALTER TABLE customer_payments ADD COLUMN applies_to_month TEXT');
+          }
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_customer_payments_customer_month_date ON customer_payments(customer_id, applies_to_month, payment_date)');
+        }
 
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
@@ -531,16 +539,19 @@ class WmsDatabase {
       customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
       amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
       payment_date TEXT NOT NULL,
+      applies_to_month TEXT,
       payment_method TEXT NOT NULL DEFAULT 'cash',
       reference_no TEXT, notes TEXT,
       created_by INTEGER, created_at TEXT NOT NULL
     )''');
     await db.execute('CREATE INDEX idx_customer_payments_customer_date ON customer_payments(customer_id, payment_date)');
+    await db.execute('CREATE INDEX idx_customer_payments_customer_month_date ON customer_payments(customer_id, applies_to_month, payment_date)');
     await db.execute('''CREATE TABLE supplier_payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
       amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
       payment_date TEXT NOT NULL,
+      applies_to_month TEXT,
       payment_method TEXT NOT NULL DEFAULT 'cash',
       reference_no TEXT, notes TEXT,
       created_by INTEGER, created_at TEXT NOT NULL
@@ -1815,7 +1826,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
   Future<void> addCustomerPayment({
     required int customerId, required int amountMinor,
     required String paymentDate, String method='cash',
-    String? referenceNo, String? notes, int userId=1,
+    String? appliesToMonth, String? referenceNo, String? notes, int userId=1,
   }) async {
     if (amountMinor <= 0) throw ArgumentError('Payment must be positive');
     final db = await database;
@@ -1825,13 +1836,13 @@ extension WmsFinanceAndHistory on WmsDatabase {
       final now = DateTime.now().toIso8601String();
       final id = await txn.insert('customer_payments', {
         'customer_id':customerId, 'amount_minor':amountMinor,
-        'payment_date':paymentDate, 'payment_method':method,
-        'reference_no':referenceNo, 'notes':notes,
+        'payment_date':paymentDate, 'applies_to_month':appliesToMonth,
+        'payment_method':method, 'reference_no':referenceNo, 'notes':notes,
         'created_by':userId, 'created_at':now,
       });
       await txn.insert('audit_log', {
         'entity_type':'customer_payment','entity_id':id,'action':'created',
-        'actor_id':userId,'details':'Customer payment recorded',
+        'actor_id':userId,'details':'Customer payment recorded; applies_to_month=${appliesToMonth ?? 'unassigned'}',
         'created_at':now,
       });
     });
@@ -1922,7 +1933,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
       SELECT id, 'PAY-'||id AS document_no, payment_date AS entry_date,
         'recorded' AS status, '' AS party_name_snapshot,
         0 AS debit_minor, amount_minor AS credit_minor,
-        'payment' AS entry_type, payment_method, reference_no, notes
+        'payment' AS entry_type, payment_method, reference_no, notes, applies_to_month
       FROM customer_payments WHERE customer_id=?
     """, [customerId]);
     final entries = [...docs, ...payments]
