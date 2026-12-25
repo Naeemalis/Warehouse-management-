@@ -27,6 +27,10 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
   int inventoryOpeningProducts=0,inventoryClosingProducts=0;
   double expiredRemainingQty=0,damagedWrittenOffQty=0,expiredWrittenOffQty=0,wasteWrittenOffQty=0;
   int inventoryWriteOffCost=0;
+  List<Map<String,Object?>> customers=[];
+  List<Map<String,Object?>> customerPaymentRows=[];
+  int? selectedCustomerId;
+  int customerPayments=0;
   bool get ar=>widget.language=='ar';
   String tr(String a,String e,String f)=>ar?a:(widget.language=='fr'?f:e);
   String get day=>'${selected.year.toString().padLeft(4,'0')}-${selected.month.toString().padLeft(2,'0')}-${selected.day.toString().padLeft(2,'0')}';
@@ -82,6 +86,47 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     setState(()=>loading=true);
     try{
       final database=await db.database;
+      customers=await database.query('customers',columns:['id','name'],orderBy:'name COLLATE NOCASE');
+      final paymentCustomerFilter=selectedCustomerId==null?'':' AND cp.customer_id=?';
+      final paymentArgs=<Object?>[day,day];
+      if(selectedCustomerId!=null)paymentArgs.add(selectedCustomerId);
+      final dailyPayments=await database.rawQuery("""
+        SELECT cp.id,cp.customer_id,c.name AS customer_name,cp.amount_minor,
+          cp.payment_date,cp.applies_to_month,cp.notes,cp.payment_method,
+          CASE WHEN cp.applies_to_month IS NULL THEN 0 ELSE COALESCE((
+            SELECT SUM(l.entered_quantity*l.unit_price_minor)
+            FROM documents d JOIN document_lines l ON l.document_id=d.id
+            WHERE d.kind='issue' AND d.status='approved'
+              AND d.party_type='customer' AND d.party_id=cp.customer_id
+              AND substr(COALESCE(d.approved_at,d.created_at),1,7)=cp.applies_to_month
+          ),0) END AS month_debit_minor,
+          CASE WHEN cp.applies_to_month IS NULL THEN 0 ELSE COALESCE((
+            SELECT SUM(l.entered_quantity*l.unit_price_minor)
+            FROM documents d JOIN document_lines l ON l.document_id=d.id
+            WHERE d.kind='return_in' AND d.status='approved'
+              AND d.party_type='customer' AND d.party_id=cp.customer_id
+              AND substr(COALESCE(d.approved_at,d.created_at),1,7)=cp.applies_to_month
+          ),0) END AS month_returns_minor,
+          CASE WHEN cp.applies_to_month IS NULL THEN 0 ELSE COALESCE((
+            SELECT SUM(pp.amount_minor) FROM customer_payments pp
+            WHERE pp.customer_id=cp.customer_id
+              AND pp.applies_to_month=cp.applies_to_month
+              AND substr(pp.payment_date,1,10)<=?
+          ),0) END AS month_paid_to_date_minor
+        FROM customer_payments cp
+        JOIN customers c ON c.id=cp.customer_id
+        WHERE substr(cp.payment_date,1,10)=? ${paymentCustomerFilter}
+        ORDER BY c.name COLLATE NOCASE,cp.applies_to_month,cp.id
+      """,paymentArgs);
+      customerPaymentRows=dailyPayments.map((row){
+        final item=Map<String,Object?>.from(row);
+        final debit=(item['month_debit_minor'] as num).round();
+        final returns=(item['month_returns_minor'] as num).round();
+        final paid=(item['month_paid_to_date_minor'] as num).round();
+        item['month_remaining_minor']=debit-returns-paid;
+        return item;
+      }).toList();
+      customerPayments=customerPaymentRows.fold<int>(0,(sum,row)=>sum+(row['amount_minor'] as num).round());
       final priorDay=DateTime(selected.year,selected.month,selected.day).subtract(const Duration(days:1));
       final prior=priorDay.toIso8601String().substring(0,10);
       sales=await _sum(database,"""
@@ -550,12 +595,14 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
         tr('مرتجعات الموردين','Supplier returns','Retours fournisseurs'),supplierReturns,
         tr('صافي المشتريات','Net purchases','Achats nets'),purchases-supplierReturns,
         tr('دفعات الموردين','Supplier payments','Paiements fournisseurs'),supplierPayments],
-      [tr('ثالثاً: حركة الصندوق','3. Cash movement','3. Mouvements de caisse'),
+      [tr('ثالثاً: تحصيلات العملاء','3. Customer collections','3. Encaissements clients'),
+        tr('إجمالي دفعات العملاء المسجلة اليوم','Customer payments recorded today','Paiements clients enregistrés aujourd’hui'),customerPayments],
+      [tr('رابعاً: حركة الصندوق','4. Cash movement','4. Mouvements de caisse'),
         tr('رصيد أول اليوم','Opening cash balance','Solde initial'),cashOpening,
         tr('المقبوضات النقدية','Cash received','Encaissements'),cashIn,
         tr('المدفوعات النقدية','Cash paid','Décaissements'),cashOut,
         tr('رصيد آخر اليوم','Closing cash balance','Solde final'),cashClosing],
-      [tr('رابعاً: تقييم المخزون','4. Inventory valuation','4. Valorisation du stock'),
+      [tr('خامساً: تقييم المخزون','5. Inventory valuation','5. Valorisation du stock'),
         tr('قيمة مخزون أول اليوم','Opening inventory value','Valeur du stock initial'),inventoryOpeningValue,
         tr('قيمة مخزون آخر اليوم','Closing inventory value','Valeur du stock final'),inventoryClosingValue,
         tr('عدد المنتجات أول اليوم','Products at opening','Produits à l’ouverture'),inventoryOpeningProducts,
@@ -615,6 +662,19 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           for (var i = 1; i + 1 < section.length; i += 2)
             line(section[i].toString(), section[i+1], bold: i == section.length - 2),
           pw.SizedBox(height: 9),
+        ],
+        if(customerPaymentRows.isNotEmpty)...[
+          NaeemPdfFonts.text(tr('تفاصيل تحصيلات العملاء','Customer collection details','Détails des encaissements clients'),textDirection:direction,style:pw.TextStyle(font: NaeemPdfFonts.bold!,fontSize:11)),
+          pw.SizedBox(height:4),
+          for(final payment in customerPaymentRows)...[
+            line('${payment['customer_name']} · ${payment['payment_date']}',money((payment['amount_minor'] as num).round())),
+            if(payment['applies_to_month']!=null)
+              line('${tr('مدين شهر','Debt for month','Dette du mois')} ${payment['applies_to_month']} – ${tr('نهاية الشهر','month end','fin du mois')}',money((payment['month_debit_minor'] as num).round())),
+            if(payment['applies_to_month']!=null)
+              line('${tr('المتبقي من المديونية','Remaining debt','Dette restante')} ${payment['applies_to_month']}',money((payment['month_remaining_minor'] as num).round())),
+            line(tr('البيان','Description','Description'),(payment['notes'] as String?)?.trim().isNotEmpty==true?payment['notes']!:'—'),
+          ],
+          pw.SizedBox(height:8),
         ],
       ],
     ));
@@ -760,13 +820,47 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
           metric(tr('صافي المشتريات','Net purchases','Achats nets'),purchases-supplierReturns,Icons.inventory),
           metric(tr('دفعات الموردين المسجلة اليوم (كل الطرق)','Supplier payments recorded today (all methods)','Paiements fournisseurs du jour (tous moyens)'),supplierPayments,Icons.payments),
           const SizedBox(height:10),
-          Text(tr('ثالثاً: حركة الصندوق','3. Cash movement','3. Mouvements de caisse'),style:Theme.of(context).textTheme.titleMedium),
+          Text(tr('ثالثاً: تحصيلات العملاء حسب الشهر','3. Customer collections by month','3. Encaissements clients par mois'),style:Theme.of(context).textTheme.titleMedium),
+          metric(tr('إجمالي دفعات العملاء المسجلة اليوم','Customer payments recorded today','Paiements clients enregistrés aujourd’hui'),customerPayments,Icons.payments_outlined),
+          DropdownButtonFormField<int?>(
+            value:selectedCustomerId,
+            decoration:InputDecoration(labelText:tr('العميل','Customer','Client')),
+            items:[
+              DropdownMenuItem<int?>(value:null,child:Text(tr('جميع العملاء','All customers','Tous les clients'))),
+              ...customers.map((customer)=>DropdownMenuItem<int?>(
+                value:(customer['id'] as num).toInt(),child:Text('${customer['name']}'),
+              )),
+            ],
+            onChanged:(value)async{setState(()=>selectedCustomerId=value);await refresh();},
+          ),
+          if(customerPaymentRows.isEmpty)
+            Padding(padding:const EdgeInsets.all(12),child:Text(tr('لا توجد دفعات عملاء في هذا اليوم','No customer payments on this day','Aucun paiement client ce jour'))),
+          ...customerPaymentRows.map((payment){
+            final month=payment['applies_to_month'] as String?;
+            final monthTitle=month==null
+              ?tr('الشهر غير محدد','Month not specified','Mois non précisé')
+              :'${tr('مدين شهر','Debt for month','Dette du mois')} $month – ${tr('نهاية الشهر','month end','fin du mois')}';
+            final details=month==null
+              ?'${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\\n${tr('لا يمكن إسناد الدفعة إلى مديونية شهرية دون تحديد الشهر','This payment is not assigned to a monthly debt until a month is selected','Ce paiement ne peut être affecté à une dette mensuelle sans mois')}'
+              :'${tr('المدين','Debt','Dette')}: ${money((payment['month_debit_minor'] as num).round())}\\n'
+               '${tr('المدفوع اليوم','Paid today','Payé aujourd’hui')}: ${money((payment['amount_minor'] as num).round())}\\n'
+               '${tr('إجمالي المدفوع لهذا الشهر حتى اليوم','Total paid for this month through today','Total payé pour ce mois à ce jour')}: ${money((payment['month_paid_to_date_minor'] as num).round())}\\n'
+               '${tr('المتبقي من مديونية الشهر','Remaining debt for month','Dette restante du mois')}: ${money((payment['month_remaining_minor'] as num).round())}';
+            return Card(child:ListTile(
+              leading:const Icon(Icons.person_outline),
+              title:Text('${payment['customer_name']} · $monthTitle'),
+              subtitle:Text('$details\\n${tr('تاريخ الدفع','Payment date','Date du paiement')}: ${payment['payment_date']}\\n${tr('البيان','Description','Description')}: ${(payment['notes'] as String?)?.trim().isNotEmpty==true?payment['notes']:'—'}'),
+              isThreeLine:true,
+            ));
+          }),
+          const SizedBox(height:10),
+          Text(tr('رابعاً: حركة الصندوق','4. Cash movement','4. Mouvements de caisse'),style:Theme.of(context).textTheme.titleMedium),
           metric(tr('رصيد أول اليوم','Opening cash balance','Solde initial de caisse'),cashOpening,Icons.account_balance_wallet),
           metric(tr('المقبوضات النقدية','Cash received','Encaissements'),cashIn,Icons.south_west),
           metric(tr('المدفوعات النقدية','Cash paid','Décaissements'),cashOut,Icons.north_east),
           metric(tr('رصيد آخر اليوم','Closing cash balance','Solde final de caisse'),cashClosing,Icons.wallet),
           const SizedBox(height:10),
-          Text(tr('رابعاً: تقييم المخزون بالتكلفة','4. Inventory valuation at cost','4. Valorisation du stock au coût'),style:Theme.of(context).textTheme.titleMedium),
+          Text(tr('خامساً: تقييم المخزون بالتكلفة','5. Inventory valuation at cost','5. Valorisation du stock au coût'),style:Theme.of(context).textTheme.titleMedium),
           metric(tr('قيمة مخزون أول اليوم','Opening inventory value','Valeur du stock initial du jour'),inventoryOpeningValue,Icons.inventory_2_outlined),
           metric(tr('قيمة مخزون آخر اليوم','Closing inventory value','Valeur du stock final du jour'),inventoryClosingValue,Icons.warehouse),
           Card(child:ListTile(
