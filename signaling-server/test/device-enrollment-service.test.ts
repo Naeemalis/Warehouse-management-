@@ -118,3 +118,36 @@ test("rolls back when the challenge signature is invalid", async () => {
   assert.equal(client.statements.at(-1), "ROLLBACK");
   assert.equal(client.released, true);
 });
+
+
+test("createInvitation rejects a caller without an approved primary device", async () => {
+  const client = new FakeClient();
+  const service = new DeviceEnrollmentService(poolFor(client));
+  await assert.rejects(
+    service.createInvitation({
+      tenantId: "tenant-001",
+      warehouseId: "warehouse-001",
+      primaryDeviceId: "device-not-primary",
+      requestedRole: "cashier",
+    }),
+    /PRIMARY_NOT_AUTHORIZED/,
+  );
+  assert.equal(client.statements.at(-1), "ROLLBACK");
+  assert.equal(client.released, true);
+});
+
+test("approvePendingDevice rejects a caller without an approved primary device", async () => {
+  const client = new FakeClient();
+  const service = new DeviceEnrollmentService(poolFor(client));
+  await assert.rejects(
+    service.approvePendingDevice({
+      tenantId: "tenant-001",
+      warehouseId: "warehouse-001",
+      primaryDeviceId: "device-not-primary",
+      targetDeviceId: "device-pending",
+    }),
+    /PRIMARY_NOT_AUTHORIZED/,
+  );
+  assert.equal(client.statements.at(-1), "ROLLBACK");
+  assert.equal(client.released, true);
+});
