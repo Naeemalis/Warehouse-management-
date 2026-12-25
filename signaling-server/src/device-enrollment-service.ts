@@ -1,6 +1,6 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { fingerprintEd25519PublicKey } from "./device-enrollment-transcript.js";
+import { fingerprintEd25519PublicKey, verifyDeviceEnrollmentSignature } from "./device-enrollment-transcript.js";
 
 export type SecondaryDeviceRole = "manager" | "cashier" | "inventory";
 
@@ -33,6 +33,13 @@ export interface EnrollmentChallenge {
   keyFingerprint: string;
   challenge: Buffer;
   expiresAt: Date;
+  expiresAtUnixSeconds: string;
+}
+
+export interface VerifyEnrollmentProofInput {
+  challengeId: string;
+  challenge: Uint8Array;
+  signature: Uint8Array;
 }
 
 const INVITATION_TTL_MS = 10 * 60 * 1000;
@@ -204,7 +211,67 @@ export class DeviceEnrollmentService {
         keyFingerprint,
         challenge,
         expiresAt,
+        expiresAtUnixSeconds: String(Math.floor(expiresAt.getTime() / 1000)),
       };
+    });
+  }
+
+  /** Verifies proof of possession and consumes the challenge exactly once.
+   * Successful proof deliberately leaves the device pending for primary approval.
+   */
+  async verifyEnrollmentProof(input: VerifyEnrollmentProofInput): Promise<void> {
+    requireIdentifier(input.challengeId, "challengeId");
+    if (input.challenge.length !== 32) throw new TypeError("challenge must be 32 bytes");
+    if (input.signature.length !== 64) throw new TypeError("signature must be 64 bytes");
+
+    await inTransaction(this.pool, async (client) => {
+      const result = await client.query<{
+        challenge_hash: Buffer; expires_at: Date; invitation_id: string;
+        tenant_id: string; warehouse_id: string; device_id: string;
+        public_key_ed25519: Buffer; key_fingerprint: string; status: string;
+      }>(
+        `SELECT c.challenge_hash, c.expires_at, c.invitation_id,
+                c.tenant_id, c.warehouse_id, c.device_id,
+                d.public_key_ed25519, d.key_fingerprint, d.status
+           FROM device_auth_challenges c
+           JOIN enrolled_devices d
+             ON d.tenant_id = c.tenant_id AND d.warehouse_id = c.warehouse_id
+            AND d.device_id = c.device_id
+          WHERE c.challenge_id = $1 AND c.consumed_at IS NULL
+            AND c.expires_at > now()
+          FOR UPDATE OF c, d`,
+        [input.challengeId],
+      );
+      const row = result.rows[0];
+      if (!row || row.status !== "pending" || !row.invitation_id) {
+        throw new Error("CHALLENGE_INVALID_OR_EXPIRED");
+      }
+      const suppliedHash = hash(input.challenge);
+      if (row.challenge_hash.length !== suppliedHash.length ||
+          !timingSafeEqual(row.challenge_hash, suppliedHash)) {
+        throw new Error("CHALLENGE_MISMATCH");
+      }
+      const expiresAtUnixSeconds = BigInt(Math.floor(new Date(row.expires_at).getTime() / 1000));
+      const valid = verifyDeviceEnrollmentSignature({
+        transcript: {
+          challenge: input.challenge,
+          tenantId: row.tenant_id,
+          warehouseId: row.warehouse_id,
+          deviceId: row.device_id,
+          keyFingerprint: row.key_fingerprint.trim(),
+          invitationId: row.invitation_id,
+          expiresAtUnixSeconds,
+        },
+        signature: input.signature,
+        publicKey: row.public_key_ed25519,
+      });
+      if (!valid) throw new Error("ENROLLMENT_SIGNATURE_INVALID");
+      const consumed = await client.query(
+        `UPDATE device_auth_challenges SET consumed_at = now()
+          WHERE challenge_id = $1 AND consumed_at IS NULL AND expires_at > now()`,
+        [input.challengeId],
+      );
+      if (consumed.rowCount !== 1) throw new Error("CHALLENGE_ALREADY_CONSUMED");
     });
   }
 }
