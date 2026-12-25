@@ -3545,8 +3545,6 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr3('المبلغ','Amount','Montant'))),
         const SizedBox(height:8),
-        TextField(controller:dueMonth,decoration:InputDecoration(labelText:tr3('السداد مقابل شهر (YYYY-MM)','Payment for month (YYYY-MM)','Paiement pour le mois (AAAA-MM)'),hintText:'2026-11')),
-        const SizedBox(height:8),
         DropdownButtonFormField<String>(value:method,decoration:InputDecoration(labelText:tr3('طريقة الدفع','Payment method','Mode de paiement')),
           items:[DropdownMenuItem(value:'cash',child:Text(tr3('نقداً','Cash','Espèces'))),DropdownMenuItem(value:'bank',child:Text(tr3('تحويل بنكي','Bank transfer','Virement'))),DropdownMenuItem(value:'other',child:Text(tr3('أخرى','Other','Autre')))],
           onChanged:(v)=>setLocal(()=>method=v??'cash')),
