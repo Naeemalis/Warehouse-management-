@@ -545,6 +545,7 @@ class WmsDatabase {
       created_by INTEGER, created_at TEXT NOT NULL
     )''');
     await db.execute('CREATE INDEX idx_customer_payments_customer_date ON customer_payments(customer_id, payment_date)');
+    await db.execute('CREATE INDEX idx_customer_payments_customer_month_date ON customer_payments(customer_id, applies_to_month, payment_date)');
     await db.execute('''CREATE TABLE supplier_payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
