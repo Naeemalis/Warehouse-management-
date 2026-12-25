@@ -41,7 +41,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
     const enMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
     const frMonths=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
     final names=ar?arMonths:(widget.language=='fr'?frMonths:enMonths);
-    return '${names[month.clamp(1,12)-1]} ${value.substring(0,4)}';
+    return '${names[month.clamp(1,12).toInt()-1]} ${value.substring(0,4)}';
   }
   @override void initState(){super.initState();refresh();}
 
@@ -857,7 +857,7 @@ class _DailyFinancialReportScreenState extends State<DailyFinancialReportScreen>
             return Card(child:ListTile(
               leading:const Icon(Icons.person_outline),
               title:Text('${payment['customer_name']} · $monthTitle'),
-              subtitle:Text('$details\\n${tr('تاريخ الدفع','Payment date','Date du paiement')}: ${payment['payment_date']}\\n${tr('البيان','Description','Description')}: ${(payment['notes'] as String?)?.trim().isNotEmpty==true?payment['notes']:'—'}'),
+              subtitle:Text('$details\n${tr('تاريخ الدفع','Payment date','Date du paiement')}: ${payment['payment_date']}\n${tr('البيان','Description','Description')}: ${(payment['notes'] as String?)?.trim().isNotEmpty==true?payment['notes']:'—'}'),
               isThreeLine:true,
             ));
           }),
