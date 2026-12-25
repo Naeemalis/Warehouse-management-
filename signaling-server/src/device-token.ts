@@ -50,7 +50,9 @@ export class DeviceTokenSigner {
     requireNonEmpty(config.issuer, "issuer");
     requireNonEmpty(config.audience, "audience");
     requireNonEmpty(config.keyId, "keyId");
-    if (typeof config.privateKeyPem !== "string" || config.privateKeyPem.trim().length === 0 || config.privateKeyPem.length > 16_384) {\n      throw new TypeError("privateKeyPem must be a non-empty PEM string of at most 16384 characters");\n    }
+    if (typeof config.privateKeyPem !== "string" || config.privateKeyPem.trim().length === 0 || config.privateKeyPem.length > 16_384) {
+      throw new TypeError("privateKeyPem must be a non-empty PEM string of at most 16384 characters");
+    }
     this.privateKey = createPrivateKey(config.privateKeyPem);
     if (this.privateKey.asymmetricKeyType !== "ed25519") {
       throw new TypeError("Device token signing key must be Ed25519");
