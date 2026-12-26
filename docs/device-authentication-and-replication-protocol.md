@@ -6,9 +6,9 @@ Design specification only. This document does not claim that secure multi-device
 
 ## Current security finding and implementation status
 
-The previous implementation used plain HTTP. The current branch now fails closed unless the host has a PEM X.509 certificate and matching private key configured. The host binds with `HttpServer.bindSecure`; client pairing, status checks, and backup uploads require HTTPS and a SHA-256 certificate fingerprint carried in the `NWM3` QR payload. The client disables system trust roots and accepts only the exact pinned leaf certificate. The certificate and private key are stored in platform secure storage. Legacy `NWM1`/`NWM2` HTTP pairing payloads are rejected by the updated screen.
+The previous implementation used plain HTTP. The current branch automatically provisions a self-signed PEM X.509 certificate and matching private key on the primary phone when the host starts, and fails closed if the stored identity is incomplete or invalid. The host binds with `HttpServer.bindSecure`; client pairing, status checks, and backup uploads require HTTPS and a SHA-256 certificate fingerprint carried in the `NWM3` QR payload. The client disables system trust roots and accepts only the exact pinned leaf certificate. The certificate and private key are stored in platform secure storage. Legacy `NWM1`/`NWM2` HTTP pairing payloads are rejected by the updated screen.
 
-This is a transport-hardening milestone, not a complete distributed trust system. The client still authenticates with a bearer device token inside the pinned TLS channel; mutual TLS/device-key signatures, request nonces, replay prevention, signed account events, and writer fencing are not implemented. Certificate rotation requires a deliberate re-pair with a newly verified fingerprint. The TLS identity must be provisioned before the host can start; the application does not yet generate certificates itself.
+This is a transport-hardening milestone, not a complete distributed trust system. The client still authenticates with a bearer device token inside the pinned TLS channel; mutual TLS/device-key signatures, request nonces, replay prevention, signed account events, and writer fencing are not implemented. Certificate rotation requires a deliberate re-pair with a newly verified fingerprint. The host now generates a self-signed RSA-2048 TLS certificate and matching private key on first start when neither is present, validates the pair, and stores both in platform secure storage. The client trusts only the SHA-256 leaf-certificate fingerprint carried in the QR payload. The private key is never included in QR data or sent to client devices. If only one half of the identity remains in storage, startup fails closed instead of silently rotating the identity.
 
 A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. The current secondary-device guard based on local secure-storage keys is also not a cryptographic proof that a database belongs to the genuine primary device.
 
@@ -75,7 +75,7 @@ This is a cryptographic building block only. It is **not yet wired into** the NW
 
 ## TLS certificate provisioning
 
-Generate a dedicated self-signed certificate and private key on a trusted administrative workstation or device with OpenSSL. Keep the private key secret and import both PEM blocks only into the primary phone's TLS setup panel. Example for a one-year local-LAN certificate:
+The app generates a dedicated self-signed certificate and private key on the primary phone at first host start. Manual PEM entry is not required. Keep the private key on the primary phone; only the certificate fingerprint is distributed in the QR payload. For emergency/manual provisioning, a certificate may still be generated outside the app using OpenSSL:
 
 ```bash
 openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 \\
@@ -87,7 +87,7 @@ The app displays the SHA-256 fingerprint in the pairing QR. Verify that fingerpr
 
 ## Required implementation and test gates
 
-1. Add a safe in-app certificate-generation/import lifecycle and test certificate/key mismatch, expiry, rotation, and invalid fingerprint rejection.
+1. Add certificate renewal/rotation controls and test certificate/key mismatch, expiry, rotation, and invalid fingerprint rejection. The initial automatic generation and secure storage are implemented; existing clients must deliberately re-pair after certificate rotation because their pinned fingerprint will change.
 2. Add device-key authentication (mutual TLS or reviewed challenge-signature protocol), request nonces, replay protection, revoked-key enforcement, and negative tests for invalid certificates, invalid signatures, replay, revoked keys, and oversized messages.
 3. Bind primary-admin authority to the primary device key and remove reliance on the local pairing-key heuristic as the security boundary.
 4. Add the signed account-change journal and acknowledgements; prove that failover devices cannot issue account-management commands.

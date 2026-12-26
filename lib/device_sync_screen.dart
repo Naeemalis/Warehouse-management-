@@ -29,8 +29,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   String clientConnectionMode = 'hotspot';
   String? selectedAddress;
   String? hostFingerprint;
-  final certificateController = TextEditingController();
-  final privateKeyController = TextEditingController();
 
 
   String modeLabel(String mode) => switch (mode) {
@@ -194,7 +192,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   @override
   void dispose() {
     connectionCodeController.dispose(); labelController.dispose();
-    certificateController.dispose(); privateKeyController.dispose();
     super.dispose();
   }
 
@@ -207,9 +204,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('الهاتف الرئيسي – المدير','Main phone – Administrator','Téléphone principal – Administrateur'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           Text(tr(
-            'اختر نوع الاتصال أولاً. يجب إعداد شهادة TLS قبل تشغيل الخادم. أبقِ الهاتفين على الشبكة المناسبة أثناء الربط.',
-            'Choose the connection type first. A TLS certificate must be configured before starting the host.',
-            'Choisissez d’abord le type de connexion. Un certificat TLS doit être configuré avant le démarrage.',
+            'اختر نوع الاتصال أولاً. ينشئ التطبيق شهادة TLS ومفتاحها تلقائياً عند تشغيل الخادم؛ لا تحتاج إلى إدخال ملفات أو مفاتيح يدوياً. أبقِ الهاتفين على الشبكة المناسبة أثناء الربط.',
+            'Choose the connection type first. The app automatically creates and securely stores the TLS certificate and private key when the host starts; no manual PEM entry is required.',
+            'Choisissez d’abord le type de connexion. L’application crée et stocke automatiquement le certificat TLS et sa clé privée au démarrage, sans saisie PEM manuelle.',
           )),
           const SizedBox(height:10),
           DropdownButtonFormField<String>(
@@ -240,24 +237,16 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             ),
           const SizedBox(height:10),
           ExpansionTile(
-            title: Text(tr('إعداد شهادة الاتصال الآمن TLS','Configure secure TLS certificate','Configurer le certificat TLS sécurisé')),
+            title: Text(tr('شهادة الاتصال الآمن TLS','Secure TLS certificate','Certificat TLS sécurisé')),
             children: [
-              TextField(controller: certificateController, minLines: 3, maxLines: 5,
-                decoration: InputDecoration(labelText: tr('شهادة الخادم PEM','Server certificate PEM','Certificat serveur PEM'))),
-              TextField(controller: privateKeyController, minLines: 3, maxLines: 5, obscureText: true,
-                decoration: InputDecoration(labelText: tr('المفتاح الخاص PEM (سري)','Private key PEM (secret)','Clé privée PEM (secrète)'))),
-              Align(alignment: Alignment.centerRight, child: FilledButton(
-                onPressed: busy ? null : () async {
-                  try {
-                    await service.configureTlsIdentity(
-                      certificatePem: certificateController.text.trim(),
-                      privateKeyPem: privateKeyController.text.trim(),
-                    );
-                    if (mounted) setState(() => status = tr('تم حفظ هوية TLS في التخزين الآمن.','TLS identity stored securely.','Identité TLS enregistrée de manière sécurisée.'));
-                  } catch (e) { if (mounted) setState(() => status = e.toString()); }
-                },
-                child: Text(tr('حفظ شهادة TLS','Save TLS identity','Enregistrer l’identité TLS')),
-              )),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(tr(
+                  'لا توجد خانات لإدخال PEM. عند تشغيل الخادم ينشئ التطبيق شهادة TLS ومفتاحاً خاصاً جديدين عند الحاجة، ويتحقق من صلاحيتهما وتطابقهما، ثم يحفظهما في التخزين الآمن على هذا الهاتف. لا يغادر المفتاح الخاص الهاتف.',
+                  'There are no PEM input fields. When the host starts, the app generates a TLS certificate and private key if needed, validates the pair, and stores them in this phone secure storage. The private key never leaves this phone.',
+                  'Aucun champ PEM n’est nécessaire. Au démarrage, l’application génère un certificat TLS et une clé privée si nécessaire, valide leur paire et les stocke dans le stockage sécurisé de ce téléphone. La clé privée ne quitte jamais ce téléphone.',
+                )),
+              ),
             ],
           ),
           const SizedBox(height:10),
