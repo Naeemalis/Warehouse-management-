@@ -21,7 +21,7 @@ class WmsDatabase {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 44,
+      version: 45,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -387,6 +387,12 @@ class WmsDatabase {
             );
           }
         }
+        if (oldVersion < 45) {
+          final columns = await db.rawQuery('PRAGMA table_info(customer_payments)');
+          if (!columns.any((row) => row['name'] == 'due_month')) {
+            await db.execute('ALTER TABLE customer_payments ADD COLUMN due_month TEXT');
+          }
+        }
 
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
@@ -574,6 +580,7 @@ class WmsDatabase {
       payment_date TEXT NOT NULL,
       payment_method TEXT NOT NULL DEFAULT 'cash',
       reference_no TEXT, notes TEXT,
+      due_month TEXT,
       created_by INTEGER, created_at TEXT NOT NULL
     )''');
     await db.execute('CREATE INDEX idx_customer_payments_customer_date ON customer_payments(customer_id, payment_date)');
@@ -1855,7 +1862,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
 
   Future<void> addCustomerPayment({
     required int customerId, required int amountMinor,
-    required String paymentDate, String method='cash',
+    required String paymentDate, required String dueMonth, String method='cash',
     String? referenceNo, String? notes, int userId=1,
   }) async {
     if (amountMinor <= 0) throw ArgumentError('Payment must be positive');
@@ -1867,7 +1874,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
       final id = await txn.insert('customer_payments', {
         'customer_id':customerId, 'amount_minor':amountMinor,
         'payment_date':paymentDate, 'payment_method':method,
-        'reference_no':referenceNo, 'notes':notes,
+        'reference_no':referenceNo, 'notes':notes, 'due_month':dueMonth,
         'created_by':userId, 'created_at':now,
       });
       await txn.insert('audit_log', {
