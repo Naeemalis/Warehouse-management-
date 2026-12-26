@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
+import 'package:basic_utils/basic_utils.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -47,9 +48,52 @@ class DeviceSyncService {
     await _storage.write(key: 'wms_sync_tls_private_key_pem', value: privateKeyPem);
   }
 
+  /// Creates a self-signed TLS identity on this phone when one is not already
+  /// provisioned. The private key is never included in pairing data.
+  Future<void> ensureTlsIdentity() async {
+    final certificate = await _storage.read(key: 'wms_sync_tls_certificate_pem');
+    final privateKey = await _storage.read(key: 'wms_sync_tls_private_key_pem');
+    if (certificate != null && privateKey != null) {
+      _serverSecurityContext(certificate, privateKey);
+      _fingerprintFromPem(certificate);
+      return;
+    }
+
+    // Do not silently replace a partial or corrupt identity: fail closed so an
+    // operator can diagnose storage corruption rather than change the pin.
+    if (certificate != null || privateKey != null) {
+      throw StateError('Incomplete TLS identity found. Clear the damaged TLS identity and re-pair devices.');
+    }
+
+    final pair = CryptoUtils.generateRSAKeyPair(keySize: 2048);
+    final privateKeyObject = pair.privateKey as RSAPrivateKey;
+    final publicKeyObject = pair.publicKey as RSAPublicKey;
+    final csr = X509Utils.generateRsaCsrPem(
+      const {'CN': 'NaeemSoft-WMS Device Gateway'},
+      privateKeyObject,
+      publicKeyObject,
+      san: const ['localhost'],
+    );
+    final certificatePem = X509Utils.generateSelfSignedCertificate(
+      privateKeyObject,
+      csr,
+      365,
+      sans: const ['localhost'],
+      serialNumber: DateTime.now().microsecondsSinceEpoch.toString(),
+    );
+    final privateKeyPem = CryptoUtils.encodeRSAPrivateKeyToPem(privateKeyObject);
+
+    // Validate the exact pair before persisting or starting the listener.
+    _serverSecurityContext(certificatePem, privateKeyPem);
+    _fingerprintFromPem(certificatePem);
+    await _storage.write(key: 'wms_sync_tls_certificate_pem', value: certificatePem);
+    await _storage.write(key: 'wms_sync_tls_private_key_pem', value: privateKeyPem);
+  }
+
   Future<String> tlsFingerprint() async {
+    await ensureTlsIdentity();
     final pem = await _storage.read(key: 'wms_sync_tls_certificate_pem');
-    if (pem == null) throw StateError('Configure the TLS certificate and private key before starting the secure host.');
+    if (pem == null) throw StateError('TLS identity generation failed.');
     return _fingerprintFromPem(pem);
   }
 
@@ -88,18 +132,19 @@ class DeviceSyncService {
 
   Future<String> startHost() async {
     if (_server != null) return _pairingCode!;
+    await ensureTlsIdentity();
     final code = (Random.secure().nextInt(900000) + 100000).toString();
-    await _storage.write(key: 'wms_sync_pairing_code', value: code);
     final certificate = await _storage.read(key: 'wms_sync_tls_certificate_pem');
     final privateKey = await _storage.read(key: 'wms_sync_tls_private_key_pem');
     if (certificate == null || privateKey == null) {
-      throw StateError('Secure device connection is disabled until a TLS certificate and private key are configured.');
+      throw StateError('TLS identity generation failed; secure host was not started.');
     }
     _server = await HttpServer.bindSecure(
       InternetAddress.anyIPv4, port,
       _serverSecurityContext(certificate, privateKey), shared: false,
     );
     _server!.listen(_handleRequest, onError: (_) {});
+    await _storage.write(key: 'wms_sync_pairing_code', value: code);
     _pairingCode = code;
     _pairedDevicesThisSession = 0;
     _failedPairingAttempts = 0;
