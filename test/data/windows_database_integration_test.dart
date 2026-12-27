@@ -1,11 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:naeemsoft_wms/data/wms_database.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
+    // GitHub's Windows compatibility workflow executes this integration test
+    // on a non-Windows runner; install the FFI factory explicitly there.
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
     await WmsDatabase.initializePlatformDatabase();
   });
 
