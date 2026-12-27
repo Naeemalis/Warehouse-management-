@@ -1,0 +1,52 @@
+name: Windows Desktop Compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/windows-desktop-foundation
+  pull_request:
+    branches:
+      - feature/windows-desktop-foundation
+
+permissions:
+  contents: read
+
+jobs:
+  windows-compatibility:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare embedded Arabic PDF fonts
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check fonttools==4.59.0
+          python tooling/prepare_pdf_fonts.py
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+
+      - name: Record toolchain
+        run: |
+          flutter --version
+          dart --version
+
+      - name: Generate Windows runner
+        run: flutter create . --platforms=windows --project-name naeemsoft_wms --no-pub
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build Windows release
+        run: flutter build windows --release
