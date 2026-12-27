@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         run: choco install innosetup --yes --no-progress
 
-      - name: Build Windows installer
+      - name: Build self-contained Windows installer
         shell: pwsh
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -80,16 +80,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE"
           }
-          if (-not (Test-Path "dist\NaeemSoft-WMS-Setup.exe")) {
+          $installer = "dist\NaeemSoft-WMS-Setup.exe"
+          if (-not (Test-Path $installer)) {
             throw "Windows installer output was not created"
           }
+          if ((Get-Item $installer).Length -lt 10MB) {
+            throw "Installer is unexpectedly small; bundled runtime files may be missing."
+          }
 
-      - name: Upload Windows installer and release files
+      - name: Upload single Windows setup file
         uses: actions/upload-artifact@v4
         with:
-          name: naeemsoft-wms-windows-installer
+          name: naeemsoft-wms-windows-setup
           if-no-files-found: error
           retention-days: 14
-          path: |
-            dist/NaeemSoft-WMS-Setup.exe
-            build/windows/x64/runner/Release/**
+          path: dist/NaeemSoft-WMS-Setup.exe
