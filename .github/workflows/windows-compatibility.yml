@@ -63,3 +63,13 @@ jobs:
 
       - name: Build Windows release
         run: flutter build windows --release
+
+      - name: Upload Windows release and runner sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: naeemsoft-wms-windows-release
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            build/windows/x64/runner/Release/**
+            windows/**
