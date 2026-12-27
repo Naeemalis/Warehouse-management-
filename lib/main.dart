@@ -570,15 +570,17 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         isDense: true,
       ),
     ),
-    home: DeveloperStartupGate(
+    // First-run organization setup is shown before account creation/login.
+    // Existing configured databases pass through without changing their data.
+    home: FirstRunSetupGate(
       language: locale.languageCode,
-      child: AuthGate(
+      onLanguage: _changeLanguage,
+      child: DeveloperStartupGate(
         language: locale.languageCode,
-        onLanguage: _changeLanguage,
-        homeBuilder: (user, onLogout) => FirstRunSetupGate(
+        child: AuthGate(
           language: locale.languageCode,
           onLanguage: _changeLanguage,
-          child: WarehouseHome(
+          homeBuilder: (user, onLogout) => WarehouseHome(
             language: locale.languageCode,
             onLanguage: _changeLanguage,
             currentUser: user,
