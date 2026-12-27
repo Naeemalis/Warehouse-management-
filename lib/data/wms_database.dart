@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../domain/unit_conversion.dart';
 import 'market_analytics_schema.dart';
 import 'hr_schema.dart';
@@ -10,15 +12,43 @@ import 'supply_chain_schema.dart';
 import 'manufacturing_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class WmsDatabase {
   WmsDatabase._();
   static final WmsDatabase instance = WmsDatabase._();
   Database? _database;
+  static bool _platformFactoryInitialized = false;
+
+  /// Installs the desktop SQLite implementation before any database access.
+  static Future<void> initializePlatformDatabase() async {
+    if (_platformFactoryInitialized) return;
+    if (Platform.isWindows) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
+    _platformFactoryInitialized = true;
+  }
+
+  /// Returns a stable per-user database directory on each supported platform.
+  static Future<String> databaseDirectoryPath() async {
+    await initializePlatformDatabase();
+    if (Platform.isWindows) {
+      final appData = Platform.environment['APPDATA'] ??
+          Platform.environment['LOCALAPPDATA'];
+      if (appData == null || appData.isEmpty) {
+        throw StateError('Windows user AppData directory is unavailable.');
+      }
+      final directory = Directory(p.join(appData, 'NaeemSoft', 'WMS', 'database'));
+      await directory.create(recursive: true);
+      return directory.path;
+    }
+    return getDatabasesPath();
+  }
 
   Future<Database> get database async {
     if (_database != null) return _database!;
-    final root = await getDatabasesPath();
+    final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
       version: 45,
