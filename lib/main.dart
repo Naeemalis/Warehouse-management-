@@ -444,6 +444,7 @@ class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await WmsDatabase.initializePlatformDatabase();
   await DailyBackupService.initialize();
   await GlobeData.load();
   final database = await WmsDatabase.instance.database;
