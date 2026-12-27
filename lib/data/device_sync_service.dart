@@ -25,58 +25,10 @@ class DeviceSyncService {
 
   String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
 
-  String _fingerprintFromPem(String pem) {
-    const beginMarker = '-----BEGIN CERTIFICATE-----';
-    const endMarker = '-----END CERTIFICATE-----';
-    final begin = pem.indexOf(beginMarker);
-    final end = pem.indexOf(endMarker, begin + beginMarker.length);
-    if (begin < 0 || end < 0) throw const FormatException('A PEM X.509 certificate is required');
-    final encoded = pem.substring(begin + beginMarker.length, end).replaceAll(RegExp(r'\s'), '');
-    final der = base64.decode(encoded);
-    return sha256.convert(der).toString();
-  }
-  SecurityContext _serverSecurityContext(String certificatePem, String privateKeyPem) =>
-      SecurityContext(withTrustedRoots: false)
-        ..useCertificateChainBytes(utf8.encode(certificatePem))
-        ..usePrivateKeyBytes(utf8.encode(privateKeyPem));
+  HttpClient _newLocalClient() => HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15)
+    ..maxConnectionsPerHost = 4;
 
-  Future<void> configureTlsIdentity({required String certificatePem, required String privateKeyPem}) async {
-    _serverSecurityContext(certificatePem, privateKeyPem);
-    _fingerprintFromPem(certificatePem);
-    await _storage.write(key: 'wms_sync_tls_certificate_pem', value: certificatePem);
-    await _storage.write(key: 'wms_sync_tls_private_key_pem', value: privateKeyPem);
-  }
-
-  Future<String> tlsFingerprint() async {
-    final pem = await _storage.read(key: 'wms_sync_tls_certificate_pem');
-    if (pem == null) throw StateError('Configure the TLS certificate and private key before starting the secure host.');
-    return _fingerprintFromPem(pem);
-  }
-
-  HttpClient _newPinnedClient(String fingerprint) {
-    final expected = fingerprint.toLowerCase().replaceAll(':', '');
-    if (expected.length != 64 || int.tryParse(expected, radix: 16) == null) {
-      throw const FormatException('Invalid TLS fingerprint');
-    }
-    final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
-      ..connectionTimeout = const Duration(seconds: 15);
-    client.badCertificateCallback = (cert, host, port) {
-      final now = DateTime.now().toUtc();
-      final withinValidity = !now.isBefore(cert.startValidity.toUtc()) &&
-          !now.isAfter(cert.endValidity.toUtc());
-      return withinValidity &&
-          _constantTimeEquals(sha256.convert(cert.der).toString(), expected);
-    };
-    return client;
-  }
-
-  Future<String> _requiredPinnedFingerprint() async {
-    final value = await _storage.read(key: 'wms_sync_host_fingerprint');
-    if (value == null || value.length != 64 || int.tryParse(value, radix: 16) == null) {
-      throw StateError('No trusted TLS fingerprint is stored. Re-pair using a verified secure QR code.');
-    }
-    return value;
-  }
   bool _constantTimeEquals(String a, String b) {
     if (a.length != b.length) return false;
     var difference = 0;
@@ -90,15 +42,8 @@ class DeviceSyncService {
     if (_server != null) return _pairingCode!;
     final code = (Random.secure().nextInt(900000) + 100000).toString();
     await _storage.write(key: 'wms_sync_pairing_code', value: code);
-    final certificate = await _storage.read(key: 'wms_sync_tls_certificate_pem');
-    final privateKey = await _storage.read(key: 'wms_sync_tls_private_key_pem');
-    if (certificate == null || privateKey == null) {
-      throw StateError('Secure device connection is disabled until a TLS certificate and private key are configured.');
-    }
-    _server = await HttpServer.bindSecure(
-      InternetAddress.anyIPv4, port,
-      _serverSecurityContext(certificate, privateKey), shared: false,
-    );
+    // Direct local-network HTTP; pairing and device tokens authenticate requests.
+    _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: false);
     _server!.listen(_handleRequest, onError: (_) {});
     _pairingCode = code;
     _pairedDevicesThisSession = 0;
@@ -358,8 +303,8 @@ class DeviceSyncService {
     final legacyMarker = 'wms_backup_uploaded_' + deviceId;
     final legacyValue = await _storage.read(key: legacyMarker);
     final uri = Uri.parse(host).replace(path: '/v1/backups');
-    if (uri.scheme != 'https') throw StateError('Insecure HTTP backup transport is disabled');
-    final client = _newPinnedClient(await _requiredPinnedFingerprint());
+    if (uri.scheme != 'http' || uri.port != port) throw StateError('Local host must use http://IP:$port');
+    final client = _newLocalClient();
     var uploadedAny = false;
     try {
       for (final backup in backups) {
@@ -447,18 +392,16 @@ class DeviceSyncService {
   Future<Map<String,Object?>> registerWithHost({
     required String host, required String pairingCode,
     required String deviceLabel, required String deviceRole,
-    required String hostFingerprint,
   }) async {
     final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
-    final fingerprint = hostFingerprint.toLowerCase().replaceAll(':', '');
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.port != port ||
-        fingerprint.length != 64 || int.tryParse(fingerprint, radix: 16) == null) {
-      throw ArgumentError('Host must use https://IP:8787 and a valid SHA-256 TLS fingerprint');
+    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty || uri.port != port ||
+        uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
+      throw ArgumentError('Host must use local http://IP:8787');
     }
     if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
     final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
-    final client = _newPinnedClient(fingerprint);
+    final client = _newLocalClient();
     try {
       final request = await client.postUrl(uri.replace(path: '/v1/register'));
       request.headers.contentType = ContentType.json;
@@ -472,7 +415,6 @@ class DeviceSyncService {
         throw StateError(payload['error']?.toString() ?? 'Pairing failed');
       }
       await _storage.write(key: 'wms_sync_host', value: normalized);
-      await _storage.write(key: 'wms_sync_host_fingerprint', value: fingerprint);
       await _storage.write(key: 'wms_sync_device_id', value: deviceId);
       await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
       await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
@@ -488,8 +430,8 @@ class DeviceSyncService {
     final token = await _storage.read(key: 'wms_sync_device_token');
     if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
     final uri = Uri.parse(host).replace(path: '/v1/device-status');
-    if (uri.scheme != 'https') throw StateError('Insecure HTTP status transport is disabled');
-    final client = _newPinnedClient(await _requiredPinnedFingerprint());
+    if (uri.scheme != 'http' || uri.port != port) throw StateError('Local host must use http://IP:$port');
+    final client = _newLocalClient();
     try {
       final request = await client.getUrl(uri);
       request.headers.set('x-device-id', deviceId);
