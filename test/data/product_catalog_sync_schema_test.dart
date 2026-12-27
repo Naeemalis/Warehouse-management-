@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:naeemsoft_wms/data/product_catalog_sync_schema.dart';
 
@@ -15,8 +14,7 @@ void main() {
     final db = await openDatabase(
       inMemoryDatabasePath,
       version: 1,
-      options: OpenDatabaseOptions(
-        onCreate: (db, version) async {
+      onCreate: (db, version) async {
           await db.execute("""
             CREATE TABLE products (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -63,8 +61,7 @@ void main() {
             'is_purchase_unit': 1,
             'created_at': '2026-01-01T00:00:00Z',
           });
-        },
-      ),
+      },
     );
 
     addTearDown(() => db.close());
