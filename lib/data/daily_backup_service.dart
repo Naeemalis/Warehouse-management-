@@ -34,6 +34,9 @@ class DailyBackupService {
   DailyBackupService._();
 
   static Future<void> initialize() async {
+    // Workmanager is a mobile background plugin; desktop backups are driven
+    // by the desktop application lifecycle instead of registering mobile work.
+    if (!Platform.isAndroid) return;
     await Workmanager().initialize(dailyBackupCallbackDispatcher);
     await Workmanager().registerPeriodicTask(
       _dailyBackupUniqueName,
@@ -45,7 +48,7 @@ class DailyBackupService {
   }
 
   static Future<File?> createBackupIfDue() async {
-    final databaseRoot = await getDatabasesPath();
+    final databaseRoot = await WmsDatabase.databaseDirectoryPath();
     final backupDirectory = Directory(p.join(databaseRoot, 'daily_backups'));
     if (!await backupDirectory.exists()) {
       await backupDirectory.create(recursive: true);
