@@ -53,9 +53,10 @@ Future<void> createProductCatalogSyncSchema(DatabaseExecutor db) async {
       )
       SELECT 'product:' || sync_uid || ':' || lower(hex(randomblob(8))),
         'product',sync_uid,sync_uid,
-        CASE WHEN is_active=1 AND approval_status='approved' THEN 'upsert' ELSE 'deactivate' END,
+        'upsert',
         COALESCE(updated_at,created_at)
-      FROM products WHERE id=NEW.id;
+      FROM products
+      WHERE id=NEW.id AND is_active=1 AND approval_status='approved';
     END
   """);
 
