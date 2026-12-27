@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -32,10 +33,22 @@ void dailyBackupCallbackDispatcher() {
 /// authoritative device in the three-device setup.
 class DailyBackupService {
   DailyBackupService._();
+  static Timer? _desktopBackupTimer;
 
   static Future<void> initialize() async {
-    // Workmanager is a mobile background plugin; desktop backups are driven
-    // by the desktop application lifecycle instead of registering mobile work.
+    // Workmanager is mobile-only. Keep a lightweight desktop timer while the
+    // application is running; startup also checks immediately, so a missed
+    // interval while Windows was shut down is handled on the next launch.
+    if (Platform.isWindows) {
+      _desktopBackupTimer ??= Timer.periodic(const Duration(hours: 1), (_) async {
+        try {
+          await createBackupIfDue();
+        } catch (_) {
+          // A later interval or the next startup retries the backup.
+        }
+      });
+      return;
+    }
     if (!Platform.isAndroid) return;
     await Workmanager().initialize(dailyBackupCallbackDispatcher);
     await Workmanager().registerPeriodicTask(
