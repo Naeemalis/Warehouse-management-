@@ -105,8 +105,7 @@ void main() {
     final db = await openDatabase(
       inMemoryDatabasePath,
       version: 1,
-      options: OpenDatabaseOptions(
-        onCreate: (db, version) async {
+      onCreate: (db, version) async {
           await db.execute("""
             CREATE TABLE products (
               id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT NOT NULL,
@@ -130,8 +129,7 @@ void main() {
               is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
             )
           """);
-        },
-      ),
+      },
     );
     addTearDown(() => db.close());
 
