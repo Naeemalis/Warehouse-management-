@@ -272,7 +272,7 @@ class DeviceSyncService {
       return;
     }
 
-    final root = await getDatabasesPath();
+    final root = await WmsDatabase.databaseDirectoryPath();
     final directory = Directory(p.join(root, 'received_backups', deviceId));
     await directory.create(recursive: true);
     final temporary = File(p.join(directory.path, '.$filename.uploading'));
@@ -343,7 +343,7 @@ class DeviceSyncService {
     final token = await _storage.read(key: 'wms_sync_device_token');
     if (host == null || deviceId == null || token == null) return false;
 
-    final directory = Directory(p.join(await getDatabasesPath(), 'daily_backups'));
+    final directory = Directory(p.join(await WmsDatabase.databaseDirectoryPath(), 'daily_backups'));
     if (!await directory.exists()) return false;
     final backups = <File>[];
     await for (final entity in directory.list(followLinks: false)) {
@@ -400,7 +400,7 @@ class DeviceSyncService {
   /// Lists device-specific archives received by this main phone.
   /// Archives remain separate from the live database and are never merged automatically.
   Future<List<Map<String,Object?>>> receivedBackups() async {
-    final root = Directory(p.join(await getDatabasesPath(), 'received_backups'));
+    final root = Directory(p.join(await WmsDatabase.databaseDirectoryPath(), 'received_backups'));
     if (!await root.exists()) return <Map<String,Object?>>[];
     final results = <Map<String,Object?>>[];
     await for (final entity in root.list(followLinks: false)) {
