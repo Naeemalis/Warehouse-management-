@@ -7,6 +7,7 @@ import 'accounting_schema.dart';
 import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
 import 'transaction_sync_schema.dart';
+import 'product_catalog_sync_schema.dart';
 import 'opening_stock_schema.dart';
 import 'supply_chain_schema.dart';
 import 'manufacturing_schema.dart';
@@ -51,7 +52,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 45,
+      version: 46,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -423,6 +424,9 @@ class WmsDatabase {
             await db.execute('ALTER TABLE customer_payments ADD COLUMN due_month TEXT');
           }
         }
+        if (oldVersion < 46) {
+          await createProductCatalogSyncSchema(db);
+        }
 
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
@@ -658,6 +662,7 @@ class WmsDatabase {
     await createSupplyChainSchema(db);
     await createManufacturingSchema(db);
     await createTransactionSyncSchema(db);
+    await createProductCatalogSyncSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
