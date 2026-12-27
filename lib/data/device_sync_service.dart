@@ -29,6 +29,22 @@ class DeviceSyncService {
     ..connectionTimeout = const Duration(seconds: 15)
     ..maxConnectionsPerHost = 4;
 
+  /// Migrates a previously paired local HTTPS URL to direct local HTTP.
+  /// Device tokens remain unchanged, so existing approved phones do not need
+  /// to be enrolled again after the certificate-free update.
+  Future<Uri> _localHostUri(String savedHost) async {
+    var uri = Uri.parse(savedHost);
+    if (uri.scheme == 'https' && uri.port == port) {
+      uri = uri.replace(scheme: 'http');
+      await _storage.write(key: 'wms_sync_host', value: uri.toString());
+      await _storage.delete(key: 'wms_sync_host_fingerprint');
+    }
+    if (uri.scheme != 'http' || uri.host.isEmpty || uri.port != port) {
+      throw StateError('Saved host must be a local http://IP:$port address');
+    }
+    return uri;
+  }
+
   bool _constantTimeEquals(String a, String b) {
     if (a.length != b.length) return false;
     var difference = 0;
@@ -302,8 +318,7 @@ class DeviceSyncService {
     backups.sort((a,b) => a.path.compareTo(b.path));
     final legacyMarker = 'wms_backup_uploaded_' + deviceId;
     final legacyValue = await _storage.read(key: legacyMarker);
-    final uri = Uri.parse(host).replace(path: '/v1/backups');
-    if (uri.scheme != 'http' || uri.port != port) throw StateError('Local host must use http://IP:$port');
+    final uri = (await _localHostUri(host)).replace(path: '/v1/backups');
     final client = _newLocalClient();
     var uploadedAny = false;
     try {
@@ -429,8 +444,7 @@ class DeviceSyncService {
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
     final token = await _storage.read(key: 'wms_sync_device_token');
     if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
-    final uri = Uri.parse(host).replace(path: '/v1/device-status');
-    if (uri.scheme != 'http' || uri.port != port) throw StateError('Local host must use http://IP:$port');
+    final uri = (await _localHostUri(host)).replace(path: '/v1/device-status');
     final client = _newLocalClient();
     try {
       final request = await client.getUrl(uri);
