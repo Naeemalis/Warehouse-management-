@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -1446,7 +1447,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             suffixIcon:Row(
               mainAxisSize:MainAxisSize.min,
               children:[
-                IconButton(
+                if (Platform.isAndroid) IconButton(
                   tooltip:tr3('فتح كاميرا الباركود','Open barcode camera','Ouvrir le scanner'),
                   icon:const Icon(Icons.camera_alt_outlined),
                   onPressed:() async {
