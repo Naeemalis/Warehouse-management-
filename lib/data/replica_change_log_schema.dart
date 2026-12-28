@@ -111,7 +111,6 @@ Future<void> createReplicaChangeLogSchema(DatabaseExecutor db) async {
         .toList();
     final oldKey = jsonObject('OLD', pkNames);
     final newKey = jsonObject('NEW', pkNames);
-    final oldRow = jsonObject('OLD', replicatedColumns);
     final newRow = jsonObject('NEW', replicatedColumns);
     final guard = "COALESCE((SELECT state_value FROM sync_protocol_state "
         "WHERE state_key='replica_mode'),'host')='host' AND "
