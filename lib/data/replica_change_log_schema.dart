@@ -114,6 +114,8 @@ Future<void> createReplicaChangeLogSchema(DatabaseExecutor db) async {
     final oldRow = jsonObject('OLD', replicatedColumns);
     final newRow = jsonObject('NEW', replicatedColumns);
     final guard = "COALESCE((SELECT state_value FROM sync_protocol_state "
+        "WHERE state_key='replica_mode'),'host')='host' AND "
+        "COALESCE((SELECT state_value FROM sync_protocol_state "
         "WHERE state_key='replica_apply'),'0')!='1'";
 
     final triggerBase = 'trg_replica_${table.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_')}';
