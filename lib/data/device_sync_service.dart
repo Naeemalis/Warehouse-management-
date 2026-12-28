@@ -234,6 +234,92 @@ class DeviceSyncService {
         });
         return;
       }
+      if (request.method == 'GET' && request.uri.path == '/v1/replica/changes') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ') ? authorization.substring(7) : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (devices.isEmpty || devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(devices.first['token_hash'] as String, _hash(bearer))) {
+          await _reply(request, HttpStatus.forbidden, {'error': 'Approved device authentication required'});
+          return;
+        }
+        final after = int.tryParse(request.uri.queryParameters['after'] ?? '') ?? 0;
+        final requestedLimit = int.tryParse(request.uri.queryParameters['limit'] ?? '') ?? 200;
+        if (after < 0) {
+          await _reply(request, HttpStatus.badRequest, {'error': 'Invalid replica cursor'});
+          return;
+        }
+        final limit = requestedLimit.clamp(1, 500);
+        final changes = await db.query('sync_replica_change_log',
+          where: 'sequence>?', whereArgs: [after],
+          orderBy: 'sequence ASC', limit: limit);
+        final next = changes.isEmpty
+            ? after
+            : changes.last['sequence'] as int;
+        final more = await db.rawQuery(
+          'SELECT 1 FROM sync_replica_change_log WHERE sequence>? LIMIT 1',
+          [next],
+        );
+        await db.update('sync_devices', {
+          'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+        }, where: 'device_id=?', whereArgs: [deviceId]);
+        await _reply(request, HttpStatus.ok, {
+          'protocol': 1,
+          'changes': changes,
+          'next_sequence': next,
+          'has_more': more.isNotEmpty,
+        });
+        return;
+      }
+      if (request.method == 'POST' && request.uri.path == '/v1/replica/ack') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ') ? authorization.substring(7) : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (devices.isEmpty || devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(devices.first['token_hash'] as String, _hash(bearer))) {
+          await _reply(request, HttpStatus.forbidden, {'error': 'Approved device authentication required'});
+          return;
+        }
+        final body = await _readBody(request);
+        final sequence = body['sequence'];
+        if (sequence is! int || sequence < 0) {
+          await _reply(request, HttpStatus.badRequest, {'error': 'Invalid acknowledgement sequence'});
+          return;
+        }
+        final maximum = await db.rawQuery(
+          'SELECT COALESCE(MAX(sequence),0) AS maximum FROM sync_replica_change_log',
+        );
+        final maxSequence = maximum.first['maximum'] as int;
+        if (sequence > maxSequence) {
+          await _reply(request, HttpStatus.conflict, {'error': 'Cannot acknowledge unseen replica changes'});
+          return;
+        }
+        final existing = await db.query('sync_replica_peer_cursors',
+          where: 'peer_device_id=?', whereArgs: [deviceId], limit: 1);
+        final previous = existing.isEmpty
+            ? 0
+            : existing.first['acknowledged_sequence'] as int;
+        if (sequence < previous) {
+          await _reply(request, HttpStatus.conflict, {'error': 'Replica acknowledgement cannot move backwards'});
+          return;
+        }
+        await db.insert('sync_replica_peer_cursors', {
+          'peer_device_id': deviceId,
+          'acknowledged_sequence': sequence,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await _reply(request, HttpStatus.ok, {
+          'status': 'acknowledged',
+          'sequence': sequence,
+        });
+        return;
+      }
       if (request.method == 'PUT' && request.uri.path == '/v1/backups') {
         await _receiveBackup(request);
         return;
@@ -609,6 +695,79 @@ class DeviceSyncService {
         }
       });
       return products.length;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Reads the host's append-only business change feed. The caller must
+  /// apply every returned change successfully before acknowledging its cursor.
+  Future<Map<String,Object?>> fetchReplicaChanges({
+    int afterSequence = 0,
+    int limit = 200,
+  }) async {
+    if (afterSequence < 0) throw ArgumentError.value(afterSequence, 'afterSequence');
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final token = await _storage.read(key: 'wms_sync_device_token');
+    if (host == null || deviceId == null || token == null) {
+      throw StateError('This phone is not paired');
+    }
+    final uri = (await _localHostUri(host)).replace(
+      path: '/v1/replica/changes',
+      queryParameters: {
+        'after': afterSequence.toString(),
+        'limit': limit.clamp(1, 500).toString(),
+      },
+    );
+    final client = _newLocalClient();
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String,dynamic> ||
+          decoded['protocol'] != 1 ||
+          decoded['changes'] is! List ||
+          decoded['next_sequence'] is! int) {
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw StateError(message ?? 'Replica change feed request failed');
+      }
+      return Map<String,Object?>.from(decoded);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Acknowledge only after the corresponding change batch has been applied
+  /// atomically to the local database.
+  Future<void> acknowledgeReplicaChanges(int sequence) async {
+    if (sequence < 0) throw ArgumentError.value(sequence, 'sequence');
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final token = await _storage.read(key: 'wms_sync_device_token');
+    if (host == null || deviceId == null || token == null) {
+      throw StateError('This phone is not paired');
+    }
+    final uri = (await _localHostUri(host)).replace(path: '/v1/replica/ack');
+    final client = _newLocalClient();
+    try {
+      final request = await client.postUrl(uri);
+      request.headers.contentType = ContentType.json;
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      request.write(jsonEncode({'sequence': sequence}));
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String,dynamic> ||
+          decoded['status'] != 'acknowledged' ||
+          decoded['sequence'] != sequence) {
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw StateError(message ?? 'Replica acknowledgement failed');
+      }
     } finally {
       client.close(force: true);
     }
