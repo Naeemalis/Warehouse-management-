@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:workmanager/workmanager.dart';
 
-const String _dailyBackupTask = 'naeemsoftWmsDailyBackup';
 const String _dailyBackupUniqueName = 'naeemsoft-wms-daily-backup';
 
 /// Legacy callback retained for installations that still have a previously
