@@ -138,26 +138,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     } finally { if (mounted) setState(() => busy = false); }
   }
 
-  Future<void> _syncCatalogNow() async {
-    setState(() { busy = true; status = ''; });
-    try {
-      final result = await service.checkClientStatus();
-      if (result['status'] != 'approved') {
-        throw StateError(tr('يجب اعتماد الهاتف أولاً من الهاتف الرئيسي.','This phone must first be approved by the main phone.','Ce téléphone doit d’abord être approuvé par le téléphone principal.'));
-      }
-      final count = await service.syncCatalogFromHost();
-      if (mounted) setState(() => status = tr(
-        'تمت مزامنة $count منتجاً معتمداً من الهاتف الرئيسي.',
-        '$count approved products synchronized from the main phone.',
-        '$count produits approuvés synchronisés depuis le téléphone principal.',
-      ));
-    } catch (e) {
-      if (mounted) setState(() => status = e.toString());
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
   Future<void> _syncAllDataNow() async {
     setState(() { busy = true; status = ''; });
     try {
