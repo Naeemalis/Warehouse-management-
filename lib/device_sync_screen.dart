@@ -152,6 +152,26 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   }
 
 
+  Future<void> _syncCatalogNow() async {
+    setState(() { busy = true; status = ''; });
+    try {
+      final result = await service.checkClientStatus();
+      if (result['status'] != 'approved') {
+        throw StateError(tr('يجب اعتماد الهاتف أولاً من الهاتف الرئيسي.','This phone must first be approved by the main phone.','Ce téléphone doit d’abord être approuvé par le téléphone principal.'));
+      }
+      final count = await service.syncCatalogFromHost();
+      if (mounted) setState(() => status = tr(
+        'تمت مزامنة $count منتجاً معتمداً من الهاتف الرئيسي.',
+        '$count approved products synchronized from the main phone.',
+        '$count produits approuvés synchronisés depuis le téléphone principal.',
+      ));
+    } catch (e) {
+      if (mounted) setState(() => status = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _sendBackupNow() async {
     setState(() { busy = true; status = ''; });
     try {
@@ -284,6 +304,11 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onChanged:(v)=>setState(()=>deviceRole=v??'cashier'),
           ),
           OutlinedButton(onPressed:busy?null:_checkStatus,child:Text(tr('فحص حالة الموافقة','Check approval status','Vérifier l’approbation'))),
+          OutlinedButton.icon(
+            onPressed: busy ? null : _syncCatalogNow,
+            icon: const Icon(Icons.sync),
+            label: Text(tr('مزامنة المنتجات الآن','Sync products now','Synchroniser les produits maintenant')),
+          ),
           OutlinedButton.icon(onPressed:busy?null:_sendBackupNow,icon:const Icon(Icons.cloud_upload_outlined),label:Text(tr('إرسال النسخة الاحتياطية الآن','Send backup now','Envoyer la sauvegarde maintenant'))),
         ],
       ))),
@@ -331,9 +356,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.all(8),child:SelectableText(status)),
       const SizedBox(height:24),
       Text(tr(
-        'تنبيه: هذه المرحلة تنفّذ الاتصال والتسجيل والموافقة وإلغاء الوصول. مزامنة الفواتير وحركات المخزون الفعلية لم تُفعّل بعد؛ لا تستخدم الهواتف التابعة لتسجيل عمليات حقيقية حتى اكتمال محرك مزامنة المعاملات واختباره.',
-        'Important: this phase implements connectivity, registration, approval and revocation. Actual invoice and stock-movement synchronization is not enabled yet. Do not use client phones for live transactions until the transaction sync engine is implemented and tested.',
-        'Important : cette étape met en place la connexion, l’enregistrement, l’approbation et la révocation. La synchronisation réelle des factures et du stock n’est pas encore activée.',
+        'تنبيه: تمت إضافة مزامنة كتالوج المنتجات المعتمدة عند طلبها من الهاتف التابع. مزامنة الفواتير وحركات المخزون والصندوق لم تكتمل بعد، فلا تعتمد على الهواتف التابعة لتنفيذ عمليات تجارية قبل اكتمالها واختبارها.',
+        'Important: approved product-catalog sync is now available on demand from a client phone. Invoice, stock-movement and cashbox synchronization is not complete yet; do not rely on client phones for live commercial transactions until those flows are implemented and tested.',
+        'Important : la synchronisation du catalogue approuvé est disponible à la demande depuis un téléphone client. La synchronisation des factures, du stock et de la caisse n’est pas encore terminée.',
       ),style:Theme.of(context).textTheme.bodySmall),
     ]),
   );
