@@ -337,9 +337,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onPressed: busy ? null : _syncAllDataNow,
             icon: const Icon(Icons.sync_alt),
             label: Text(tr(
-              'مزامنة قاعدة البيانات بالكامل',
-              'Sync the full database',
-              'Synchroniser toute la base de données',
+              'مزامنة بيانات المستودع من الهاتف الرئيسي',
+              'Sync warehouse data from the main phone',
+              'Synchroniser les données depuis le téléphone principal',
             )),
           ),
           OutlinedButton.icon(onPressed:busy?null:_sendBackupNow,icon:const Icon(Icons.cloud_upload_outlined),label:Text(tr('إرسال النسخة الاحتياطية الآن','Send backup now','Envoyer la sauvegarde maintenant'))),
