@@ -21,7 +21,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   String? pairingCode;
   List<String> addresses = [];
   List<Map<String,Object?>> devices = [];
-  List<Map<String,Object?>> receivedBackups = [];
   String status = '';
   String deviceRole = 'cashier';
   String hostConnectionMode = 'hotspot';
@@ -49,8 +48,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   Future<void> _loadDevices() async {
     try {
       final rows = await service.registeredDevices();
-      final backups = await service.receivedBackups();
-      if (mounted) setState(() { devices = rows; receivedBackups = backups; });
+      if (mounted) setState(() { devices = rows; });
     } catch (_) {}
   }
 
@@ -133,24 +131,12 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     setState(() { busy = true; status = ''; });
     try {
       final result = await service.checkClientStatus();
-      var backupMessage = '';
-      if (result['status'] == 'approved') {
-        try {
-          final sent = await service.uploadLatestBackup();
-          backupMessage = sent
-              ? tr(' • تم إرسال أحدث نسخة احتياطية إلى الهاتف الرئيسي',' • Latest backup sent to the main phone',' • La dernière sauvegarde a été envoyée au téléphone principal')
-              : '';
-        } catch (e) {
-          backupMessage = tr(' • تعذر إرسال النسخة الآن: $e',' • Backup upload pending: $e',' • Envoi de sauvegarde en attente : $e');
-        }
-      }
       if (mounted) setState(() => status =
-        result['status'].toString() + ' • ' + result['device_role'].toString() + backupMessage);
+        result['status'].toString() + ' • ' + result['device_role'].toString());
     } catch (e) {
       if (mounted) setState(() => status = e.toString());
     } finally { if (mounted) setState(() => busy = false); }
   }
-
 
   Future<void> _syncCatalogNow() async {
     setState(() { busy = true; status = ''; });
@@ -189,22 +175,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         '$count changes synchronized from the main phone database.',
         '$count modifications synchronisées depuis la base du téléphone principal.',
       ));
-    } catch (e) {
-      if (mounted) setState(() => status = e.toString());
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> _sendBackupNow() async {
-    setState(() { busy = true; status = ''; });
-    try {
-      final sent = await service.uploadLatestBackup();
-      if (mounted) {
-        setState(() => status = sent
-            ? tr('تم إرسال أحدث نسخة احتياطية والتحقق منها على الهاتف الرئيسي.','Latest backup was uploaded and verified on the main phone.','La dernière sauvegarde a été envoyée et vérifiée sur le téléphone principal.')
-            : tr('لا توجد نسخة جديدة للإرسال أو الهاتف الرئيسي غير متاح.','No new backup to send, or the main phone is unavailable.','Aucune nouvelle sauvegarde à envoyer ou téléphone principal indisponible.'));
-      }
     } catch (e) {
       if (mounted) setState(() => status = e.toString());
     } finally {
@@ -329,11 +299,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           ),
           OutlinedButton(onPressed:busy?null:_checkStatus,child:Text(tr('فحص حالة الموافقة','Check approval status','Vérifier l’approbation'))),
           OutlinedButton.icon(
-            onPressed: busy ? null : _syncCatalogNow,
-            icon: const Icon(Icons.sync),
-            label: Text(tr('مزامنة المنتجات الآن','Sync products now','Synchroniser les produits maintenant')),
-          ),
-          OutlinedButton.icon(
             onPressed: busy ? null : _syncAllDataNow,
             icon: const Icon(Icons.sync_alt),
             label: Text(tr(
@@ -342,27 +307,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
               'Synchroniser les données depuis le téléphone principal',
             )),
           ),
-          OutlinedButton.icon(onPressed:busy?null:_sendBackupNow,icon:const Icon(Icons.cloud_upload_outlined),label:Text(tr('إرسال النسخة الاحتياطية الآن','Send backup now','Envoyer la sauvegarde maintenant'))),
-        ],
-      ))),
-      Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Text(tr('النسخ الاحتياطية المستلمة على الهاتف الرئيسي','Backups received on the main phone','Sauvegardes reçues sur le téléphone principal'),style:Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height:8),
-          Text(tr('كل جهاز تابع يحتفظ بأرشيف مستقل. هذه النسخ لا تُدمج في قاعدة بيانات الهاتف الرئيسي ولا تستبدلها.','Each client device has a separate archive. These backups are not merged into or substituted for the main phone database.','Chaque appareil client conserve une archive séparée. Ces sauvegardes ne sont pas fusionnées avec la base du téléphone principal.')),
-          const SizedBox(height:8),
-          if(receivedBackups.isEmpty) Text(tr('لم تصل نسخ احتياطية من الأجهزة التابعة بعد.','No client backups have been received yet.','Aucune sauvegarde des appareils clients reçue pour le moment.')),
-          ...receivedBackups.map((b)=>ListTile(
-            leading:const Icon(Icons.verified_outlined),
-            title:Text((b['device_label'] ?? b['device_id'] ?? '').toString()),
-            subtitle:Text(
-              (b['filename'] ?? '').toString() + '\n' +
-              tr('وصلت: ','Received: ','Reçue : ') + (b['received_at'] ?? '').toString() +
-              ' • ' + (((b['size_bytes'] as num?)?.toDouble() ?? 0) / (1024*1024)).toStringAsFixed(1) + ' MB',
-            ),
-            isThreeLine:true,
-          )),
-          OutlinedButton.icon(onPressed:_loadDevices,icon:const Icon(Icons.refresh),label:Text(tr('تحديث النسخ المستلمة','Refresh received backups','Actualiser les sauvegardes reçues'))),
         ],
       ))),
       Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
