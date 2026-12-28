@@ -6,6 +6,7 @@ on:
     branches:
       - feature/windows-desktop-foundation
       - feature/full-commercial-sync-v1
+      - feature/live-catalog-and-movement-sync
   pull_request:
     branches:
       - feature/windows-desktop-foundation
