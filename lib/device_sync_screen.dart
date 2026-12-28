@@ -113,7 +113,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       } else {
         throw const FormatException('كود الاتصال غير صحيح. امسح رمز QR أو الصق الكود كاملًا من الهاتف الرئيسي.');
       }
-      final parts = scannedCode.trim().split('|');
       await service.registerWithHost(
         host: host, pairingCode: pairingCode,
         certificateFingerprint: parts[4],
