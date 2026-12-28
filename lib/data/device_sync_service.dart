@@ -56,6 +56,10 @@ class DeviceSyncService {
 
   Future<String> startHost() async {
     if (_server != null) return _pairingCode!;
+    final savedHost = await _storage.read(key: 'wms_sync_host');
+    if (savedHost != null) {
+      throw StateError('A paired client phone cannot start the warehouse host service');
+    }
     final code = (Random.secure().nextInt(900000) + 100000).toString();
     await _storage.write(key: 'wms_sync_pairing_code', value: code);
     // Direct local-network HTTP; pairing and device tokens authenticate requests.
@@ -770,6 +774,10 @@ class DeviceSyncService {
   /// instead of being silently overwritten.
   Future<int> syncReplicaFromHost({int pageSize = 200}) async {
     final db = await WmsDatabase.instance.database;
+    await db.insert('sync_protocol_state', {
+      'state_key': 'replica_mode',
+      'state_value': 'client',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     final cursorRows = await db.query('sync_protocol_state',
       columns: ['state_value'],
       where: "state_key='replica_last_applied_sequence'",
@@ -840,6 +848,11 @@ class DeviceSyncService {
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
     final token = await _storage.read(key: 'wms_sync_device_token');
     if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
+    final localDb = await WmsDatabase.instance.database;
+    await localDb.insert('sync_protocol_state', {
+      'state_key': 'replica_mode',
+      'state_value': 'client',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     final uri = (await _localHostUri(host)).replace(path: '/v1/device-status');
     final client = _newLocalClient();
     try {
