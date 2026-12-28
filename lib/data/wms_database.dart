@@ -14,6 +14,7 @@ import 'manufacturing_schema.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'replica_change_log_schema.dart';
 
 class WmsDatabase {
   WmsDatabase._();
@@ -52,7 +53,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 46,
+      version: 47,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -427,6 +428,9 @@ class WmsDatabase {
         if (oldVersion < 46) {
           await createProductCatalogSyncSchema(db);
         }
+        if (oldVersion < 47) {
+          await createReplicaChangeLogSchema(db);
+        }
 
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
@@ -663,6 +667,7 @@ class WmsDatabase {
     await createManufacturingSchema(db);
     await createTransactionSyncSchema(db);
     await createProductCatalogSyncSchema(db);
+    await createReplicaChangeLogSchema(db);
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
