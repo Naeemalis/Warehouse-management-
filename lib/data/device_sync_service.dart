@@ -588,6 +588,30 @@ class DeviceSyncService {
   String _replicaPayloadHash(Object? value) =>
       _hash(jsonEncode(_canonicalReplicaValue(value)));
 
+  // Seeded system accounts are created independently on each phone. Their
+  // timestamps naturally differ, while their accounting identity and
+  // configuration must match. Treat only those timestamp-only differences
+  // as equivalent; never relax conflict checks for user-defined accounts.
+  bool _isEquivalentSystemAccount(
+    Map<String, Object?>? local,
+    Map<String, Object?> remote,
+  ) {
+    if (local == null ||
+        local['account_code'] != remote['account_code'] ||
+        local['is_system'] != 1 ||
+        remote['is_system'] != 1) {
+      return false;
+    }
+    final localComparable = Map<String, Object?>.from(local)
+      ..remove('created_at')
+      ..remove('updated_at');
+    final remoteComparable = Map<String, Object?>.from(remote)
+      ..remove('created_at')
+      ..remove('updated_at');
+    return _replicaPayloadHash(localComparable) ==
+        _replicaPayloadHash(remoteComparable);
+  }
+
   /// Pulls the authoritative host's full baseline and subsequent business
   /// changes into this phone. A divergent local row is recorded as a conflict
   /// instead of being silently overwritten.
@@ -739,7 +763,12 @@ class DeviceSyncService {
                 ? previousHash == null
                 : (previousHash != null
                     ? localHash == previousHash
-                    : localHash == remoteHash);
+                    : (localHash == remoteHash ||
+                        (table == 'accounting_accounts' &&
+                            _isEquivalentSystemAccount(
+                              localPayload,
+                              remotePayload,
+                            ))));
             if (!isSafe) {
               conflict = {
                 'sequence': sequence,
