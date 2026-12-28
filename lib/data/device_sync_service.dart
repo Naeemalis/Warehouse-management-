@@ -252,7 +252,7 @@ class DeviceSyncService {
           await _reply(request, HttpStatus.badRequest, {'error': 'Invalid replica cursor'});
           return;
         }
-        final limit = requestedLimit.clamp(1, 500);
+        final limit = requestedLimit.clamp(1, 500).toInt();
         final changes = await db.query('sync_replica_change_log',
           where: 'sequence>?', whereArgs: [after],
           orderBy: 'sequence ASC', limit: limit);
