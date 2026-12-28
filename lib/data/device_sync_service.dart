@@ -60,6 +60,11 @@ class DeviceSyncService {
     await _storage.write(key: 'wms_sync_pairing_code', value: code);
     // Direct local-network HTTP; pairing and device tokens authenticate requests.
     _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: false);
+    final db = await WmsDatabase.instance.database;
+    await db.insert('sync_protocol_state', {
+      'state_key': 'replica_mode',
+      'state_value': 'host',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     _server!.listen(_handleRequest, onError: (_) {});
     _pairingCode = code;
     _pairedDevicesThisSession = 0;
@@ -560,6 +565,11 @@ class DeviceSyncService {
       await _storage.write(key: 'wms_sync_device_id', value: deviceId);
       await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
       await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
+      final localDb = await WmsDatabase.instance.database;
+      await localDb.insert('sync_protocol_state', {
+        'state_key': 'replica_mode',
+        'state_value': 'client',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       return {'status': payload['status'], 'device_id': deviceId};
     } finally {
       client.close(force: true);
