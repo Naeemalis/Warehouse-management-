@@ -778,10 +778,12 @@ class DeviceSyncService {
       'state_key': 'replica_mode',
       'state_value': 'client',
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-    final cursorRows = await db.query('sync_protocol_state',
+    final cursorRows = await db.query(
+      'sync_protocol_state',
       columns: ['state_value'],
       where: "state_key='replica_last_applied_sequence'",
-      limit: 1);
+      limit: 1,
+    );
     var cursor = cursorRows.isEmpty
         ? 0
         : int.tryParse(cursorRows.first['state_value'] as String? ?? '') ?? 0;
@@ -794,7 +796,7 @@ class DeviceSyncService {
       );
       final changes = (batch['changes'] as List)
           .whereType<Map>()
-          .map((row) => Map<String,Object?>.from(row))
+          .map((row) => Map<String, Object?>.from(row))
           .toList();
       if (changes.isEmpty) break;
 
@@ -805,14 +807,222 @@ class DeviceSyncService {
         }, conflictAlgorithm: ConflictAlgorithm.replace);
         await txn.execute('PRAGMA defer_foreign_keys = ON');
         var lastApplied = cursor;
-        Map<String,Object?>? conflict;
+        Map<String, Object?>? conflict;
 
         for (final change in changes) {
           final sequence = change['sequence'];
           final table = change['table_name']?.toString() ?? '';
           final operation = change['operation']?.toString() ?? '';
+          final validTable = RegExp(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$')
+              .hasMatch(table);
           if (sequence is! int ||
-              !RegExp(r'^[A-Za-z_][A-Za-z0-9_]*  /// atomically to the local database.
+              !validTable ||
+              table.startsWith('sync_') ||
+              {
+                'users', 'roles', 'permissions', 'role_permissions',
+                'user_permissions', 'user_sessions', 'sync_devices',
+                'app_settings', 'android_metadata',
+              }.contains(table) ||
+              !{'insert', 'update', 'delete'}.contains(operation)) {
+            throw StateError('Host sent an unsupported replica change');
+          }
+
+          final exists = await txn.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+            [table],
+          );
+          if (exists.isEmpty) {
+            throw StateError('Replica schema mismatch: missing table $table');
+          }
+          final columnsInfo = await txn.rawQuery('PRAGMA table_info("$table")');
+          final allColumns = columnsInfo
+              .map((column) => column['name'] as String)
+              .toList();
+          final pkColumns = columnsInfo
+              .where((column) => (column['pk'] as int? ?? 0) > 0)
+              .toList()
+            ..sort((a, b) =>
+                (a['pk'] as int).compareTo(b['pk'] as int));
+          final pkNames = pkColumns
+              .map((column) => column['name'] as String)
+              .toList();
+          if (pkNames.isEmpty) {
+            throw StateError('Replica table has no primary key: $table');
+          }
+
+          final pkDecoded = jsonDecode(change['primary_key_json'] as String);
+          if (pkDecoded is! Map<String, dynamic> ||
+              pkNames.any((name) => !pkDecoded.containsKey(name))) {
+            throw StateError('Invalid primary key in replica change for $table');
+          }
+          final where = pkNames.map((name) => '"$name"=?').join(' AND ');
+          final whereArgs = pkNames.map((name) => pkDecoded[name]).toList();
+          final projectedColumns = allColumns
+              .where((name) =>
+                  !{'password_hash', 'password_salt', 'token_hash'}
+                      .contains(name))
+              .toList();
+          final localRows = await txn.query(
+            table,
+            columns: projectedColumns,
+            where: where,
+            whereArgs: whereArgs,
+            limit: 1,
+          );
+          final localPayload = localRows.isEmpty
+              ? null
+              : Map<String, Object?>.from(localRows.first);
+          final localHash = localPayload == null
+              ? null
+              : _replicaPayloadHash(localPayload);
+          final states = await txn.query(
+            'sync_replica_row_state',
+            where: 'table_name=? AND primary_key_json=?',
+            whereArgs: [table, change['primary_key_json']],
+            limit: 1,
+          );
+          final previousHash = states.isEmpty
+              ? null
+              : states.first['payload_hash'] as String?;
+
+          if (operation == 'delete') {
+            if (localPayload != null &&
+                (previousHash == null || localHash != previousHash)) {
+              conflict = {
+                'sequence': sequence,
+                'table_name': table,
+                'primary_key_json': change['primary_key_json'],
+                'local_payload_json': jsonEncode(localPayload),
+                'remote_payload_json': null,
+              };
+              break;
+            }
+            if (localPayload != null) {
+              await txn.delete(table, where: where, whereArgs: whereArgs);
+            }
+            await txn.delete(
+              'sync_replica_row_state',
+              where: 'table_name=? AND primary_key_json=?',
+              whereArgs: [table, change['primary_key_json']],
+            );
+          } else {
+            final decodedRow = jsonDecode(change['row_json'] as String);
+            if (decodedRow is! Map<String, dynamic>) {
+              throw StateError('Invalid row payload for replica table $table');
+            }
+            final remotePayload = Map<String, Object?>.from(decodedRow);
+            if (remotePayload.keys.any((name) => !allColumns.contains(name)) ||
+                pkNames.any((name) => !remotePayload.containsKey(name))) {
+              throw StateError('Replica payload schema mismatch for $table');
+            }
+            final remoteHash = _replicaPayloadHash(remotePayload);
+            final isSafe = localPayload == null
+                ? previousHash == null
+                : (previousHash != null
+                    ? localHash == previousHash
+                    : localHash == remoteHash);
+            if (!isSafe) {
+              conflict = {
+                'sequence': sequence,
+                'table_name': table,
+                'primary_key_json': change['primary_key_json'],
+                'local_payload_json': jsonEncode(localPayload),
+                'remote_payload_json': jsonEncode(remotePayload),
+              };
+              break;
+            }
+
+            final names = remotePayload.keys.toList();
+            final quotedNames =
+                names.map((name) => '"$name"').join(',');
+            final placeholders = List.filled(names.length, '?').join(',');
+            final conflictTarget =
+                pkNames.map((name) => '"$name"').join(',');
+            final updates = names
+                .where((name) => !pkNames.contains(name))
+                .map((name) => '"$name"=excluded."$name"')
+                .join(',');
+            final action = updates.isEmpty
+                ? 'DO NOTHING'
+                : 'DO UPDATE SET $updates';
+            await txn.rawInsert(
+              'INSERT INTO "$table" ($quotedNames) VALUES ($placeholders) '
+              'ON CONFLICT ($conflictTarget) $action',
+              names.map((name) => remotePayload[name]).toList(),
+            );
+            await txn.insert(
+              'sync_replica_row_state',
+              {
+                'table_name': table,
+                'primary_key_json': change['primary_key_json'],
+                'payload_hash': remoteHash,
+                'last_sequence': sequence,
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+
+          lastApplied = sequence;
+        }
+
+        await txn.insert(
+          'sync_protocol_state',
+          {
+            'state_key': 'replica_last_applied_sequence',
+            'state_value': lastApplied.toString(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        await txn.insert(
+          'sync_protocol_state',
+          {
+            'state_key': 'replica_apply',
+            'state_value': '0',
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+
+        if (conflict != null) {
+          await txn.insert(
+            'sync_replica_conflicts',
+            {
+              'sequence': conflict['sequence'],
+              'table_name': conflict['table_name'],
+              'primary_key_json': conflict['primary_key_json'],
+              'local_payload_json': conflict['local_payload_json'],
+              'remote_payload_json': conflict['remote_payload_json'],
+              'created_at': DateTime.now().toUtc().toIso8601String(),
+            },
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+        }
+        return {
+          'last_applied': lastApplied,
+          'conflict': conflict,
+        };
+      });
+
+      final lastApplied = result['last_applied'] as int;
+      if (lastApplied > cursor) {
+        await acknowledgeReplicaChanges(lastApplied);
+        appliedCount += changes
+            .where((change) => (change['sequence'] as int) <= lastApplied)
+            .length;
+        cursor = lastApplied;
+      }
+      final conflict = result['conflict'];
+      if (conflict != null) {
+        final conflictRow = conflict as Map;
+        throw StateError(
+          'Replica conflict at sequence ${conflictRow['sequence']} '
+          'in table ${conflictRow['table_name']}; local data was preserved',
+        );
+      }
+      if (batch['has_more'] != true) break;
+    }
+    return appliedCount;
+  }
+
   Future<void> acknowledgeReplicaChanges(int sequence) async {
     if (sequence < 0) throw ArgumentError.value(sequence, 'sequence');
     final host = await _storage.read(key: 'wms_sync_host');
