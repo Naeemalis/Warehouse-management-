@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
 import 'wms_database.dart';
 
 class DeviceSyncService {
@@ -329,10 +328,6 @@ class DeviceSyncService {
         });
         return;
       }
-      if (request.method == 'PUT' && request.uri.path == '/v1/backups') {
-        await _receiveBackup(request);
-        return;
-      }
       await _reply(request, HttpStatus.notFound, {'error': 'Endpoint not found'});
     } catch (error) {
       try {
@@ -343,182 +338,6 @@ class DeviceSyncService {
     }
   }
 
-  /// Stores a verified device archive separately; it never merges it into
-  /// the main phone's live SQLite database.
-  Future<void> _receiveBackup(HttpRequest request) async {
-    final deviceId = request.headers.value('x-device-id') ?? '';
-    final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
-    final bearer = authorization.startsWith('Bearer ') ? authorization.substring(7) : '';
-    final filename = request.headers.value('x-backup-filename') ?? '';
-    final declaredHash = (request.headers.value('x-backup-sha256') ?? '').toLowerCase();
-    if (!RegExp(r'^[A-Za-z0-9_-]{16,96}$').hasMatch(deviceId) ||
-        !RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{9}\.db$').hasMatch(filename) ||
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(declaredHash) ||
-        request.contentLength <= 0 ||
-        request.contentLength > 512 * 1024 * 1024) {
-      await _reply(request, HttpStatus.badRequest, {'error': 'Invalid backup metadata or size'});
-      return;
-    }
-
-    final db = await WmsDatabase.instance.database;
-    final rows = await db.query('sync_devices',
-      where: 'device_id=?', whereArgs: [deviceId], limit: 1);
-    if (rows.isEmpty || rows.first['status'] != 'approved' ||
-        !_constantTimeEquals(rows.first['token_hash'] as String, _hash(bearer))) {
-      await _reply(request, HttpStatus.forbidden, {'error': 'Approved device authentication required'});
-      return;
-    }
-
-    final root = await WmsDatabase.databaseDirectoryPath();
-    final directory = Directory(p.join(root, 'received_backups', deviceId));
-    await directory.create(recursive: true);
-    final temporary = File(p.join(directory.path, '.$filename.uploading'));
-    final destination = File(p.join(directory.path, filename));
-    var received = 0;
-    final sink = temporary.openWrite();
-    try {
-      await for (final chunk in request) {
-        received += chunk.length;
-        if (received > 512 * 1024 * 1024 || received > request.contentLength) {
-          throw const FormatException('Backup upload exceeded its allowed size');
-        }
-        sink.add(chunk);
-      }
-      await sink.flush();
-      await sink.close();
-      if (received != request.contentLength || !await temporary.exists() ||
-          await temporary.length() != request.contentLength) {
-        throw const FormatException('Incomplete backup upload');
-      }
-      final actualHash = (await sha256.bind(temporary.openRead()).first).toString();
-      if (!_constantTimeEquals(actualHash, declaredHash)) {
-        throw const FormatException('Backup checksum mismatch');
-      }
-      final verificationDb = await openDatabase(temporary.path, readOnly: true);
-      try {
-        final check = await verificationDb.rawQuery('PRAGMA quick_check');
-        if (check.isEmpty || check.first.values.first != 'ok') {
-          throw const FormatException('SQLite integrity check failed');
-        }
-      } finally {
-        await verificationDb.close();
-      }
-
-      if (await destination.exists()) await destination.delete();
-      await temporary.rename(destination.path);
-      final metadata = <String, Object?>{
-        'device_id': deviceId,
-        'device_label': rows.first['device_label'],
-        'device_role': rows.first['device_role'],
-        'filename': filename,
-        'sha256': actualHash,
-        'size_bytes': received,
-        'received_at': DateTime.now().toUtc().toIso8601String(),
-        'integrity': 'ok',
-      };
-      await File(p.join(directory.path, '$filename.json'))
-          .writeAsString(jsonEncode(metadata), flush: true);
-      await db.update('sync_devices', {
-        'last_seen_at': DateTime.now().toUtc().toIso8601String(),
-      }, where: 'device_id=?', whereArgs: [deviceId]);
-      await _reply(request, HttpStatus.ok, {
-        'status': 'received', 'filename': filename,
-        'size_bytes': received, 'sha256': actualHash, 'integrity': 'ok',
-      });
-    } catch (error) {
-      try { await sink.close(); } catch (_) {}
-      if (await temporary.exists()) await temporary.delete();
-      await _reply(request, HttpStatus.badRequest, {'error': error.toString()});
-    }
-  }
-
-  /// Uploads every not-yet-confirmed local archive to the approved main phone.
-  /// A per-archive receipt marker lets the client retry safely after interruptions.
-  Future<bool> uploadLatestBackup() async {
-    final host = await _storage.read(key: 'wms_sync_host');
-    final deviceId = await _storage.read(key: 'wms_sync_device_id');
-    final token = await _storage.read(key: 'wms_sync_device_token');
-    if (host == null || deviceId == null || token == null) return false;
-
-    final directory = Directory(p.join(await WmsDatabase.databaseDirectoryPath(), 'daily_backups'));
-    if (!await directory.exists()) return false;
-    final backups = <File>[];
-    await for (final entity in directory.list(followLinks: false)) {
-      if (entity is File &&
-          RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{9}[.]db$').hasMatch(p.basename(entity.path))) {
-        backups.add(entity);
-      }
-    }
-    if (backups.isEmpty) return false;
-    // Oldest first: after a long offline period, deliver the complete retained history.
-    backups.sort((a,b) => a.path.compareTo(b.path));
-    final legacyMarker = 'wms_backup_uploaded_' + deviceId;
-    final legacyValue = await _storage.read(key: legacyMarker);
-    final uri = (await _localHostUri(host)).replace(path: '/v1/backups');
-    final client = _newLocalClient();
-    var uploadedAny = false;
-    try {
-      for (final backup in backups) {
-        final filename = p.basename(backup.path);
-        final digest = (await sha256.bind(backup.openRead()).first).toString();
-        final uploadKey = 'wms_backup_uploaded_' + deviceId + '_' + filename;
-        final confirmed = await _storage.read(key: uploadKey);
-        if (confirmed == digest || legacyValue == '$filename|$digest') continue;
-
-        final request = await client.putUrl(uri);
-        request.headers.contentType = ContentType('application', 'octet-stream');
-        request.headers.contentLength = await backup.length();
-        request.headers.set('x-device-id', deviceId);
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-        request.headers.set('x-backup-filename', filename);
-        request.headers.set('x-backup-sha256', digest);
-        await request.addStream(backup.openRead());
-        final response = await request.close();
-        final payload = jsonDecode(await utf8.decoder.bind(response).join())
-            as Map<String, dynamic>;
-        if (response.statusCode != HttpStatus.ok ||
-            payload['status'] != 'received' || payload['integrity'] != 'ok') {
-          throw StateError(payload['error']?.toString() ?? 'Main phone rejected backup');
-        }
-        await _storage.write(key: uploadKey, value: digest);
-        uploadedAny = true;
-      }
-      if (uploadedAny && backups.isNotEmpty) {
-        final newest = backups.last;
-        final newestDigest = (await sha256.bind(newest.openRead()).first).toString();
-        await _storage.write(key: legacyMarker, value: '${p.basename(newest.path)}|$newestDigest');
-      }
-      return uploadedAny;
-    } finally {
-      client.close(force: true);
-    }
-  }
-  /// Lists device-specific archives received by this main phone.
-  /// Archives remain separate from the live database and are never merged automatically.
-  Future<List<Map<String,Object?>>> receivedBackups() async {
-    final root = Directory(p.join(await WmsDatabase.databaseDirectoryPath(), 'received_backups'));
-    if (!await root.exists()) return <Map<String,Object?>>[];
-    final results = <Map<String,Object?>>[];
-    await for (final entity in root.list(followLinks: false)) {
-      if (entity is! Directory) continue;
-      await for (final metadataFile in entity.list(followLinks: false)) {
-        if (metadataFile is! File || !metadataFile.path.endsWith('.db.json')) continue;
-        try {
-          final decoded = jsonDecode(await metadataFile.readAsString());
-          if (decoded is! Map<String, dynamic>) continue;
-          final filename = decoded['filename']?.toString() ?? '';
-          if (!RegExp(r'^naeemsoft_wms_[0-9]{8}_[0-9]{9}[.]db$').hasMatch(filename)) continue;
-          final archive = File(p.join(entity.path, filename));
-          if (!await archive.exists()) continue;
-          results.add(<String,Object?>{...decoded, 'path': archive.path, 'exists': true});
-        } catch (_) {
-          // Ignore malformed metadata; never expose an unverified archive as valid.
-        }
-      }
-    }
-    results.sort((a,b) => '${b['received_at'] ?? ''}'.compareTo('${a['received_at'] ?? ''}'));
-    return results;
-  }
   Future<List<Map<String,Object?>>> registeredDevices() async {
     final db = await WmsDatabase.instance.database;
     return db.query('sync_devices', orderBy: 'created_at DESC');
