@@ -193,6 +193,47 @@ class DeviceSyncService {
         });
         return;
       }
+      if (request.method == 'GET' && request.uri.path == '/v1/catalog/snapshot') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ') ? authorization.substring(7) : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (devices.isEmpty || devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(devices.first['token_hash'] as String, _hash(bearer))) {
+          await _reply(request, HttpStatus.forbidden, {'error': 'Approved device authentication required'});
+          return;
+        }
+        final products = await db.query('products',
+          where: "is_active=1 AND approval_status='approved'",
+          orderBy: 'sync_uid');
+        final units = await db.rawQuery("""
+          SELECT u.sync_uid,u.product_id,p.sync_uid AS product_sync_uid,
+                 u.unit_name,u.factor_to_base,u.sort_order,u.sale_price_minor,
+                 u.is_purchase_unit,u.is_active,u.created_at
+          FROM product_units u JOIN products p ON p.id=u.product_id
+          WHERE p.is_active=1 AND p.approval_status='approved' AND u.is_active=1
+          ORDER BY p.sync_uid,u.sort_order,u.id
+        """);
+        final aliases = await db.rawQuery("""
+          SELECT a.alias,p.sync_uid AS product_sync_uid
+          FROM product_aliases a JOIN products p ON p.id=a.product_id
+          WHERE p.is_active=1 AND p.approval_status='approved'
+          ORDER BY p.sync_uid,a.alias
+        """);
+        await db.update('sync_devices', {
+          'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+        }, where: 'device_id=?', whereArgs: [deviceId]);
+        await _reply(request, HttpStatus.ok, {
+          'protocol': 1,
+          'products': products,
+          'units': units,
+          'aliases': aliases,
+          'generated_at': DateTime.now().toUtc().toIso8601String(),
+        });
+        return;
+      }
       if (request.method == 'PUT' && request.uri.path == '/v1/backups') {
         await _receiveBackup(request);
         return;
@@ -434,6 +475,132 @@ class DeviceSyncService {
       await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
       await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
       return {'status': payload['status'], 'device_id': deviceId};
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Pulls the approved product catalog from the authoritative host.
+  /// Local integer IDs are never copied; stable sync_uid values map records.
+  Future<int> syncCatalogFromHost() async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final token = await _storage.read(key: 'wms_sync_device_token');
+    if (host == null || deviceId == null || token == null) {
+      throw StateError('This phone is not paired');
+    }
+    final uri = (await _localHostUri(host)).replace(path: '/v1/catalog/snapshot');
+    final client = _newLocalClient();
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok || decoded is! Map<String,dynamic> ||
+          decoded['protocol'] != 1 || decoded['products'] is! List ||
+          decoded['units'] is! List || decoded['aliases'] is! List) {
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw StateError(message ?? 'Catalog synchronization failed');
+      }
+      final products = (decoded['products'] as List)
+          .whereType<Map>().map((row) => Map<String,Object?>.from(row)).toList();
+      final units = (decoded['units'] as List)
+          .whereType<Map>().map((row) => Map<String,Object?>.from(row)).toList();
+      final aliases = (decoded['aliases'] as List)
+          .whereType<Map>().map((row) => Map<String,Object?>.from(row)).toList();
+      final db = await WmsDatabase.instance.database;
+      await db.transaction((txn) async {
+        final localProductIds = <String,int>{};
+        for (final product in products) {
+          final uid = product['sync_uid']?.toString() ?? '';
+          if (uid.isEmpty) throw StateError('Host sent a product without sync identity');
+          final existing = await txn.query('products',
+            where: 'sync_uid=?', whereArgs: [uid], limit: 1);
+          final code = product['code']?.toString();
+          final byCode = existing.isEmpty && code != null && code.isNotEmpty
+              ? await txn.query('products', where: 'code=?', whereArgs: [code], limit: 1)
+              : <Map<String,Object?>>[];
+          final match = existing.isNotEmpty ? existing : byCode;
+          final values = <String,Object?>{
+            'sync_uid': uid,
+            'code': product['code'],
+            'name': product['name'],
+            'category': product['category'],
+            'base_unit_name': product['base_unit_name'],
+            'tracking_mode': product['tracking_mode'],
+            'purchase_price_minor': product['purchase_price_minor'],
+            'issue_price_minor': product['issue_price_minor'],
+            'min_stock_base': product['min_stock_base'],
+            'is_active': 1,
+            'approval_status': 'approved',
+            'approved_by': product['approved_by'],
+            'approved_at': product['approved_at'],
+            'rejection_reason': null,
+            'created_at': product['created_at'],
+            'updated_at': product['updated_at'],
+          };
+          final int localId;
+          if (match.isNotEmpty) {
+            localId = match.first['id'] as int;
+            await txn.update('products', values, where: 'id=?', whereArgs: [localId]);
+          } else {
+            localId = await txn.insert('products', values);
+          }
+          localProductIds[uid] = localId;
+        }
+        for (final unit in units) {
+          final productUid = unit['product_sync_uid']?.toString() ?? '';
+          final productId = localProductIds[productUid];
+          final uid = unit['sync_uid']?.toString() ?? '';
+          if (productId == null || uid.isEmpty) {
+            throw StateError('Host sent a product unit with an unknown identity');
+          }
+          final values = <String,Object?>{
+            'sync_uid': uid,
+            'product_id': productId,
+            'unit_name': unit['unit_name'],
+            'factor_to_base': unit['factor_to_base'],
+            'sort_order': unit['sort_order'],
+            'sale_price_minor': unit['sale_price_minor'],
+            'is_purchase_unit': unit['is_purchase_unit'],
+            'is_active': unit['is_active'],
+            'created_at': unit['created_at'],
+          };
+          final existing = await txn.query('product_units',
+            where: 'sync_uid=?', whereArgs: [uid], limit: 1);
+          final byName = existing.isEmpty
+              ? await txn.query('product_units',
+                  where: 'product_id=? AND unit_name=?',
+                  whereArgs: [productId, unit['unit_name']], limit: 1)
+              : <Map<String,Object?>>[];
+          final match = existing.isNotEmpty ? existing : byName;
+          if (match.isEmpty) {
+            await txn.insert('product_units', values);
+          } else {
+            await txn.update('product_units', values,
+              where: 'id=?', whereArgs: [match.first['id']]);
+          }
+        }
+        for (final product in products) {
+          final uid = product['sync_uid'].toString();
+          final localId = localProductIds[uid]!;
+          await txn.delete('product_aliases', where: 'product_id=?', whereArgs: [localId]);
+        }
+        for (final alias in aliases) {
+          final productUid = alias['product_sync_uid']?.toString() ?? '';
+          final productId = localProductIds[productUid];
+          final value = alias['alias']?.toString().trim() ?? '';
+          if (productId != null && value.isNotEmpty) {
+            await txn.insert('product_aliases', {
+              'product_id': productId,
+              'alias': value,
+              'created_at': DateTime.now().toUtc().toIso8601String(),
+            }, conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
+        }
+      });
+      return products.length;
     } finally {
       client.close(force: true);
     }
