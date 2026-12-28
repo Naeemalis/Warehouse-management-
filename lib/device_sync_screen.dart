@@ -313,9 +313,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.all(8),child:SelectableText(status)),
       const SizedBox(height:24),
       Text(tr(
-        'تنبيه: تمت إضافة مزامنة كتالوج المنتجات المعتمدة عند طلبها من الهاتف التابع. مزامنة الفواتير وحركات المخزون والصندوق لم تكتمل بعد، فلا تعتمد على الهواتف التابعة لتنفيذ عمليات تجارية قبل اكتمالها واختبارها.',
-        'Important: approved product-catalog sync is now available on demand from a client phone. Invoice, stock-movement and cashbox synchronization is not complete yet; do not rely on client phones for live commercial transactions until those flows are implemented and tested.',
-        'Important : la synchronisation du catalogue approuvé est disponible à la demande depuis un téléphone client. La synchronisation des factures, du stock et de la caisse n’est pas encore terminée.',
+        'تنبيه: هذه المزامنة تنقل بيانات قاعدة الهاتف الرئيسي إلى الهواتف التابعة. الهاتف الرئيسي هو مصدر البيانات المعتمد؛ لم تكتمل بعد مزامنة إرسال العمليات التجارية من الهواتف التابعة إلى الرئيسي.',
+        'Important: this synchronization replicates data from the main phone to client phones. The main phone remains authoritative; sending commercial transactions from client phones back to the host is not yet implemented.',
+        'Important : cette synchronisation réplique les données du téléphone principal vers les téléphones clients. Le téléphone principal reste la source de référence ; le renvoi des opérations commerciales des clients vers l’hôte n’est pas encore implémenté.',
       ),style:Theme.of(context).textTheme.bodySmall),
     ]),
   );
