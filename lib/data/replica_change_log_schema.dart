@@ -28,6 +28,29 @@ Future<void> createReplicaChangeLogSchema(DatabaseExecutor db) async {
     CREATE INDEX IF NOT EXISTS idx_sync_replica_changes_sequence
     ON sync_replica_change_log(sequence)
   ''');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_replica_row_state (
+      table_name TEXT NOT NULL,
+      primary_key_json TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      last_sequence INTEGER NOT NULL,
+      PRIMARY KEY(table_name,primary_key_json)
+    )
+  ''');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS sync_replica_conflicts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sequence INTEGER NOT NULL UNIQUE,
+      table_name TEXT NOT NULL,
+      primary_key_json TEXT NOT NULL,
+      local_payload_json TEXT,
+      remote_payload_json TEXT,
+      status TEXT NOT NULL DEFAULT 'open'
+        CHECK(status IN ('open','resolved','dismissed')),
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    )
+  ''');
 
   // Keep local authentication, device credentials, settings, and protocol
   // tables out of the commercial replication stream.
@@ -119,6 +142,20 @@ Future<void> createReplicaChangeLogSchema(DatabaseExecutor db) async {
           strftime('%Y-%m-%dT%H:%M:%fZ','now')
         );
       END
+    ''');
+    // Seed a one-time baseline so a newly paired phone can build a complete
+    // replica before it starts consuming incremental changes.
+    await db.execute('''
+      INSERT INTO sync_replica_change_log(
+        event_uid,table_name,operation,primary_key_json,row_json,created_at
+      )
+      SELECT lower(hex(randomblob(16))),'$table','insert',
+        ${jsonObject('baseline', pkNames)},
+        ${jsonObject('baseline', replicatedColumns)},
+        strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      FROM (
+        SELECT * FROM $tableSql
+      ) AS baseline
     ''');
     await db.execute('''
       CREATE TRIGGER IF NOT EXISTS ${quote('${triggerBase}_delete')}
