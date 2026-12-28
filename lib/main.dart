@@ -449,8 +449,6 @@ void main() async {
   await DailyBackupService.initialize();
   await GlobeData.load();
   final database = await WmsDatabase.instance.database;
-  await DailyBackupService.createBackupIfDue();
-  try { await DeviceSyncService.instance.uploadLatestBackup(); } catch (_) {}
   final languageRows = await database.query(
     'app_settings',
     columns: ['setting_value'],
