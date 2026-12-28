@@ -549,6 +549,14 @@ class DeviceSyncService {
           }
           localProductIds[uid] = localId;
         }
+        // Clear active/purchase flags before applying the authoritative unit set.
+        // This respects the partial unique index allowing one purchase unit per product.
+        for (final localId in localProductIds.values) {
+          await txn.update('product_units', {
+            'is_active': 0,
+            'is_purchase_unit': 0,
+          }, where: 'product_id=?', whereArgs: [localId]);
+        }
         for (final unit in units) {
           final productUid = unit['product_sync_uid']?.toString() ?? '';
           final productId = localProductIds[productUid];
