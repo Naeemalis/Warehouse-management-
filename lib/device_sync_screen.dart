@@ -172,6 +172,30 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     }
   }
 
+  Future<void> _syncAllDataNow() async {
+    setState(() { busy = true; status = ''; });
+    try {
+      final result = await service.checkClientStatus();
+      if (result['status'] != 'approved') {
+        throw StateError(tr(
+          'يجب اعتماد الهاتف أولاً من الهاتف الرئيسي.',
+          'This phone must first be approved by the main phone.',
+          'Ce téléphone doit d’abord être approuvé par le téléphone principal.',
+        ));
+      }
+      final count = await service.syncReplicaFromHost();
+      if (mounted) setState(() => status = tr(
+        'اكتملت مزامنة $count تغييراً من قاعدة بيانات الهاتف الرئيسي.',
+        '$count changes synchronized from the main phone database.',
+        '$count modifications synchronisées depuis la base du téléphone principal.',
+      ));
+    } catch (e) {
+      if (mounted) setState(() => status = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _sendBackupNow() async {
     setState(() { busy = true; status = ''; });
     try {
@@ -308,6 +332,15 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onPressed: busy ? null : _syncCatalogNow,
             icon: const Icon(Icons.sync),
             label: Text(tr('مزامنة المنتجات الآن','Sync products now','Synchroniser les produits maintenant')),
+          ),
+          OutlinedButton.icon(
+            onPressed: busy ? null : _syncAllDataNow,
+            icon: const Icon(Icons.sync_alt),
+            label: Text(tr(
+              'مزامنة قاعدة البيانات بالكامل',
+              'Sync the full database',
+              'Synchroniser toute la base de données',
+            )),
           ),
           OutlinedButton.icon(onPressed:busy?null:_sendBackupNow,icon:const Icon(Icons.cloud_upload_outlined),label:Text(tr('إرسال النسخة الاحتياطية الآن','Send backup now','Envoyer la sauvegarde maintenant'))),
         ],
