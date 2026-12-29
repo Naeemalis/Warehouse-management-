@@ -35,7 +35,12 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
   bool _pairedClient = false;
   String _deviceRole = 'cashier';
   String? _clientStatus;
+  bool _clientIsApproved = false;
+  bool _employeeBusy = false;
+  Map<String,Object?>? _hostEmployee;
   final TextEditingController _deviceLabel = TextEditingController();
+  final TextEditingController _employeeUsername = TextEditingController();
+  final TextEditingController _employeePassword = TextEditingController();
   String? _error;
 
   @override
@@ -135,8 +140,20 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
     });
     try {
       final result = await DeviceSyncService.instance.checkClientStatus();
+      Map<String,Object?>? restoredEmployee;
+      final approved = result['status'] == 'approved';
+      if (approved) {
+        try {
+          restoredEmployee =
+              await DeviceSyncService.instance.restoreHostEmployeeSession();
+        } catch (_) {
+          // A missing or expired employee session simply returns to sign-in.
+        }
+      }
       if (mounted) {
         setState(() {
+          _clientIsApproved = approved;
+          _hostEmployee = restoredEmployee;
           _clientStatus = [
             result['status']?.toString() ?? 'unknown',
             result['device_role']?.toString() ?? '',
@@ -156,6 +173,47 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
       }
     } finally {
       if (mounted) setState(() => _startingHost = false);
+    }
+  }
+
+  Future<void> _loginEmployee() async {
+    if (_employeeBusy || !_clientIsApproved) return;
+    setState(() {
+      _employeeBusy = true;
+      _error = null;
+    });
+    try {
+      final employee =
+          await DeviceSyncService.instance.authenticateEmployeeWithHost(
+        username: _employeeUsername.text,
+        password: _employeePassword.text,
+      );
+      if (mounted) {
+        setState(() {
+          _hostEmployee = employee;
+          _employeePassword.clear();
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _employeeBusy = false);
+    }
+  }
+
+  Future<void> _logoutEmployee() async {
+    if (_employeeBusy) return;
+    setState(() {
+      _employeeBusy = true;
+      _error = null;
+    });
+    try {
+      await DeviceSyncService.instance.logoutEmployeeFromHost();
+      if (mounted) setState(() => _hostEmployee = null);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _employeeBusy = false);
     }
   }
 
@@ -187,6 +245,8 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
   @override
   void dispose() {
     _deviceLabel.dispose();
+    _employeeUsername.dispose();
+    _employeePassword.dispose();
     super.dispose();
   }
 
@@ -331,11 +391,68 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                             icon: const Icon(Icons.refresh),
                             label: Text(tr('فحص حالة الاتصال والاعتماد','Check connection and approval','Vérifier la connexion et l’approbation')),
                           ),
+                          if (_clientIsApproved && _hostEmployee == null) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _employeeUsername,
+                              textInputAction: TextInputAction.next,
+                              autofillHints: const [AutofillHints.username],
+                              decoration: InputDecoration(
+                                labelText: tr('اسم المستخدم','Username','Nom d’utilisateur'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _employeePassword,
+                              obscureText: true,
+                              textInputAction: TextInputAction.done,
+                              autofillHints: const [AutofillHints.password],
+                              onSubmitted: (_) => _loginEmployee(),
+                              decoration: InputDecoration(
+                                labelText: tr('كلمة المرور','Password','Mot de passe'),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            FilledButton.icon(
+                              onPressed: (_startingHost || _employeeBusy)
+                                  ? null : _loginEmployee,
+                              icon: const Icon(Icons.login),
+                              label: Text(tr(
+                                'الدخول بحساب الموظف الموجود على المضيف',
+                                'Sign in with an employee account on the host',
+                                'Se connecter avec un compte employé de l’hôte',
+                              )),
+                            ),
+                          ],
+                          if (_hostEmployee != null) ...[
+                            const SizedBox(height: 12),
+                            ListTile(
+                              leading: const Icon(Icons.verified_user_outlined),
+                              title: Text(_hostEmployee!['full_name']?.toString() ?? ''),
+                              subtitle: Text(_hostEmployee!['username']?.toString() ?? ''),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _employeeBusy ? null : _logoutEmployee,
+                              icon: const Icon(Icons.logout),
+                              label: Text(tr('تسجيل خروج الموظف','Sign out employee','Déconnexion employé')),
+                            ),
+                          ],
+                          if (!_clientIsApproved)
+                            Text(
+                              tr(
+                                'بانتظار اعتماد المسؤول لهذا الجهاز من المضيف.',
+                                'Waiting for the administrator to approve this device on the host.',
+                                'En attente de l’approbation de cet appareil par l’administrateur sur l’hôte.',
+                              ),
+                              style: TextStyle(color: Theme.of(context).colorScheme.error),
+                            ),
+                          const SizedBox(height: 8),
                           Text(
                             tr(
-                              'حتى بعد اعتماد الجهاز، تسجيل دخول الموظف وفتح شاشات الأعمال عبر واجهات المضيف لم يكتمل بعد. لن يسمح التطبيق بإنشاء حساب محلي بديل أو فتح قاعدة بيانات مستقلة.',
-                              'Even after device approval, host-side employee login and remote business screens are not implemented yet. The app will not create a substitute local account or a separate warehouse database.',
-                              'Même après approbation de l’appareil, la connexion de l’employé côté hôte et les écrans métier distants ne sont pas encore implémentés. L’application ne créera ni compte local de remplacement ni base métier séparée.',
+                              'المصادقة تتم على قاعدة بيانات المضيف ولا تُنشأ قاعدة أعمال محلية. واجهات المخزون والفواتير والصندوق عن بُعد لم تكتمل بعد، لذلك لن تُفتح شاشات العمليات حتى تكتمل.',
+                              'Authentication is performed against the host database and no local business database is created. Remote stock, invoice, and cashbox screens are not complete yet, so operational screens remain blocked.',
+                              'L’authentification est effectuée sur la base de l’hôte sans créer de base métier locale. Les écrans distants de stock, factures et caisse ne sont pas encore prêts et restent donc bloqués.',
                             ),
                             style: TextStyle(color: Theme.of(context).colorScheme.error),
                           ),
