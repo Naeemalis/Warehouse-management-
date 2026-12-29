@@ -44,6 +44,14 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
     _clientSelected = widget.isPairedClient;
     _pairedClient = widget.isPairedClient;
     _deviceLabel.text = widget.language == 'ar' ? 'هاتف تابع' : 'Client device';
+    if (_pairedClient) {
+      _clientStatus = tr(
+        'جارٍ الاتصال بالمضيف قبل تسجيل الدخول...',
+        'Connecting to the host before sign-in...',
+        'Connexion à l’hôte avant la connexion...',
+      );
+      Future<void>.microtask(_checkPairedClientStatus);
+    }
   }
 
   String tr(String ar, String en, String fr) =>
@@ -136,7 +144,16 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() {
+          _clientStatus = tr(
+            'تعذر الوصول إلى المضيف. لن يتم فتح قاعدة بيانات محلية. تحقق من الشبكة ثم أعد المحاولة.',
+            'Host is unreachable. No local database will be opened. Check the network and retry.',
+            'Hôte inaccessible. Aucune base locale ne sera ouverte. Vérifiez le réseau puis réessayez.',
+          );
+          _error = error.toString();
+        });
+      }
     } finally {
       if (mounted) setState(() => _startingHost = false);
     }
