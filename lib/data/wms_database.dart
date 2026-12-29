@@ -59,7 +59,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 47,
+      version: 48,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -436,6 +436,9 @@ class WmsDatabase {
         }
         if (oldVersion < 47) {
           await createReplicaChangeLogSchema(db);
+        }
+        if (oldVersion < 48) {
+          await createDeviceSyncSchema(db);
         }
 
       },
