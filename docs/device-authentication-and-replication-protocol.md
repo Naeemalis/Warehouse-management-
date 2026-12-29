@@ -27,7 +27,7 @@ The login attempt throttle currently lives in host process memory and resets whe
 
 ## Still not implemented
 
-- The paired-device startup gate is not yet wired to a remote employee login screen or to restoration/logout UI. The existing local `AuthGate` must remain disabled for paired clients.
+- The paired-device startup gate now displays a remote employee sign-in form after device approval, restores an existing host session, and supports host logout. After successful authentication it deliberately remains on the gate and clearly blocks local business screens.
 - Existing business screens still use `WmsDatabase.instance.database`. The remote employee session is not yet enforced by catalog, invoice, stock, cashbox, finance, or other business endpoints; those operations must remain blocked on clients.
 - Remote versions of the warehouse repositories/screens, full operational command replication, idempotency, lease/fencing, and safe authority transfer.
 - Automated integration tests for the new HTTP authentication endpoints, three-device physical acceptance tests, and Android/Windows host-client cross-platform tests.
