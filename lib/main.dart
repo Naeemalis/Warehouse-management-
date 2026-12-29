@@ -13,7 +13,6 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'pdf_fonts.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:intl/intl.dart';
 import 'data/wms_database.dart';
 import 'data/daily_backup_service.dart';
