@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
@@ -451,7 +452,9 @@ void main() async {
 
   // Do not open/create a business database on a fresh installation until
   // the user explicitly chooses to create a warehouse on this device.
-  var initialLanguage = 'ar';
+  const localPreferences = FlutterSecureStorage();
+  var initialLanguage = await localPreferences.read(key: 'wms_ui_language') ?? 'ar';
+  if (!{'ar', 'en', 'fr'}.contains(initialLanguage)) initialLanguage = 'ar';
   if (hasExistingDatabase) {
     await DailyBackupService.initialize();
     final database = await WmsDatabase.instance.database;
@@ -560,7 +563,12 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
   }
 
   Future<void> _changeLanguage(String value) async {
+    if (!{'ar', 'en', 'fr'}.contains(value)) return;
     setState(() => locale = Locale(value));
+    // Persist the presentation preference independently of the warehouse DB.
+    // This also works on a client that must not create a local business DB.
+    const localPreferences = FlutterSecureStorage();
+    await localPreferences.write(key: 'wms_ui_language', value: value);
     if (!_databaseReady) return;
     final database = await WmsDatabase.instance.database;
     await database.insert(
