@@ -571,14 +571,9 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
   }
 
   void _onHostReady() {
+    // First-run organization setup persists the selected language together
+    // with the initial organization settings.
     _databaseReady = true;
-    WmsDatabase.instance.database.then((database) {
-      return database.insert(
-        'app_settings',
-        {'setting_key': 'language', 'setting_value': locale.languageCode},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    });
   }
 
   @override
