@@ -32,6 +32,12 @@ class WmsDatabase {
     _platformFactoryInitialized = true;
   }
 
+  /// Checks for an existing business database without opening or creating it.
+  static Future<bool> databaseFileExists() async {
+    final root = await databaseDirectoryPath();
+    return File(p.join(root, 'naeemsoft_wms.db')).exists();
+  }
+
   /// Returns a stable per-user database directory on each supported platform.
   static Future<String> databaseDirectoryPath() async {
     await initializePlatformDatabase();
