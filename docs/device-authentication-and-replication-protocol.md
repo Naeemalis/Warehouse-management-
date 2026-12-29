@@ -4,8 +4,8 @@ The feature branch now has a TLS-protected device-enrollment transport and a hos
 
 ## Implemented in code
 
-- The host accepts device-gateway traffic only through `HttpServer.bindSecure` using a certificate and matching private key imported by the administrator.
-- Certificate and private-key PEM content is stored in platform secure storage, not in SQLite or warehouse backups. Import validates PEM parsing, key/certificate matching, and a local pinned TLS handshake. The handshake is repeated before every host start.
+- The host accepts device-gateway traffic only through `HttpServer.bindSecure` using an automatically generated local self-signed certificate and matching private key.
+- The host creates its TLS identity on first start and stores the certificate/private key in platform secure storage, not in SQLite or warehouse backups. No manual certificate or key import is required. The certificate/key match and local pinned TLS handshake are validated before the host starts.
 - The host screen displays the certificate SHA-256 fingerprint. QR invitations use protocol marker `NWM5` and include the HTTPS endpoint, short-lived pairing code, and certificate fingerprint.
 - The joining client pins the SHA-256 digest of the exact certificate DER, rejects expired/not-yet-valid certificates, and has no HTTP downgrade or fallback path.
 - Client enrollment writes its host/device/session markers to secure storage and does not open or create a local warehouse database.
@@ -35,7 +35,7 @@ The login attempt throttle currently lives in host process memory and resets whe
 
 Therefore the branch now contains the host authentication and session API, but the joining device is **not yet a production-ready remote WMS client**. Do not enable local `AuthGate`, `FirstRunSetupGate`, or any local business screen on a client. Do not claim live shared operations until remote repositories and authorization checks are complete.
 
-The old `HttpServer.bind` and HTTP QR paths remain in the file history only; the active host start path uses `bindSecure`, and the active QR uses HTTPS plus the certificate fingerprint.
+The old `HttpServer.bind` and HTTP QR paths remain in the file history only; the active host start path uses `bindSecure`, automatically provisions the local certificate, and the active QR uses HTTPS plus the certificate fingerprint.
 
 ---
 
@@ -117,7 +117,7 @@ This is a cryptographic building block only. It is **not yet wired into** the NW
 
 ## TLS certificate provisioning
 
-Generate a dedicated self-signed certificate and private key on a trusted administrative workstation or device with OpenSSL. Keep the private key secret and import both PEM blocks only into the primary phone's TLS setup panel. Example for a one-year local-LAN certificate:
+The current implementation automatically generates a dedicated self-signed certificate and private key on a trusted administrative workstation or device with OpenSSL. Keep the private key secret and import both PEM blocks only into the primary phone's TLS setup panel. Example for a one-year local-LAN certificate:
 
 ```bash
 openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 \\
