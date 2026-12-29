@@ -455,6 +455,7 @@ void main() async {
   const localPreferences = FlutterSecureStorage();
   var initialLanguage = await localPreferences.read(key: 'wms_ui_language') ?? 'ar';
   if (!{'ar', 'en', 'fr'}.contains(initialLanguage)) initialLanguage = 'ar';
+  final hasSavedLocalLanguage = await localPreferences.read(key: 'wms_ui_language') != null;
   if (hasExistingDatabase) {
     await DailyBackupService.initialize();
     final database = await WmsDatabase.instance.database;
@@ -465,7 +466,7 @@ void main() async {
       whereArgs: ['language'],
       limit: 1,
     );
-    if (languageRows.isNotEmpty) {
+    if (!hasSavedLocalLanguage && languageRows.isNotEmpty) {
       initialLanguage = languageRows.first['setting_value'] as String;
     }
   }
@@ -553,13 +554,10 @@ class NaeemWmsApp extends StatefulWidget {
 
 class _NaeemWmsAppState extends State<NaeemWmsApp> {
   late Locale locale;
-  late bool _databaseReady;
-
   @override
   void initState() {
     super.initState();
     locale = Locale(widget.initialLanguage);
-    _databaseReady = widget.hasExistingDatabase;
   }
 
   Future<void> _changeLanguage(String value) async {
@@ -569,19 +567,11 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
     // This also works on a client that must not create a local business DB.
     const localPreferences = FlutterSecureStorage();
     await localPreferences.write(key: 'wms_ui_language', value: value);
-    if (!_databaseReady) return;
-    final database = await WmsDatabase.instance.database;
-    await database.insert(
-      'app_settings',
-      {'setting_key': 'language', 'setting_value': value},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
   }
 
   void _onHostReady() {
-    // First-run organization setup persists the selected language together
-    // with the initial organization settings.
-    _databaseReady = true;
+    // The organization setup flow persists its initial language separately.
+    // Later interface-language changes remain local to this device.
   }
 
   @override
