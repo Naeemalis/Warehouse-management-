@@ -319,8 +319,20 @@ class DeviceSyncService {
     final body=action=='deactivate'?<String,dynamic>{}:await _readBody(request);
     final now=DateTime.now().toUtc().toIso8601String();
     final out=await db.transaction<Map<String,Object?>>((tx) async {
+      final requestFingerprint = _hash(jsonEncode({
+        'action': action,
+        'product_sync_uid': uid,
+        'body': body,
+      }));
       final replay=await tx.query('sync_request_idempotency',where:'device_id=? AND idempotency_key=?',whereArgs:[device,key],limit:1);
-      if(replay.isNotEmpty)return Map<String,Object?>.from(jsonDecode(replay.first['response_json'] as String) as Map);
+      if(replay.isNotEmpty) {
+        final previous = replay.first;
+        if ((previous['actor_user_id'] as int?) != actor['user_id'] ||
+            previous['request_fingerprint'] != requestFingerprint) {
+          return <String,Object?>{'_idempotency_conflict': true};
+        }
+        return Map<String,Object?>.from(jsonDecode(previous['response_json'] as String) as Map);
+      }
       final rows=uid==null?<Map<String,Object?>>[]:await tx.query('products',where:'sync_uid=?',whereArgs:[uid],limit:1);
       if(action!='create'&&rows.isEmpty)throw StateError('Product not found');
       int productId;
@@ -374,6 +386,15 @@ class DeviceSyncService {
           }
           await tx.delete('product_aliases',where:'product_id=?',whereArgs:[productId]);
         }
+        // Release the partial unique purchase-unit index before assigning
+        // the incoming purchase unit. This allows changing the purchase unit
+        // without depending on the order of units in the request.
+        await tx.update(
+          'product_units',
+          {'is_purchase_unit': 0},
+          where: 'product_id=?',
+          whereArgs: [productId],
+        );
         for (var i = 0; i < units.length; i++) {
           final unit = units[i];
           final existing = action == 'update'
@@ -413,7 +434,7 @@ class DeviceSyncService {
         for(final a in aliases){if(a is! String||a.trim().isEmpty||a.trim().length>120)throw ArgumentError('Invalid alias');await tx.insert('product_aliases',{'product_id':productId,'alias':a.trim(),'created_at':now},conflictAlgorithm:ConflictAlgorithm.ignore);}
         await tx.insert('audit_log',{'entity_type':'product','entity_id':productId,'action':action=='create'?'remote_created':'remote_updated','actor_id':actor['user_id'],'details':jsonEncode({'device_id':device,'product_sync_uid':stable,'before_digest':rows.isEmpty?null:_hash(jsonEncode(rows.first)),'after_digest':_hash(jsonEncode(body))}),'created_at':now});
         final result={'status':action=='create'?'created':'updated','product_sync_uid':stable};
-        await tx.insert('sync_request_idempotency',{'device_id':device,'idempotency_key':key,'actor_user_id':actor['user_id'],'response_json':jsonEncode(result),'created_at':now});
+        await tx.insert('sync_request_idempotency',{'device_id':device,'idempotency_key':key,'actor_user_id':actor['user_id'],'request_fingerprint':requestFingerprint,'response_json':jsonEncode(result),'created_at':now});
         return result;
       }
       await tx.insert('audit_log',{'entity_type':'product','entity_id':productId,'action':'remote_deactivated','actor_id':actor['user_id'],'details':jsonEncode({'device_id':device,'product_sync_uid':uid,'before_digest':_hash(jsonEncode(rows.first))}),'created_at':now});
@@ -421,6 +442,12 @@ class DeviceSyncService {
       await tx.insert('sync_request_idempotency',{'device_id':device,'idempotency_key':key,'actor_user_id':actor['user_id'],'response_json':jsonEncode(result),'created_at':now});
       return result;
     });
+    if (out['_idempotency_conflict'] == true) {
+      await _reply(request, HttpStatus.conflict, {
+        'error': 'Idempotency key was already used for a different actor or request',
+      });
+      return;
+    }
     await _reply(request,HttpStatus.ok,out);
   }
 
