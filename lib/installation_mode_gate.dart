@@ -126,6 +126,23 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                         const SizedBox(height: 14),
                         Text(
                           tr(
+                            'هذا الجهاز تابع: لا تُدخل اسم المنشأة أو الدولة أو العملة، ولا تُنشئ حساب مسؤول أو قاعدة مخزون مستقلة. سيستقبل هذه البيانات من الجهاز المضيف بعد إتمام الربط.',
+                            'This is a client device: do not enter an organization name, country, or currency, and do not create an administrator account or a separate stock database. These settings will be received from the host after pairing.',
+                            'Cet appareil est un client : ne saisissez ni nom d’organisation, ni pays, ni devise, et ne créez ni compte administrateur ni base de stock séparée. Ces paramètres seront reçus de l’hôte après l’association.',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          tr(
+                            'يمكن اختيار لغة واجهة هذا الجهاز محلياً دون تغيير لغة بقية الأجهزة. إعدادات المنشأة وبياناتها تبقى موحدة على المضيف.',
+                            'The interface language may be selected locally on this device without changing other devices. Organization settings and business data remain centralized on the host.',
+                            'La langue de l’interface peut être choisie localement sur cet appareil sans modifier les autres appareils. Les paramètres et données de l’organisation restent centralisés sur l’hôte.',
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          tr(
                             'لم يتم إنشاء قاعدة بيانات محلية. ربط الجهاز التابع وتسجيل الدخول عبر المضيف غير متاحين بعد؛ يجب أولاً إكمال قناة اتصال مشفّرة والتحقق من حساب الموظف على المضيف. لن نرسل كلمة المرور عبر الاتصال الحالي غير المشفّر.',
                             'No local business database has been created. Client enrollment and host-side employee authentication are not available yet. An encrypted connection and host-side authentication must be implemented first. Passwords will not be sent over the current unencrypted connection.',
                             'Aucune base métier locale n’a été créée. L’association du client et l’authentification auprès de l’hôte ne sont pas encore disponibles. Une connexion chiffrée et une authentification côté hôte doivent d’abord être mises en place. Aucun mot de passe ne sera envoyé via la connexion actuelle non chiffrée.',
