@@ -28,7 +28,7 @@ Every approved warehouse product is visible on every paired Android and Windows 
 - Retry of the same event UID and identical payload returns the prior result; reuse with different content is rejected.
 - Interrupted downloads resume from the last committed sequence. A full catalog snapshot is allowed only as a bootstrap/recovery mechanism and must be applied transactionally with identity mapping.
 - The current backup-upload endpoint is not a catalog synchronization endpoint and must never be used to merge backup archives into a live database.
-- The current local HTTP pairing/status/backup gateway is not an acceptable transport for catalog contents across untrusted networks. Do not expose catalog payloads until the protected transport and device/session authorization are in place.
+- The active host gateway uses pinned HTTPS. The read-only `/v1/catalog/snapshot` route now requires both an approved device bearer token and a valid host employee session. This is a protected bootstrap snapshot only; it does not yet implement incremental catalog events, cursor acknowledgements, idempotent application, or a remote repository/UI. Do not treat it as complete catalog synchronization.
 
 ## Acceptance tests
 1. An approved product created on the authority appears on every paired peer with the same sync identity, code, name, category, tracking mode, and units.
