@@ -1,3 +1,18 @@
+# Current transport enforcement status (2026-12-29)
+
+The application code now fails closed while the secure transport is unfinished:
+
+- `DeviceSyncService.startHost()` refuses to start the current `HttpServer` listener. The cleartext pairing endpoint is not exposed.
+- `registerWithHost()` rejects cleartext HTTP and stops before transmitting a pairing code or device details.
+- Client synchronization methods reject saved HTTP endpoints. HTTPS endpoints are also blocked until a real TLS server, certificate provisioning, and certificate/fingerprint verification are implemented.
+- The previous HTTPS-to-HTTP downgrade migration has been removed. Existing saved HTTP endpoints are not silently rewritten or used.
+- A device with a saved `wms_sync_host` marker is treated as a paired client during startup. Its legacy local warehouse database is not opened, migrated, or backed up as an authoritative database; the file is preserved.
+- This is a safety interlock, not a completed TLS implementation. Pairing, remote employee authentication, remote business data access, and live synchronization remain unavailable until the transport and end-to-end protocol gates below pass.
+
+Do not remove these guards merely to restore pairing. Replace them only with an implemented and tested authenticated TLS transport and a verified host identity bootstrap.
+
+---
+
 # Device Authentication and Replication Protocol
 
 ## Status
