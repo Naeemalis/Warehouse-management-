@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -25,6 +28,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   String deviceRole = 'cashier';
   String hostConnectionMode = 'hotspot';
   String? selectedAddress;
+  String? hostFingerprint;
 
 
   String modeLabel(String mode) => switch (mode) {
@@ -43,6 +47,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     super.initState();
     labelController.text = tr('هاتف الكاشير','Cashier phone','Téléphone caisse');
     _loadDevices();
+    _loadHostTls();
   }
 
   Future<void> _loadDevices() async {
@@ -52,24 +57,81 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     } catch (_) {}
   }
 
+  Future<void> _loadHostTls() async {
+    try {
+      final fingerprint = await service.hostCertificateFingerprint();
+      if (mounted) setState(() => hostFingerprint = fingerprint);
+    } catch (error) {
+      if (mounted) setState(() => status = error.toString());
+    }
+  }
+
+  Future<void> _importHostCertificate() async {
+    if (busy) return;
+    setState(() { busy = true; status = ''; });
+    try {
+      final certificatePick = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pem', 'crt'],
+        allowMultiple: false,
+        withData: true,
+      );
+      if (certificatePick == null || certificatePick.files.isEmpty) return;
+      final certificateBytes = certificatePick.files.single.bytes;
+      if (certificateBytes == null || certificateBytes.isEmpty) {
+        throw StateError('Could not read the selected certificate file');
+      }
+
+      final keyPick = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pem', 'key'],
+        allowMultiple: false,
+        withData: true,
+      );
+      if (keyPick == null || keyPick.files.isEmpty) return;
+      final keyBytes = keyPick.files.single.bytes;
+      if (keyBytes == null || keyBytes.isEmpty) {
+        throw StateError('Could not read the selected private-key file');
+      }
+
+      final fingerprint = await service.configureHostCertificate(
+        certificatePem: utf8.decode(certificateBytes, allowMalformed: false),
+        privateKeyPem: utf8.decode(keyBytes, allowMalformed: false),
+      );
+      if (mounted) {
+        setState(() {
+          hostFingerprint = fingerprint;
+          status = tr(
+            'تم حفظ شهادة TLS والمفتاح الخاص داخل التخزين الآمن لهذا الجهاز.',
+            'TLS certificate and private key were saved in this device’s secure storage.',
+            'Le certificat TLS et la clé privée ont été enregistrés dans le stockage sécurisé de cet appareil.',
+          );
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => status = error.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _startHost() async {
     setState(() { busy = true; status = ''; });
     try {
       final code = await service.startHost();
+      final fingerprint = await service.hostCertificateFingerprint();
+      if (fingerprint == null) throw StateError('Host certificate fingerprint is unavailable');
       final ips = await service.localIpv4Addresses();
       if (!mounted) return;
       setState(() {
         pairingCode = code;
+        hostFingerprint = fingerprint;
         addresses = ips;
         selectedAddress = ips.isNotEmpty ? ips.first : null;
         status = tr('الخادم يعمل. تأكد من اتصال الهاتفين بالطريقة المختارة.','Host is running. Ensure both phones use the selected connection method.','Le serveur fonctionne. Vérifiez que les deux téléphones utilisent la méthode choisie.');
       });
-    } catch (_) {
-      if (mounted) setState(() => status = tr(
-        'تعذر تشغيل الخادم: النقل الآمن TLS لم يكتمل بعد. لم يتم إنشاء QR أو فتح منفذ HTTP.',
-        'Host startup blocked: verified TLS transport is not implemented. No QR was created and no HTTP listener was opened.',
-        'Démarrage bloqué : le transport TLS vérifié n’est pas implémenté. Aucun QR n’a été créé et aucun serveur HTTP n’a été ouvert.',
-      ));
+    } catch (error) {
+      if (mounted) setState(() => status = error.toString());
     } finally { if (mounted) setState(() => busy = false); }
   }
 
@@ -89,7 +151,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onDetect: (capture) {
               for (final barcode in capture.barcodes) {
                 final value = barcode.rawValue;
-                if (value != null && value.startsWith('NWM4|')) {
+                if (value != null && value.startsWith('NWM5|')) {
                   Navigator.of(dialogContext).pop(value);
                   break;
                 }
@@ -111,27 +173,28 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       final parts = scannedCode.trim().split('|');
       String host;
       String pairingCode;
-      if (parts.length == 4 && parts[0] == 'NWM4') {
+      String fingerprint;
+      if (parts.length == 5 && parts[0] == 'NWM5') {
         host = parts[2];
         pairingCode = parts[3];
+        fingerprint = parts[4];
       } else {
-        throw const FormatException('كود الاتصال غير صحيح. امسح رمز QR أو الصق الكود كاملًا من الهاتف الرئيسي.');
+        throw const FormatException('QR غير صالح أو قديم. يجب مسح QR الآمن NWM5 من المضيف.');
       }
       await service.registerWithHost(
-        host: host, pairingCode: pairingCode,
-        deviceLabel: labelController.text, deviceRole: deviceRole,
+        host: host,
+        pairingCode: pairingCode,
+        deviceLabel: labelController.text,
+        deviceRole: deviceRole,
+        certificateFingerprint: fingerprint,
       );
       if (mounted) setState(() => status = tr(
         'تم تسجيل الهاتف. ينتظر موافقة المدير من الهاتف الرئيسي.',
         'Phone registered. Waiting for administrator approval on the main phone.',
         'Téléphone enregistré. En attente de l’approbation sur le téléphone principal.',
       ));
-    } catch (_) {
-      if (mounted) setState(() => status = tr(
-        'تعذر ربط الهاتف: التسجيل الآمن عبر TLS غير متاح بعد. لم تُرسل بيانات الربط.',
-        'Client enrollment is blocked until verified TLS is available. No pairing data was transmitted.',
-        'L’association est bloquée jusqu’à la disponibilité de TLS vérifié. Aucune donnée de connexion n’a été transmise.',
-      ));
+    } catch (error) {
+      if (mounted) setState(() => status = error.toString());
     } finally { if (mounted) setState(() => busy = false); }
   }
 
@@ -196,14 +259,26 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('الهاتف الرئيسي – المدير','Main phone – Administrator','Téléphone principal – Administrateur'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
-          Text(
-            tr(
-              'اختيار الشبكة وحده لا يكفي لحماية الربط. يجب أولاً إعداد TLS والتحقق من شهادة الجهاز المضيف. الربط وإظهار QR متوقفان حالياً حتى تكتمل هذه الحماية؛ لن تُرسل كلمات مرور أو رموز اعتماد عبر HTTP.',
-              'Choosing a network is not enough to secure pairing. TLS and host-certificate verification must be implemented first. Pairing and QR generation are currently disabled until then; passwords and credentials will not be sent over HTTP.',
-              'Le choix du réseau ne suffit pas à sécuriser l’association. TLS et la vérification du certificat de l’hôte doivent d’abord être implémentés. L’association et le QR sont actuellement désactivés ; aucun mot de passe ni identifiant ne sera envoyé via HTTP.',
-            ),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          Text(tr(
+            'يجب استيراد شهادة TLS وملف المفتاح الخاص المطابق لها قبل تشغيل المضيف. تُخزن الملفات في التخزين الآمن للجهاز ولا تُضاف إلى قاعدة بيانات المستودع.',
+            'Import the TLS certificate and its matching private key before starting the host. They are stored in this device’s secure storage, not in the warehouse database.',
+            'Importez le certificat TLS et sa clé privée correspondante avant de démarrer l’hôte. Ils sont conservés dans le stockage sécurisé de cet appareil, pas dans la base métier.',
+          )),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: busy ? null : _importHostCertificate,
+            icon: const Icon(Icons.verified_user_outlined),
+            label: Text(tr(
+              'استيراد شهادة TLS والمفتاح الخاص',
+              'Import TLS certificate and private key',
+              'Importer le certificat TLS et la clé privée',
+            )),
           ),
+          if (hostFingerprint != null) ...[
+            Text(tr('بصمة شهادة المضيف SHA-256','Host certificate SHA-256 fingerprint','Empreinte SHA-256 du certificat hôte'),
+              style: Theme.of(context).textTheme.labelMedium),
+            SelectableText(hostFingerprint!, textAlign: TextAlign.center),
+          ],
           const SizedBox(height:10),
           DropdownButtonFormField<String>(
             value: hostConnectionMode,
@@ -242,14 +317,14 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             Text(tr('امسح صورة QR من الهاتفين الآخرين للاتصال','Scan this QR image from the other two phones to connect','Scannez cette image QR depuis les deux autres téléphones pour vous connecter')),
             if (hostConnectionMode != 'sim' && selectedAddress != null) ...[
               Builder(builder: (context) {
-                final connectionCode = 'NWM4|' + hostConnectionMode + '|http://' + selectedAddress! + ':8787|' + pairingCode!;
+                final connectionCode = 'NWM5|' + hostConnectionMode + '|https://' + selectedAddress! + ':8787|' + pairingCode! + '|' + hostFingerprint!;
                 return Center(child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Column(children: [
                     Text(modeLabel(hostConnectionMode), style: Theme.of(context).textTheme.titleMedium),
                     QrImageView(data: connectionCode, size: 230, backgroundColor: Colors.white),
                     const SizedBox(height: 8),
-                    SelectableText('http://' + selectedAddress! + ':8787', textAlign: TextAlign.center),
+                    SelectableText('https://' + selectedAddress! + ':8787', textAlign: TextAlign.center),
                     IconButton(
                       tooltip: tr('نسخ كود الاتصال','Copy connection code','Copier le code'),
                       onPressed: () => Clipboard.setData(ClipboardData(text: connectionCode)),
