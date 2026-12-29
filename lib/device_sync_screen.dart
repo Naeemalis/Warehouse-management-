@@ -313,7 +313,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             icon:const Icon(Icons.wifi_tethering),
             label:Text(tr('تشغيل الخادم وإظهار رمز الربط','Start host and show pairing code','Démarrer et afficher le code')),
           ),
-          if(pairingCode!=null)...[
+          if(pairingCode!=null && hostFingerprint!=null)...[
             Text(tr('امسح صورة QR من الهاتفين الآخرين للاتصال','Scan this QR image from the other two phones to connect','Scannez cette image QR depuis les deux autres téléphones pour vous connecter')),
             if (hostConnectionMode != 'sim' && selectedAddress != null) ...[
               Builder(builder: (context) {
@@ -399,9 +399,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.all(8),child:SelectableText(status)),
       const SizedBox(height:24),
       Text(tr(
-        'تنبيه: هذه المزامنة تنقل بيانات قاعدة الهاتف الرئيسي إلى الهواتف التابعة. الهاتف الرئيسي هو مصدر البيانات المعتمد؛ لم تكتمل بعد مزامنة إرسال العمليات التجارية من الهواتف التابعة إلى الرئيسي.',
-        'Important: this synchronization replicates data from the main phone to client phones. The main phone remains authoritative; sending commercial transactions from client phones back to the host is not yet implemented.',
-        'Important : cette synchronisation réplique les données du téléphone principal vers les téléphones clients. Le téléphone principal reste la source de référence ; le renvoi des opérations commerciales des clients vers l’hôte n’est pas encore implémenté.',
+        'تم تأمين قناة HTTPS والتحقق من بصمة شهادة المضيف أثناء الربط. لكن واجهات بيانات المستودع البعيدة لم تكتمل بعد؛ لذلك تبقى مزامنة المخزون والفواتير والصندوق والعمليات المالية معطلة، ولا تُنشأ قاعدة مستودع محلية على التابع.',
+        'HTTPS transport and host-certificate pin verification protect enrollment. Remote warehouse repositories are not complete yet, so stock, invoices, cashbox, and financial replication remain disabled; a client warehouse database is not created.',
+        'Le transport HTTPS et la vérification de l’empreinte protègent l’association. Les dépôts métier distants ne sont pas encore terminés ; la synchronisation du stock, des factures, de la caisse et des finances reste désactivée, et aucune base métier client n’est créée.',
       ),style:Theme.of(context).textTheme.bodySmall),
     ]),
   );
