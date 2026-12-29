@@ -68,7 +68,7 @@ This is a cryptographic building block only. It is **not yet wired into** the NW
 
 ## Transport and request protection
 
-- Replace plain HTTP with authenticated TLS. The current client disables system trust roots and accepts only the exact SHA-256-pinned leaf certificate after checking its validity window; a permissive callback that accepts all certificates is prohibited. The current code does not yet enforce a specific TLS protocol-version floor.
+- The current client disables system trust roots and accepts only the exact SHA-256-pinned leaf certificate after checking its validity window. Host and client SecurityContexts enforce TLS 1.2 as the minimum protocol version. A permissive callback that accepts all certificates is prohibited.
 - Authenticate each client with its enrolled device identity (mutual TLS or a reviewed challenge-signature protocol).
 - Bind each request to the HTTP method, normalized path, device ID, authority term, request ID, timestamp, nonce, and body digest.
 - Reject reused nonces/request IDs, stale timestamps outside a narrowly defined clock-skew window, mismatched body digests, unknown keys, revoked devices, and stale authority terms.
@@ -115,7 +115,7 @@ The app displays the SHA-256 fingerprint in the pairing QR. Verify that fingerpr
 
 ## Required implementation and test gates
 
-1. Add a safe in-app certificate-generation/import lifecycle and test certificate/key mismatch, expiry, rotation, and invalid fingerprint rejection.
+1. Complete certificate lifecycle with optional in-app certificate generation, rotation/revocation UX, and automated tests for certificate/key mismatch, expiry, rotation, invalid fingerprint, and TLS 1.2 negotiation. The current branch has PEM import to secure storage and runtime handshake/pinning checks, but those paths still need CI and physical-device validation.
 2. Add device-key authentication (mutual TLS or reviewed challenge-signature protocol), request nonces, replay protection, revoked-key enforcement, and negative tests for invalid certificates, invalid signatures, replay, revoked keys, and oversized messages.
 3. Bind primary-admin authority to the primary device key and remove reliance on the local pairing-key heuristic as the security boundary.
 4. Add the signed account-change journal and acknowledgements; prove that failover devices cannot issue account-management commands.
