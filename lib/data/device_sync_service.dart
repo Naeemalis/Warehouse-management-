@@ -439,7 +439,7 @@ class DeviceSyncService {
       }
       await tx.insert('audit_log',{'entity_type':'product','entity_id':productId,'action':'remote_deactivated','actor_id':actor['user_id'],'details':jsonEncode({'device_id':device,'product_sync_uid':uid,'before_digest':_hash(jsonEncode(rows.first))}),'created_at':now});
       final result={'status':'deactivated','product_sync_uid':uid};
-      await tx.insert('sync_request_idempotency',{'device_id':device,'idempotency_key':key,'actor_user_id':actor['user_id'],'response_json':jsonEncode(result),'created_at':now});
+      await tx.insert('sync_request_idempotency',{'device_id':device,'idempotency_key':key,'actor_user_id':actor['user_id'],'request_fingerprint':requestFingerprint,'response_json':jsonEncode(result),'created_at':now});
       return result;
     });
     if (out['_idempotency_conflict'] == true) {
