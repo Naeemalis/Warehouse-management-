@@ -334,7 +334,16 @@ class DeviceSyncService {
         if(name.isEmpty||base.isEmpty||!{'count','weight','volume'}.contains(mode)||purchase is! int||purchase<0||issue is! int||issue<0||minimum is! num||!minimum.isFinite||minimum<0||raw is! List||raw.isEmpty||raw.length>80)throw ArgumentError('Invalid product fields');
         final units=<Map<String,Object?>>[];final seen=<String>{};var purchaseUnits=0;
         for(final item in raw){if(item is! Map)throw ArgumentError('Invalid unit');final n=(item['unit_name']??'').toString().trim(),f=item['factor_to_base'],p=item['sale_price_minor']??0;final buy=item['is_purchase_unit']==true;if(n.isEmpty||!seen.add(n.toLowerCase())||f is! num||!f.isFinite||f<=0||p is! int||p<0)throw ArgumentError('Invalid unit');if(buy)purchaseUnits++;units.add({'unit_name':n,'factor_to_base':f.toDouble(),'sale_price_minor':p,'is_purchase_unit':buy});}
-        if(!seen.contains(base.toLowerCase())||purchaseUnits!=1)throw ArgumentError('Base unit and one purchase unit required');
+        final baseUnit = units.firstWhere(
+          (unit) => (unit['unit_name'] as String).toLowerCase() == base.toLowerCase(),
+        );
+        if (!seen.contains(base.toLowerCase()) ||
+            baseUnit['factor_to_base'] != 1.0 ||
+            purchaseUnits != 1) {
+          throw ArgumentError(
+            'Base unit must have conversion factor 1 and exactly one purchase unit is required',
+          );
+        }
         final stable=uid??_randomHex(16);
         if(action=='create'){
           productId=await tx.insert('products',{'sync_uid':stable,'code':code.isEmpty?null:code,'name':name,'category':category.isEmpty?null:category,'base_unit_name':base,'tracking_mode':mode,'purchase_price_minor':purchase,'issue_price_minor':issue,'min_stock_base':minimum,'is_active':1,'approval_status':'approved','approved_by':actor['user_id'],'approved_at':now,'created_at':now,'updated_at':now});
