@@ -85,6 +85,52 @@ class DeviceSyncService {
     return DeviceTlsFingerprint.fromCertificatePem(certificate);
   }
 
+  Future<void> _verifyHostTlsPair(
+    SecurityContext tlsContext,
+    String expectedFingerprint,
+  ) async {
+    HttpServer? probeServer;
+    final normalizedPin = DeviceTlsFingerprint.normalize(expectedFingerprint);
+    final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
+      ..connectionTimeout = const Duration(seconds: 8)
+      ..badCertificateCallback = (certificate, host, peerPort) {
+        final now = DateTime.now().toUtc();
+        return host.isNotEmpty &&
+            probeServer != null &&
+            peerPort == probeServer!.port &&
+            !now.isBefore(certificate.startValidity.toUtc()) &&
+            !now.isAfter(certificate.endValidity.toUtc()) &&
+            DeviceTlsFingerprint.matchesDer(certificate.der, normalizedPin);
+      };
+
+    try {
+      probeServer = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        tlsContext,
+      );
+      probeServer.listen((request) async {
+        request.response.statusCode = HttpStatus.noContent;
+        await request.response.close();
+      });
+      final request = await client.getUrl(
+        Uri.https('127.0.0.1', probeServer.port, '/__wms_tls_probe'),
+      );
+      final response = await request.close();
+      await response.drain<void>();
+      if (response.statusCode != HttpStatus.noContent) {
+        throw StateError('TLS certificate probe returned an unexpected response');
+      }
+    } on Object catch (error) {
+      throw StateError(
+        'TLS certificate and private key could not complete a verified local handshake: $error',
+      );
+    } finally {
+      client.close(force: true);
+      await probeServer?.close(force: true);
+    }
+  }
+
   /// Stores host TLS material in platform secure storage, never in SQLite or backups.
   Future<String> configureHostCertificate({
     required String certificatePem,
@@ -108,6 +154,7 @@ class DeviceSyncService {
     } on ArgumentError catch (error) {
       throw FormatException('Invalid TLS certificate/private key: $error');
     }
+    await _verifyHostTlsPair(context, fingerprint);
     await _storage.write(key: _hostCertificateKey, value: certificatePem);
     await _storage.write(key: _hostPrivateKeyKey, value: privateKeyPem);
     return fingerprint;
