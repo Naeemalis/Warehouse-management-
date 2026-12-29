@@ -341,10 +341,64 @@ class DeviceSyncService {
         }else{
           productId=rows.first['id'] as int;
           await tx.update('products',{'code':code.isEmpty?null:code,'name':name,'category':category.isEmpty?null:category,'base_unit_name':base,'tracking_mode':mode,'purchase_price_minor':purchase,'issue_price_minor':issue,'min_stock_base':minimum,'is_active':1,'approval_status':'approved','approved_by':actor['user_id'],'approved_at':now,'updated_at':now},where:'id=?',whereArgs:[productId]);
-          await tx.update('product_units',{'is_active':0},where:'product_id=? AND is_active=1',whereArgs:[productId]);
+          // Preserve existing unit rows and their stable sync_uid values.
+          // The UNIQUE(product_id, unit_name) constraint forbids deactivate-and-reinsert
+          // when an edited product keeps the same unit names.
+          final existingUnits = await tx.query(
+            'product_units',
+            where: 'product_id=?',
+            whereArgs: [productId],
+          );
+          final incomingNames = units
+              .map((unit) => (unit['unit_name'] as String).toLowerCase())
+              .toSet();
+          for (final existing in existingUnits) {
+            final existingName = (existing['unit_name'] as String).toLowerCase();
+            if (!incomingNames.contains(existingName)) {
+              await tx.update(
+                'product_units',
+                {'is_active': 0},
+                where: 'id=?',
+                whereArgs: [existing['id']],
+              );
+            }
+          }
           await tx.delete('product_aliases',where:'product_id=?',whereArgs:[productId]);
         }
-        for(var i=0;i<units.length;i++){final u=units[i];await tx.insert('product_units',{'sync_uid':_randomHex(16),'product_id':productId,'unit_name':u['unit_name'],'factor_to_base':u['factor_to_base'],'sort_order':i,'sale_price_minor':u['sale_price_minor'],'is_purchase_unit':u['is_purchase_unit']==true?1:0,'is_active':1,'created_at':now});}
+        for (var i = 0; i < units.length; i++) {
+          final unit = units[i];
+          final existing = action == 'update'
+              ? await tx.query(
+                  'product_units',
+                  where: 'product_id=? AND unit_name=?',
+                  whereArgs: [productId, unit['unit_name']],
+                  limit: 1,
+                )
+              : <Map<String, Object?>>[];
+          final values = <String, Object?>{
+            'factor_to_base': unit['factor_to_base'],
+            'sort_order': i,
+            'sale_price_minor': unit['sale_price_minor'],
+            'is_purchase_unit': unit['is_purchase_unit'] == true ? 1 : 0,
+            'is_active': 1,
+          };
+          if (existing.isEmpty) {
+            await tx.insert('product_units', {
+              'sync_uid': _randomHex(16),
+              'product_id': productId,
+              'unit_name': unit['unit_name'],
+              ...values,
+              'created_at': now,
+            });
+          } else {
+            await tx.update(
+              'product_units',
+              values,
+              where: 'id=?',
+              whereArgs: [existing.first['id']],
+            );
+          }
+        }
         final aliases=body['aliases']??[];
         if(aliases is! List||aliases.length>100)throw ArgumentError('Invalid aliases');
         for(final a in aliases){if(a is! String||a.trim().isEmpty||a.trim().length>120)throw ArgumentError('Invalid alias');await tx.insert('product_aliases',{'product_id':productId,'alias':a.trim(),'created_at':now},conflictAlgorithm:ConflictAlgorithm.ignore);}
