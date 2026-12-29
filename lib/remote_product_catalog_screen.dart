@@ -17,6 +17,8 @@ class RemoteProductCatalogScreen extends StatefulWidget {
 class _RemoteProductCatalogScreenState extends State<RemoteProductCatalogScreen> {
   final TextEditingController _search = TextEditingController();
   bool _loading = false;
+  bool _canManage = false;
+  bool _saving = false;
   String? _error;
   List<Map<String, Object?>> _products = [];
   List<Map<String, Object?>> _units = [];
@@ -39,10 +41,12 @@ class _RemoteProductCatalogScreenState extends State<RemoteProductCatalogScreen>
       _error = null;
     });
     try {
+      final canManage = await DeviceSyncService.instance.canManageRemoteProducts();
       final snapshot =
           await DeviceSyncService.instance.fetchRemoteProductCatalog();
       if (!mounted) return;
       setState(() {
+        _canManage = canManage;
         _products = List<Map<String, Object?>>.from(
           snapshot['products'] as List,
         );
@@ -55,6 +59,95 @@ class _RemoteProductCatalogScreenState extends State<RemoteProductCatalogScreen>
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _editProduct({Map<String,Object?>? product}) async {
+    if (!_canManage || _saving) return;
+    final uid=product?['sync_uid']?.toString();
+    final name=TextEditingController(text:product?['name']?.toString()??'');
+    final code=TextEditingController(text:product?['code']?.toString()??'');
+    final category=TextEditingController(text:product?['category']?.toString()??'');
+    final base=TextEditingController(text:product?['base_unit_name']?.toString()??'piece');
+    final purchase=TextEditingController(text:(product?['purchase_price_minor']??0).toString());
+    final issue=TextEditingController(text:(product?['issue_price_minor']??0).toString());
+    final minimum=TextEditingController(text:(product?['min_stock_base']??0).toString());
+    final unitLines=TextEditingController(text:product==null
+      ? 'piece|1|0|yes'
+      : _unitsFor(uid??'').map((x)=>'\${x['unit_name']}|\${x['factor_to_base']}|\${x['sale_price_minor']}|\${x['is_purchase_unit']==1?'yes':'no'}').join('\n'));
+    final aliases=TextEditingController(text:_aliasesFor(uid??'').join(', '));
+    var tracking=product?['tracking_mode']?.toString()??'count';
+    final result=await showDialog<Map<String,Object?>>(
+      context:context,
+      builder:(dialogContext)=>StatefulBuilder(builder:(context,setDialogState)=>AlertDialog(
+        title:Text(product==null?tr('إضافة منتج','Add product','Ajouter un produit'):tr('تعديل المنتج','Edit product','Modifier le produit')),
+        content:SizedBox(width:520,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          TextField(controller:name,decoration:InputDecoration(labelText:tr('اسم المنتج *','Product name *','Nom du produit *'))),
+          TextField(controller:code,decoration:InputDecoration(labelText:tr('الرمز','Code','Code'))),
+          TextField(controller:category,decoration:InputDecoration(labelText:tr('التصنيف','Category','Catégorie'))),
+          TextField(controller:base,decoration:InputDecoration(labelText:tr('وحدة الأساس *','Base unit *','Unité de base *'))),
+          const SizedBox(height:8),
+          DropdownButtonFormField<String>(value:tracking,decoration:InputDecoration(labelText:tr('طريقة التتبع','Tracking mode','Mode de suivi')),
+            items:[DropdownMenuItem(value:'count',child:Text(tr('عدد','Count','Nombre'))),DropdownMenuItem(value:'weight',child:Text(tr('وزن','Weight','Poids'))),DropdownMenuItem(value:'volume',child:Text(tr('حجم','Volume','Volume')))],
+            onChanged:(v){if(v!=null)setDialogState(()=>tracking=v);}),
+          TextField(controller:purchase,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('سعر الشراء (بالوحدة الصغرى)','Purchase price (minor units)','Prix d’achat (unité mineure)'))),
+          TextField(controller:issue,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:tr('سعر الصرف/البيع','Issue / sale price','Prix de sortie / vente'))),
+          TextField(controller:minimum,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:tr('حد إعادة الطلب','Minimum stock','Stock minimum'))),
+          const SizedBox(height:10),
+          TextField(controller:unitLines,minLines:3,maxLines:6,decoration:InputDecoration(labelText:tr('الوحدات: الاسم | معامل التحويل | سعر البيع | وحدة شراء yes/no','Units: name | conversion factor | sale price | purchase yes/no','Unités : nom | facteur | prix de vente | achat yes/non'),helperText:tr('سطر لكل وحدة. أدرج وحدة الأساس وحدد وحدة شراء واحدة فقط.','One unit per line. Include the base unit and exactly one purchase unit.','Une unité par ligne. Inclure l’unité de base et une seule unité d’achat.'))),
+          TextField(controller:aliases,minLines:1,maxLines:3,decoration:InputDecoration(labelText:tr('أسماء بديلة مفصولة بفواصل','Comma-separated aliases','Alias séparés par virgules'))),
+        ]))),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext),child:Text(tr('إلغاء','Cancel','Annuler'))),
+          FilledButton(onPressed:(){
+            try{
+              final units=<Map<String,Object?>>[];
+              for(final line in unitLines.text.split('\n')){
+                if(line.trim().isEmpty)continue;
+                final parts=line.split('|').map((v)=>v.trim()).toList();
+                if(parts.length!=4)throw const FormatException('unit format');
+                final factor=double.parse(parts[1]),price=int.parse(parts[2]);
+                if(factor<=0||price<0)throw const FormatException('unit values');
+                final buy=parts[3].toLowerCase();
+                if(buy!='yes'&&buy!='no')throw const FormatException('purchase flag');
+                units.add({'unit_name':parts[0],'factor_to_base':factor,'sale_price_minor':price,'is_purchase_unit':buy=='yes'});
+              }
+              final p=int.parse(purchase.text.trim()),i=int.parse(issue.text.trim()),m=double.parse(minimum.text.trim());
+              if(name.text.trim().isEmpty||base.text.trim().isEmpty||units.isEmpty||p<0||i<0||m<0)throw const FormatException('fields');
+              Navigator.pop(dialogContext,<String,Object?>{
+                'name':name.text.trim(),'code':code.text.trim(),'category':category.text.trim(),
+                'base_unit_name':base.text.trim(),'tracking_mode':tracking,
+                'purchase_price_minor':p,'issue_price_minor':i,'min_stock_base':m,
+                'units':units,'aliases':aliases.text.split(',').map((v)=>v.trim()).where((v)=>v.isNotEmpty).toList(),
+              });
+            }catch(_){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('تحقق من الحقول وتنسيق الوحدات.','Check the fields and unit format.','Vérifiez les champs et le format des unités.'))));}
+          },child:Text(tr('حفظ','Save','Enregistrer'))),
+        ],
+      )),
+    );
+    if(result!=null&&mounted){
+      setState(()=>_saving=true);
+      try{
+        if(uid==null){await DeviceSyncService.instance.createRemoteProduct(result);}
+        else{await DeviceSyncService.instance.updateRemoteProduct(uid,result);}
+        await _load();
+      }catch(error){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error.toString())));}
+      finally{if(mounted)setState(()=>_saving=false);}
+    }
+    name.dispose();code.dispose();category.dispose();base.dispose();purchase.dispose();issue.dispose();minimum.dispose();unitLines.dispose();aliases.dispose();
+  }
+
+  Future<void> _deactivateProduct(String uid) async {
+    if(!_canManage||_saving)return;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(tr('إيقاف المنتج','Deactivate product','Désactiver le produit')),
+      content:Text(tr('سيختفي المنتج من الكتالوج النشط مع الاحتفاظ بسجله التاريخي.','The product will leave the active catalog while its history is preserved.','Le produit sera retiré du catalogue actif, son historique sera conservé.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(tr('إلغاء','Cancel','Annuler'))),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(tr('إيقاف','Deactivate','Désactiver')))],
+    ));
+    if(confirmed!=true)return;
+    setState(()=>_saving=true);
+    try{await DeviceSyncService.instance.deactivateRemoteProduct(uid);await _load();}
+    catch(error){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error.toString())));}
+    finally{if(mounted)setState(()=>_saving=false);}
   }
 
   List<Map<String, Object?>> _unitsFor(String productUid) =>
@@ -115,6 +208,12 @@ class _RemoteProductCatalogScreenState extends State<RemoteProductCatalogScreen>
               onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh),
             ),
+            if (_canManage)
+              IconButton(
+                tooltip: tr('إضافة منتج','Add product','Ajouter un produit'),
+                onPressed: _loading || _saving ? null : () => _editProduct(),
+                icon: const Icon(Icons.add),
+              ),
           ],
         ),
         Text(
@@ -183,10 +282,11 @@ class _RemoteProductCatalogScreenState extends State<RemoteProductCatalogScreen>
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  product['name']?.toString() ?? '',
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
+                                Row(children:[
+                                  Expanded(child:Text(product['name']?.toString()??'',style:Theme.of(context).textTheme.titleSmall)),
+                                  if(_canManage) IconButton(tooltip:tr('تعديل','Edit','Modifier'),onPressed:_saving?null:()=>_editProduct(product:product),icon:const Icon(Icons.edit_outlined)),
+                                  if(_canManage) IconButton(tooltip:tr('إيقاف','Deactivate','Désactiver'),onPressed:_saving?null:()=>_deactivateProduct(uid),icon:const Icon(Icons.archive_outlined)),
+                                ]),
                                 const SizedBox(height: 4),
                                 Wrap(
                                   spacing: 12,
