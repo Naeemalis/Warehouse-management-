@@ -603,15 +603,15 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
       isPairedClient: widget.isPairedClient,
       language: locale.languageCode,
       onLanguage: _changeLanguage,
-      child: FirstRunSetupGate(
+      child: DeveloperStartupGate(
         language: locale.languageCode,
-        onLanguage: _changeLanguage,
-        child: DeveloperStartupGate(
+        child: AuthGate(
           language: locale.languageCode,
-          child: AuthGate(
+          onLanguage: _changeLanguage,
+          homeBuilder: (user, onLogout) => FirstRunSetupGate(
             language: locale.languageCode,
             onLanguage: _changeLanguage,
-            homeBuilder: (user, onLogout) => WarehouseHome(
+            child: WarehouseHome(
               language: locale.languageCode,
               onLanguage: _changeLanguage,
               currentUser: user,
