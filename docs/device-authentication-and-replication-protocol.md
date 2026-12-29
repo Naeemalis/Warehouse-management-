@@ -1,19 +1,32 @@
-# Current transport enforcement status (2026-12-29)
+# Current transport and onboarding implementation status (2026-12-29)
 
-The application code now fails closed while the secure transport is unfinished:
+The feature branch now has a TLS-protected device-enrollment transport and a host-first startup gate.
 
-- `DeviceSyncService.startHost()` refuses to start the current `HttpServer` listener. The cleartext pairing endpoint is not exposed.
-- `registerWithHost()` rejects cleartext HTTP and stops before transmitting a pairing code or device details.
-- Client synchronization methods reject saved HTTP endpoints. HTTPS endpoints are also blocked until a real TLS server, certificate provisioning, and certificate/fingerprint verification are implemented.
-- The previous HTTPS-to-HTTP downgrade migration has been removed. Existing saved HTTP endpoints are not silently rewritten or used.
-- A device with a saved `wms_sync_host` marker is treated as a paired client during startup. Its legacy local warehouse database is not opened, migrated, or backed up as an authoritative database; the file is preserved.
-- This is a safety interlock, not a completed TLS implementation. Pairing, remote employee authentication, remote business data access, and live synchronization remain unavailable until the transport and end-to-end protocol gates below pass.
+## Implemented in code
 
-Do not remove these guards merely to restore pairing. Replace them only with an implemented and tested authenticated TLS transport and a verified host identity bootstrap.
+- The host accepts device-gateway traffic only through `HttpServer.bindSecure` using a certificate and matching private key imported by the administrator.
+- Certificate and private-key PEM content is stored in platform secure storage, not in SQLite or warehouse backups. Import validates PEM parsing, key/certificate matching, and a local pinned TLS handshake. The handshake is repeated before every host start.
+- The host screen displays the certificate SHA-256 fingerprint. QR invitations use protocol marker `NWM5` and include the HTTPS endpoint, short-lived pairing code, and certificate fingerprint.
+- The joining client pins the SHA-256 digest of the exact certificate DER, rejects expired/not-yet-valid certificates, and has no HTTP downgrade or fallback path.
+- Client enrollment writes its host/device/session markers to secure storage and does not open or create a local warehouse database.
+- On application startup, a device with a saved host marker skips local database opening and the organization setup wizard. It automatically contacts the host over pinned HTTPS before offering the next stage. If the host cannot be reached, it remains blocked and does not fall back to a local database.
+- A new host installation explicitly creates its own SQLite warehouse database before organization setup and first-administrator creation. Existing installations with a database continue to use that database as their host/standalone workspace.
+
+## Still not implemented
+
+- Employee login against the host's `users` table and host-issued employee sessions.
+- Remote versions of the warehouse repositories/screens. Most existing business screens still call `WmsDatabase.instance.database`; they cannot safely be exposed to a client until those calls are routed to the host.
+- Full stock, invoice, cashbox, finance and operational command replication, idempotency, lease/fencing, and safe authority transfer.
+- Three-device physical acceptance tests and Android/Windows host-client cross-platform tests.
+
+Therefore TLS-protected device enrollment is implemented in the branch, but the joining device is **not yet a production-ready remote WMS client**. Do not enable local `AuthGate`, `FirstRunSetupGate`, or any local business screen on a client. Do not claim host-side employee authentication or live shared operations until their server APIs and client repositories are complete.
+
+The old `HttpServer.bind` and HTTP QR paths remain in the file history only; the active host start path uses `bindSecure`, and the active QR uses HTTPS plus the certificate fingerprint.
 
 ---
 
 # Device Authentication and Replication Protocol
+
 
 ## Status
 
@@ -21,18 +34,11 @@ Design specification only. This document does not claim that secure multi-device
 
 ## Current security finding and implementation status (verified against checked-in code, 2026-12-29)
 
-**The underlying legacy transport implementation is plain HTTP and is not safe for employee credentials or production remote sessions.** It contains `HttpServer.bind`, cleartext pairing and bearer-token handlers, and an `NWM4` QR payload with an HTTP URL. The current branch now fails closed before starting that listener or sending the enrollment payload; HTTPS is also rejected until a real TLS server, certificate provisioning, and certificate/fingerprint verification are implemented. No TLS channel is active yet.
+The active host listener is now `HttpServer.bindSecure`. The active NWM5 QR contains an HTTPS endpoint, a short-lived pairing code, and the host certificate SHA-256 fingerprint. The joining client disables system trust roots and accepts only the exact pinned certificate DER fingerprint while checking certificate validity dates. No HTTP fallback or HTTPS-to-HTTP downgrade remains.
 
-Consequently:
-- Do not transmit employee usernames/passwords or issue remote employee sessions over the current gateway.
-- Do not describe the current pairing as encrypted or certificate-pinned.
-- Existing device bearer tokens sent over HTTP can be observed or stolen by an attacker on the network. Re-pairing alone does not solve this.
-- The Ed25519 identity helper described below is not wired into the current registration/status routes.
-- The earlier NWM3/TLS implementation claim in this document was inaccurate for the current checked-in branch and is superseded by this verified finding.
+This secures the transport used for device enrollment and device-status checks. It does **not** yet provide mutual device-key authentication, employee login, host-issued employee sessions, remote business repositories, or full live replication. Do not transmit employee usernames/passwords until host-side employee authentication and remote session issuance have been implemented, reviewed, and tested over this pinned channel.
 
-Before remote employee login or business commands are enabled, implement and test an authenticated encrypted transport (for example, TLS with a verifiable pinned host identity), secure enrollment, challenge-based device authentication, session issuance/revocation, and replay protection. No permissive certificate callback or HTTP fallback is allowed.
-
-A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. The current secondary-device guard based on local secure-storage keys is also not a cryptographic proof that a database belongs to the genuine primary device.
+The Ed25519 identity helper is still not wired into the registration/status routes. Device bearer-token authentication remains the application-level device credential. A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. The local secure-storage pairing marker is a startup safety interlock, not a cryptographic proof that a database belongs to the genuine primary device.
 
 
 
