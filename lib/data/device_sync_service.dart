@@ -793,6 +793,51 @@ class DeviceSyncService {
     }
   }
 
+  /// Reads the host catalog into memory for a read-only remote view.
+  /// This method never opens WmsDatabase or writes catalog rows locally.
+  Future<Map<String,Object?>> fetchRemoteProductCatalog() async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final employeeToken =
+        await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        employeeToken == null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+    final uri = (await _localHostUri(host)).replace(path: '/v1/catalog/snapshot');
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      request.headers.set('x-employee-session', employeeToken);
+      final response = await request.close();
+      final body = await utf8.decoder.bind(response).join();
+      final decoded = jsonDecode(body);
+      if (response.statusCode != HttpStatus.ok || decoded is! Map<String,dynamic> ||
+          decoded['protocol'] != 1 || decoded['products'] is! List ||
+          decoded['units'] is! List || decoded['aliases'] is! List) {
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        if (response.statusCode == HttpStatus.unauthorized) {
+          await _storage.delete(key: 'wms_sync_employee_session_token');
+        }
+        throw StateError(message ?? 'Unable to read the host product catalog');
+      }
+      return <String,Object?>{
+        'products': (decoded['products'] as List)
+            .whereType<Map>().map((row) => Map<String,Object?>.from(row)).toList(),
+        'units': (decoded['units'] as List)
+            .whereType<Map>().map((row) => Map<String,Object?>.from(row)).toList(),
+        'aliases': (decoded['aliases'] as List)
+            .whereType<Map>().map((row) => Map<String,Object?>.from(row)).toList(),
+        'generated_at': decoded['generated_at']?.toString(),
+      };
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// Pulls the approved product catalog from the authoritative host.
   /// Local integer IDs are never copied; stable sync_uid values map records.
   Future<int> syncCatalogFromHost() async {
