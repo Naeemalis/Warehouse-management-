@@ -954,13 +954,32 @@ class DeviceSyncService {
     if (!{'approved','revoked'}.contains(status)) throw ArgumentError('Invalid device status');
     if (deviceRole != null && !{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
     final db = await WmsDatabase.instance.database;
-    final changed = await db.update('sync_devices', {
-      'status': status,
-      'approved_by': adminId,
-      'approved_at': status == 'approved' ? DateTime.now().toUtc().toIso8601String() : null,
-      if (deviceRole != null) 'device_role': deviceRole,
-    }, where: 'id=?', whereArgs: [id]);
-    if (changed != 1) throw StateError('Device not found');
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'sync_devices',
+        where: 'id=?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Device not found');
+      final device = rows.first;
+      final previousStatus = device['status']?.toString() ?? 'unknown';
+      final now = DateTime.now().toUtc().toIso8601String();
+      await txn.update('sync_devices', {
+        'status': status,
+        'approved_by': adminId,
+        'approved_at': status == 'approved' ? now : null,
+        if (deviceRole != null) 'device_role': deviceRole,
+      }, where: 'id=?', whereArgs: [id]);
+      await txn.insert('audit_log', {
+        'entity_type': 'sync_device',
+        'entity_id': id,
+        'action': status == 'approved' ? 'device_approved' : 'device_revoked',
+        'actor_id': adminId,
+        'details': 'Device ${device['device_label'] ?? device['device_id']}: $previousStatus -> $status',
+        'created_at': now,
+      });
+    });
   }
 
   Future<Map<String,Object?>> registerWithHost({
