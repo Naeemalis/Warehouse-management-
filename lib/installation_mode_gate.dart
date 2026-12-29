@@ -236,9 +236,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                         onPressed: (_startingHost || _pairedClient) ? null : _createHost,
                         icon: const Icon(Icons.add_business_outlined),
                         label: Text(tr(
-                          'التسجيل لأول مرة – إنشاء منشأة جديدة',
-                          'First-time setup – create a new warehouse',
-                          'Première configuration – créer un entrepôt',
+                          'إنشاء حساب جديد لأول مرة – قاعدة بيانات مستقلة على هذا الجهاز (مضيف)',
+                          'Create a new account for the first time – separate database on this device (host)',
+                          'Créer un compte pour la première fois – base de données séparée sur cet appareil (hôte)',
                         )),
                       ),
                       const SizedBox(height: 12),
@@ -249,9 +249,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                         }),
                         icon: const Icon(Icons.devices_other),
                         label: Text(tr(
-                          'الدخول بحساب موجود – جهاز تابع',
-                          'Sign in with an existing account – client device',
-                          'Se connecter avec un compte existant – appareil client',
+                          'الدخول بحساب موجود – الاتصال بقاعدة بيانات المضيف',
+                          'Sign in with an existing account – connect to the host database',
+                          'Se connecter avec un compte existant – connexion à la base de l’hôte',
                         )),
                       ),
                       if (_clientSelected) ...[
