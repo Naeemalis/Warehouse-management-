@@ -686,11 +686,31 @@ class DeviceSyncService {
             {'error': 'A valid host employee session is required'});
           return;
         }
-        final products = await db.query('products',
+        // Expose stable cross-device identities only. Host-local SQLite
+        // integer IDs and approval actor IDs must never leave the host.
+        final products = await db.query(
+          'products',
+          columns: [
+            'sync_uid',
+            'code',
+            'name',
+            'category',
+            'base_unit_name',
+            'tracking_mode',
+            'purchase_price_minor',
+            'issue_price_minor',
+            'min_stock_base',
+            'is_active',
+            'approval_status',
+            'approved_at',
+            'created_at',
+            'updated_at',
+          ],
           where: "is_active=1 AND approval_status='approved'",
-          orderBy: 'sync_uid');
+          orderBy: 'sync_uid',
+        );
         final units = await db.rawQuery("""
-          SELECT u.sync_uid,u.product_id,p.sync_uid AS product_sync_uid,
+          SELECT u.sync_uid,p.sync_uid AS product_sync_uid,
                  u.unit_name,u.factor_to_base,u.sort_order,u.sale_price_minor,
                  u.is_purchase_unit,u.is_active,u.created_at
           FROM product_units u JOIN products p ON p.id=u.product_id
