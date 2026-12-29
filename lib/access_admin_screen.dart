@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'data/access_control.dart';
 import 'data/password_security.dart';
 import 'data/wms_database.dart';
+import 'data/device_sync_service.dart';
 import 'roles_permission_gate.dart';
 
 class AccessAdminScreen extends StatefulWidget {
@@ -93,6 +94,19 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     "الإدارة": {'en': "Administration", 'fr': "Administration"},
     "الإعدادات": {'en': "Settings", 'fr': "Paramètres"},
     "معلومات سرية": {'en': "Confidential information", 'fr': "Informations confidentielles"},
+    "الأجهزة المرتبطة": {'en': "Paired devices", 'fr': "Appareils associés"},
+    "اعتماد الجهاز": {'en': "Approve device", 'fr': "Approuver l’appareil"},
+    "إلغاء اعتماد الجهاز": {'en': "Revoke device approval", 'fr': "Révoquer l’approbation"},
+    "لا توجد أجهزة مرتبطة حتى الآن.": {'en': "No paired devices yet.", 'fr': "Aucun appareil associé pour le moment."},
+    "بانتظار الاعتماد": {'en': "Pending approval", 'fr': "En attente d’approbation"},
+    "معتمد": {'en': "Approved", 'fr': "Approuvé"},
+    "ملغى": {'en': "Revoked", 'fr': "Révoqué"},
+    "كاشير": {'en': "Cashier", 'fr': "Caissier"},
+    "مخزون": {'en': "Inventory", 'fr': "Stock"},
+    "تم اعتماد الجهاز.": {'en': "Device approved.", 'fr': "Appareil approuvé."},
+    "تم إلغاء اعتماد الجهاز.": {'en': "Device approval revoked.", 'fr': "Approbation de l’appareil révoquée."},
+    "تعذر تحديث حالة الجهاز: ": {'en': "Could not update device status: ", 'fr': "Impossible de mettre à jour l’état de l’appareil : "},
+    "تحديث قائمة الأجهزة": {'en': "Refresh device list", 'fr': "Actualiser la liste des appareils"},
   };
   String tr(String value) => _translations[value]?[widget.language] ?? value;
 
@@ -102,6 +116,8 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
   List<Map<String,Object?>> departments = [];
   List<Map<String,Object?>> roles = [];
   List<Map<String,Object?>> permissions = [];
+  List<Map<String,Object?>> devices = [];
+  final deviceSync = DeviceSyncService.instance;
   bool loading = true;
   bool isPrimaryAdmin = false;
 
@@ -125,6 +141,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
       db.listPermissions(),
       db.companyName(),
       db.isPrimaryAdminUser(widget.currentUserId),
+      deviceSync.registeredDevices(),
     ]);
     if (!mounted) return;
     setState(() {
@@ -134,6 +151,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
       permissions = values[3] as List<Map<String,Object?>>;
       company.text = values[4] as String;
       isPrimaryAdmin = values[5] as bool;
+      devices = values[6] as List<Map<String,Object?>>;
       loading = false;
     });
   }
@@ -398,9 +416,89 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     ],
   ));
 
+
+  Future<void> updateDeviceApproval(Map<String,Object?> device, String nextStatus) async {
+    if (!isPrimaryAdmin) {
+      notify(tr('إدارة حسابات المستخدمين متاحة للرئيس فقط.'));
+      return;
+    }
+    try {
+      await deviceSync.setDeviceStatus(
+        id: device['id'] as int,
+        status: nextStatus,
+        adminId: widget.currentUserId,
+      );
+      await load();
+      notify(tr(nextStatus == 'approved' ? 'تم اعتماد الجهاز.' : 'تم إلغاء اعتماد الجهاز.'));
+    } catch (error) {
+      notify('${tr('تعذر تحديث حالة الجهاز: ')}$error');
+    }
+  }
+
+  Widget pairedDevicesSection() => Card(
+    child: ExpansionTile(
+      initiallyExpanded: true,
+      leading: const Icon(Icons.devices),
+      title: Text(tr('الأجهزة المرتبطة')),
+      subtitle: Text('${devices.length}'),
+      children: [
+        if (isPrimaryAdmin)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: IconButton(
+              tooltip: tr('تحديث قائمة الأجهزة'),
+              onPressed: load,
+              icon: const Icon(Icons.refresh),
+            ),
+          ),
+        if (devices.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(tr('لا توجد أجهزة مرتبطة حتى الآن.')),
+          ),
+        ...devices.map((device) {
+          final status = device['status']?.toString() ?? 'pending';
+          final role = device['device_role']?.toString() ?? 'cashier';
+          final statusLabel = status == 'approved'
+              ? tr('معتمد')
+              : (status == 'revoked' ? tr('ملغى') : tr('بانتظار الاعتماد'));
+          final roleLabel = role == 'inventory' ? tr('مخزون') : tr('كاشير');
+          return ListTile(
+            leading: Icon(
+              Icons.smartphone,
+              color: status == 'approved'
+                  ? Colors.green
+                  : (status == 'revoked' ? Theme.of(context).colorScheme.error : Colors.orange),
+            ),
+            title: Text(device['device_label']?.toString().trim().isNotEmpty == true
+                ? device['device_label'].toString()
+                : 'Device'),
+            subtitle: Text('$roleLabel · $statusLabel'),
+            isThreeLine: true,
+            trailing: isPrimaryAdmin
+                ? status == 'approved'
+                    ? IconButton(
+                        tooltip: tr('إلغاء اعتماد الجهاز'),
+                        onPressed: () => updateDeviceApproval(device, 'revoked'),
+                        icon: const Icon(Icons.block),
+                      )
+                    : IconButton(
+                        tooltip: tr('اعتماد الجهاز'),
+                        onPressed: () => updateDeviceApproval(device, 'approved'),
+                        icon: const Icon(Icons.verified_user_outlined),
+                      )
+                : null,
+          );
+        }),
+      ],
+    ),
+  );
+
   Widget usersTab() => ListView(
     padding: const EdgeInsets.all(12),
     children: [
+      pairedDevicesSection(),
+      const SizedBox(height: 8),
       if (!isPrimaryAdmin)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
