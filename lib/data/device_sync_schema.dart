@@ -20,4 +20,14 @@ Future<void> createDeviceSyncSchema(DatabaseExecutor db) async {
     last_seen_at TEXT
   )''');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_devices_status ON sync_devices(status, created_at)');
+  await db.execute('''CREATE TABLE IF NOT EXISTS sync_employee_sessions (
+    token_hash TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL REFERENCES sync_devices(device_id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    password_hash_snapshot TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  )''');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_sync_employee_sessions_device ON sync_employee_sessions(device_id, expires_at)');
+
 }
