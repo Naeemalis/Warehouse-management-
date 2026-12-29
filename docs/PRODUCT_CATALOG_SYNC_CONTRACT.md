@@ -40,3 +40,4 @@ Every approved warehouse product is visible on every paired Android and Windows 
 7. Product deactivation is propagated without deleting historical invoice references.
 8. Catalog bootstrap and incremental updates do not alter stock movements, batches, cashbox, invoices, or historical snapshots.
 9. Android and Windows clients can consume the same catalog protocol without changing existing offline product entry and sales workflows.
+10. A paired client can view and search the host catalog after employee authentication; invalid/expired employee sessions are rejected and no product data is imported into a local business database.
