@@ -4,11 +4,18 @@
 
 Design specification only. This document does not claim that secure multi-device replication or automatic authority failover is implemented.
 
-## Current security finding and implementation status
+## Current security finding and implementation status (verified against checked-in code, 2026-12-29)
 
-The previous implementation used plain HTTP. The current branch now fails closed unless the host has a PEM X.509 certificate and matching private key configured. The host binds with `HttpServer.bindSecure`; client pairing, status checks, and backup uploads require HTTPS and a SHA-256 certificate fingerprint carried in the `NWM3` QR payload. The client disables system trust roots and accepts only the exact pinned leaf certificate. The certificate and private key are stored in platform secure storage. Legacy `NWM1`/`NWM2` HTTP pairing payloads are rejected by the updated screen.
+**The checked-in implementation currently uses plain HTTP and is not safe for employee credentials or production remote sessions.** In `lib/data/device_sync_service.dart`, the host calls `HttpServer.bind`, the client accepts only `http://` URLs on port 8787, and the QR builder in `lib/device_sync_screen.dart` emits an `NWM4` payload containing an HTTP URL. Pairing sends the pairing code and receives a reusable device bearer token over that unencrypted connection. The code shown in this branch does not call `HttpServer.bindSecure`, does not pin a TLS certificate, and does not fail closed on missing TLS material.
 
-This is a transport-hardening milestone, not a complete distributed trust system. The client still authenticates with a bearer device token inside the pinned TLS channel; mutual TLS/device-key signatures, request nonces, replay prevention, signed account events, and writer fencing are not implemented. Certificate rotation requires a deliberate re-pair with a newly verified fingerprint. The TLS identity must be provisioned before the host can start; the application does not yet generate certificates itself.
+Consequently:
+- Do not transmit employee usernames/passwords or issue remote employee sessions over the current gateway.
+- Do not describe the current pairing as encrypted or certificate-pinned.
+- Existing device bearer tokens sent over HTTP can be observed or stolen by an attacker on the network. Re-pairing alone does not solve this.
+- The Ed25519 identity helper described below is not wired into the current registration/status routes.
+- The earlier NWM3/TLS implementation claim in this document was inaccurate for the current checked-in branch and is superseded by this verified finding.
+
+Before remote employee login or business commands are enabled, implement and test an authenticated encrypted transport (for example, TLS with a verifiable pinned host identity), secure enrollment, challenge-based device authentication, session issuance/revocation, and replay protection. No permissive certificate callback or HTTP fallback is allowed.
 
 A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. The current secondary-device guard based on local secure-storage keys is also not a cryptographic proof that a database belongs to the genuine primary device.
 
