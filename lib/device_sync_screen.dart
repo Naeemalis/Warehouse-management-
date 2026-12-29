@@ -64,8 +64,12 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         selectedAddress = ips.isNotEmpty ? ips.first : null;
         status = tr('الخادم يعمل. تأكد من اتصال الهاتفين بالطريقة المختارة.','Host is running. Ensure both phones use the selected connection method.','Le serveur fonctionne. Vérifiez que les deux téléphones utilisent la méthode choisie.');
       });
-    } catch (e) {
-      if (mounted) setState(() => status = e.toString());
+    } catch (_) {
+      if (mounted) setState(() => status = tr(
+        'تعذر تشغيل الخادم: النقل الآمن TLS لم يكتمل بعد. لم يتم إنشاء QR أو فتح منفذ HTTP.',
+        'Host startup blocked: verified TLS transport is not implemented. No QR was created and no HTTP listener was opened.',
+        'Démarrage bloqué : le transport TLS vérifié n’est pas implémenté. Aucun QR n’a été créé et aucun serveur HTTP n’a été ouvert.',
+      ));
     } finally { if (mounted) setState(() => busy = false); }
   }
 
@@ -122,8 +126,12 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         'Phone registered. Waiting for administrator approval on the main phone.',
         'Téléphone enregistré. En attente de l’approbation sur le téléphone principal.',
       ));
-    } catch (e) {
-      if (mounted) setState(() => status = e.toString());
+    } catch (_) {
+      if (mounted) setState(() => status = tr(
+        'تعذر ربط الهاتف: التسجيل الآمن عبر TLS غير متاح بعد. لم تُرسل بيانات الربط.',
+        'Client enrollment is blocked until verified TLS is available. No pairing data was transmitted.',
+        'L’association est bloquée jusqu’à la disponibilité de TLS vérifié. Aucune donnée de connexion n’a été transmise.',
+      ));
     } finally { if (mounted) setState(() => busy = false); }
   }
 
@@ -188,11 +196,14 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('الهاتف الرئيسي – المدير','Main phone – Administrator','Téléphone principal – Administrateur'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
-          Text(tr(
-            'اختر نوع الاتصال. لا نحتاج إلى شهادات؛ الربط مباشر عبر شبكة المستودع المحلية.',
-            'Choose the connection type. No certificates are needed; devices connect directly over the warehouse LAN.',
-            'Choisissez le type de connexion. Aucun certificat requis; connexion directe sur le réseau local.',
-          )),
+          Text(
+            tr(
+              'اختيار الشبكة وحده لا يكفي لحماية الربط. يجب أولاً إعداد TLS والتحقق من شهادة الجهاز المضيف. الربط وإظهار QR متوقفان حالياً حتى تكتمل هذه الحماية؛ لن تُرسل كلمات مرور أو رموز اعتماد عبر HTTP.',
+              'Choosing a network is not enough to secure pairing. TLS and host-certificate verification must be implemented first. Pairing and QR generation are currently disabled until then; passwords and credentials will not be sent over HTTP.',
+              'Le choix du réseau ne suffit pas à sécuriser l’association. TLS et la vérification du certificat de l’hôte doivent d’abord être implémentés. L’association et le QR sont actuellement désactivés ; aucun mot de passe ni identifiant ne sera envoyé via HTTP.',
+            ),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
           const SizedBox(height:10),
           DropdownButtonFormField<String>(
             value: hostConnectionMode,
