@@ -453,10 +453,15 @@ void main() async {
   // Do not open/create a business database on a fresh installation until
   // the user explicitly chooses to create a warehouse on this device.
   const localPreferences = FlutterSecureStorage();
+  final isPairedClient =
+      await localPreferences.read(key: 'wms_sync_host') != null;
   var initialLanguage = await localPreferences.read(key: 'wms_ui_language') ?? 'ar';
   if (!{'ar', 'en', 'fr'}.contains(initialLanguage)) initialLanguage = 'ar';
   final hasSavedLocalLanguage = await localPreferences.read(key: 'wms_ui_language') != null;
-  if (hasExistingDatabase) {
+  // A previously paired client may still contain a legacy local database.
+  // Do not open it, run migrations, or initialize its backup as if it were
+  // the authoritative warehouse. Preserve the file untouched.
+  if (hasExistingDatabase && !isPairedClient) {
     await DailyBackupService.initialize();
     final database = await WmsDatabase.instance.database;
     final languageRows = await database.query(
@@ -474,6 +479,7 @@ void main() async {
   runApp(NaeemWmsApp(
     initialLanguage: initialLanguage,
     hasExistingDatabase: hasExistingDatabase,
+    isPairedClient: isPairedClient,
   ));
 }
 
@@ -545,9 +551,11 @@ class NaeemWmsApp extends StatefulWidget {
     super.key,
     required this.initialLanguage,
     required this.hasExistingDatabase,
+    required this.isPairedClient,
   });
   final String initialLanguage;
   final bool hasExistingDatabase;
+  final bool isPairedClient;
   @override
   State<NaeemWmsApp> createState() => _NaeemWmsAppState();
 }
@@ -598,6 +606,7 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
     // explicitly choose host setup before a business database is created.
     home: InstallationModeGate(
       hasExistingDatabase: widget.hasExistingDatabase,
+      isPairedClient: widget.isPairedClient,
       language: locale.languageCode,
       onLanguage: _changeLanguage,
       onHostReady: _onHostReady,
