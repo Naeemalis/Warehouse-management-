@@ -1,7 +1,4 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -63,63 +60,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       if (mounted) setState(() => hostFingerprint = fingerprint);
     } catch (error) {
       if (mounted) setState(() => status = error.toString());
-    }
-  }
-
-  Future<void> _importHostCertificate() async {
-    if (busy) return;
-    if (service.isHosting) {
-      setState(() => status = tr(
-        'أوقف خادم المضيف قبل استبدال الشهادة.',
-        'Stop the host server before replacing its certificate.',
-        'Arrêtez le serveur hôte avant de remplacer son certificat.',
-      ));
-      return;
-    }
-    setState(() { busy = true; status = ''; });
-    try {
-      final certificatePick = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pem', 'crt'],
-        allowMultiple: false,
-        withData: true,
-      );
-      if (certificatePick == null || certificatePick.files.isEmpty) return;
-      final certificateBytes = certificatePick.files.single.bytes;
-      if (certificateBytes == null || certificateBytes.isEmpty) {
-        throw StateError('Could not read the selected certificate file');
-      }
-
-      final keyPick = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pem', 'key'],
-        allowMultiple: false,
-        withData: true,
-      );
-      if (keyPick == null || keyPick.files.isEmpty) return;
-      final keyBytes = keyPick.files.single.bytes;
-      if (keyBytes == null || keyBytes.isEmpty) {
-        throw StateError('Could not read the selected private-key file');
-      }
-
-      final fingerprint = await service.configureHostCertificate(
-        certificatePem: utf8.decode(certificateBytes, allowMalformed: false),
-        privateKeyPem: utf8.decode(keyBytes, allowMalformed: false),
-      );
-      if (mounted) {
-        setState(() {
-          hostFingerprint = fingerprint;
-          status = tr(
-            'تم حفظ شهادة TLS والمفتاح الخاص داخل التخزين الآمن لهذا الجهاز.',
-            'TLS certificate and private key were saved in this device’s secure storage.',
-            'Le certificat TLS et la clé privée ont été enregistrés dans le stockage sécurisé de cet appareil.',
-          );
-        });
-      }
-    } catch (error) {
-      if (mounted) setState(() => status = error.toString());
-    } finally {
-      if (mounted) setState(() => busy = false);
     }
   }
 
