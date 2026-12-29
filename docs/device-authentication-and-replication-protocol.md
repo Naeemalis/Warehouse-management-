@@ -21,7 +21,7 @@ Design specification only. This document does not claim that secure multi-device
 
 ## Current security finding and implementation status (verified against checked-in code, 2026-12-29)
 
-**The checked-in implementation currently uses plain HTTP and is not safe for employee credentials or production remote sessions.** In `lib/data/device_sync_service.dart`, the host calls `HttpServer.bind`, the client accepts only `http://` URLs on port 8787, and the QR builder in `lib/device_sync_screen.dart` emits an `NWM4` payload containing an HTTP URL. Pairing sends the pairing code and receives a reusable device bearer token over that unencrypted connection. The code shown in this branch does not call `HttpServer.bindSecure`, does not pin a TLS certificate, and does not fail closed on missing TLS material.
+**The underlying legacy transport implementation is plain HTTP and is not safe for employee credentials or production remote sessions.** It contains `HttpServer.bind`, cleartext pairing and bearer-token handlers, and an `NWM4` QR payload with an HTTP URL. The current branch now fails closed before starting that listener or sending the enrollment payload; HTTPS is also rejected until a real TLS server, certificate provisioning, and certificate/fingerprint verification are implemented. No TLS channel is active yet.
 
 Consequently:
 - Do not transmit employee usernames/passwords or issue remote employee sessions over the current gateway.
