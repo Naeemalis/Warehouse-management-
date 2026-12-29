@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'data/daily_backup_service.dart';
 import 'data/device_sync_service.dart';
 import 'data/wms_database.dart';
+import 'remote_product_catalog_screen.dart';
 
 /// Keeps a fresh installation from creating a local business database before
 /// the user explicitly chooses to host a new warehouse.
@@ -432,6 +433,13 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                               subtitle: Text(_hostEmployee!['username']?.toString() ?? ''),
                               contentPadding: EdgeInsets.zero,
                             ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              height: 430,
+                              child: RemoteProductCatalogScreen(
+                                language: widget.language,
+                              ),
+                            ),
                             OutlinedButton.icon(
                               onPressed: _employeeBusy ? null : _logoutEmployee,
                               icon: const Icon(Icons.logout),
@@ -450,9 +458,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                           const SizedBox(height: 8),
                           Text(
                             tr(
-                              'المصادقة تتم على قاعدة بيانات المضيف ولا تُنشأ قاعدة أعمال محلية. واجهات المخزون والفواتير والصندوق عن بُعد لم تكتمل بعد، لذلك لن تُفتح شاشات العمليات حتى تكتمل.',
-                              'Authentication is performed against the host database and no local business database is created. Remote stock, invoice, and cashbox screens are not complete yet, so operational screens remain blocked.',
-                              'L’authentification est effectuée sur la base de l’hôte sans créer de base métier locale. Les écrans distants de stock, factures et caisse ne sont pas encore prêts et restent donc bloqués.',
+                              'كتالوج المنتجات متاح الآن للقراءة فقط من المضيف. عمليات الإضافة والتعديل والمخزون والفواتير والصندوق ستبقى مغلقة حتى تنفيذ صلاحياتها ومزامنتها واختبارها.',
+                              'The host product catalog is now available in read-only mode. Product changes, stock, invoices, and cashbox remain disabled until their authorization and synchronization are implemented and tested.',
+                              'Le catalogue de l’hôte est maintenant disponible en lecture seule. Les modifications, le stock, les factures et la caisse restent désactivés jusqu’à la mise en œuvre et aux tests de leurs autorisations et synchronisations.',
                             ),
                             style: TextStyle(color: Theme.of(context).colorScheme.error),
                           ),
