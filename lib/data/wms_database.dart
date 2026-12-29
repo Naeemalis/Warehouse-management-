@@ -59,7 +59,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 48,
+      version: 49,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -440,6 +440,13 @@ class WmsDatabase {
         if (oldVersion < 48) {
           await createDeviceSyncSchema(db);
         }
+        if (oldVersion < 49) {
+          await db.insert('permissions', {
+            'permission_key': 'products.manage',
+            'label_ar': 'إدارة المنتجات',
+            'module': 'المنتجات',
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
 
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
@@ -751,6 +758,7 @@ class WmsDatabase {
       {'permission_key':'customer.payment','label_ar':'تسجيل دفعات العملاء','module':'العملاء'},
       {'permission_key':'stock.count','label_ar':'الجرد','module':'المخزون'},
       {'permission_key':'stock.opening','label_ar':'إدخال واعتماد مخزون أول المدة','module':'المخزون'},
+      {'permission_key':'products.manage','label_ar':'إدارة المنتجات','module':'المنتجات'},
       {'permission_key':'reports.view','label_ar':'عرض التقارير','module':'التقارير'},
       {'permission_key':'users.manage','label_ar':'إدارة المستخدمين','module':'الإدارة'},
       {'permission_key':'departments.manage','label_ar':'إدارة الأقسام','module':'الإدارة'},
