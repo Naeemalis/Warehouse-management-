@@ -348,12 +348,12 @@ class DeviceSyncService {
         final aliases=body['aliases']??[];
         if(aliases is! List||aliases.length>100)throw ArgumentError('Invalid aliases');
         for(final a in aliases){if(a is! String||a.trim().isEmpty||a.trim().length>120)throw ArgumentError('Invalid alias');await tx.insert('product_aliases',{'product_id':productId,'alias':a.trim(),'created_at':now},conflictAlgorithm:ConflictAlgorithm.ignore);}
-        await tx.insert('audit_log',{'entity_type':'product','entity_id':productId,'action':action=='create'?'remote_created':'remote_updated','actor_id':actor['user_id'],'details':jsonEncode({'device_id':device,'product_sync_uid':stable,'after_digest':_hash(jsonEncode(body))}),'created_at':now});
+        await tx.insert('audit_log',{'entity_type':'product','entity_id':productId,'action':action=='create'?'remote_created':'remote_updated','actor_id':actor['user_id'],'details':jsonEncode({'device_id':device,'product_sync_uid':stable,'before_digest':rows.isEmpty?null:_hash(jsonEncode(rows.first)),'after_digest':_hash(jsonEncode(body))}),'created_at':now});
         final result={'status':action=='create'?'created':'updated','product_sync_uid':stable};
         await tx.insert('sync_request_idempotency',{'device_id':device,'idempotency_key':key,'actor_user_id':actor['user_id'],'response_json':jsonEncode(result),'created_at':now});
         return result;
       }
-      await tx.insert('audit_log',{'entity_type':'product','entity_id':productId,'action':'remote_deactivated','actor_id':actor['user_id'],'details':jsonEncode({'device_id':device,'product_sync_uid':uid}),'created_at':now});
+      await tx.insert('audit_log',{'entity_type':'product','entity_id':productId,'action':'remote_deactivated','actor_id':actor['user_id'],'details':jsonEncode({'device_id':device,'product_sync_uid':uid,'before_digest':_hash(jsonEncode(rows.first))}),'created_at':now});
       final result={'status':'deactivated','product_sync_uid':uid};
       await tx.insert('sync_request_idempotency',{'device_id':device,'idempotency_key':key,'actor_user_id':actor['user_id'],'response_json':jsonEncode(result),'created_at':now});
       return result;
