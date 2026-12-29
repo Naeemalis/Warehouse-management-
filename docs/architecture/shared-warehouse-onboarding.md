@@ -156,3 +156,58 @@ This section records the required behavior; it does not claim that automatic fai
 - The original/main phone is the authority at priority rank 0 and is not stored as a peer row in `sync_devices`.
 - Paired standby phones receive positive priority ranks in the order in which they first become eligible to work. The current authority rank must be known explicitly; if it is unknown, the selector returns no candidate.
 - Succession moves strictly forward (0 → 1 → 2 ...). It never wraps back to an earlier authority. This prevents a previously failed phone from unexpectedly reclaiming control during the same failover chain.
+
+## Approved host-first onboarding decision (2026-12-29)
+
+This section supersedes the earlier "Existing account" flow above wherever they conflict.
+
+### Any platform may create the warehouse
+
+- The first device that completes "First-time registration" creates the first administrator account and initializes the single authoritative warehouse database on that device.
+- The first device may be Android or Windows. Platform type does not determine authority; the registered host role does.
+- The host retains the authoritative warehouse database. It is the only database allowed to commit warehouse business writes at a time.
+- The first administrator then creates employee accounts and assigns roles/permissions from the host workspace.
+
+### Joining an existing warehouse
+
+The first-launch screen must offer two explicit choices:
+
+1. **First-time registration** — create a new warehouse on this device. This path is available only when this device is not already configured as a client and the user confirms that they intend to create a new organization.
+2. **Sign in to an existing warehouse** — connect to an already-created host first, then authenticate an employee against the host's existing users table. A joining user must never create a local first-admin account or a second warehouse database.
+
+The existing-warehouse path must:
+- Discover or scan a host invitation QR that identifies the warehouse and host endpoint, then verify the host identity before sending credentials.
+- Authenticate the employee against the host's user records; local employee accounts/password hashes must not be created or copied to the joining device.
+- Load the employee's host-issued session and permissions. Device approval and employee authentication are separate checks.
+- Show the same live warehouse records served by the host. A client must not silently fall back to a newly initialized local warehouse database when the host is unavailable.
+- Keep only the minimum device identity and session material in platform secure storage. No independent client-side products, stock ledger, invoices, cashbox, or accounting database is permitted by this design.
+- If the host is unreachable, refuse sign-in and stock-affecting operations with a clear connection status. Do not claim that an operation was committed.
+
+### Host discovery and network behavior
+
+- QR pairing is the supported initial discovery and trust-bootstrap path for local Wi-Fi, LAN, or hotspot networks. A network scan may be added later but must not auto-trust an unknown host.
+- The host may be Windows or Android. The joining device must not assume that the host is a phone.
+- SIM/mobile-data access across different networks requires a separately deployed secure relay or rendezvous service; do not display a QR for an unsupported direct internet route.
+- The QR must identify a short-lived enrollment request and a verifiable host identity. It must not contain employee passwords, reusable bearer secrets, or private keys.
+
+### Single-writer and session safety
+
+- The host validates device approval, employee status, role and per-user permissions for every operation.
+- Business mutations execute on the host database in one SQLite transaction, including the document, stock movements, audit event, and idempotency receipt.
+- Stable operation IDs and replay protection prevent duplicate invoices/payments after retries.
+- A disconnected client cannot commit a transaction. It must not create a second local ledger and later merge it.
+- Any future authority transfer is a separate, explicitly fenced handover protocol. A client does not become host merely because the current host is offline.
+
+### Implementation boundary and required migration
+
+The current Flutter application is local-database-centric: WmsDatabase.database opens/creates a SQLite database on each platform, and most business screens call it directly. The current AuthGate authenticates only against that local database. The existing device gateway is not a complete remote employee-login or transaction API. Therefore this decision is an approved target architecture, not a claim that the feature is already implemented.
+
+Implementation must proceed in gated stages:
+1. Introduce explicit onboarding modes and a persistent host/client installation role without altering or deleting existing warehouse databases.
+2. Build a secure host invitation and device enrollment flow. The checked-in service must be audited for its actual transport implementation; documentation alone is not evidence of TLS. Never send employee credentials over plain HTTP.
+3. Add host-side employee authentication and revocable, host-issued remote sessions over verified encrypted transport.
+4. Introduce remote repositories/API handlers for every business module so client screens no longer open or write a local warehouse database.
+5. Route every client mutation to the host and implement atomic posting, authorization, idempotency, ordered acknowledgements, and recovery.
+6. Run Android-host/Windows-client and Windows-host/Android-client acceptance tests, including denied credentials, revoked devices, network loss, retries, concurrent requests, and restart recovery.
+
+Do not remove, migrate, overwrite, or recreate an existing user's database as part of the onboarding change. Do not expose client mode as production-ready until the client business screens use the host API and both host-platform directions pass integration tests.
