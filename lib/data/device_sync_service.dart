@@ -785,6 +785,12 @@ class DeviceSyncService {
         });
         return;
       }
+      if(request.method=='GET'&&request.uri.path=='/v1/products/permission'){
+        final db=await WmsDatabase.instance.database;
+        final actor=await _productWriter(request,db);
+        await _reply(request,HttpStatus.ok,{'can_manage':actor!=null});
+        return;
+      }
       if(request.method=='POST'&&request.uri.path=='/v1/products'){final db=await WmsDatabase.instance.database;await _remoteProductWrite(request,db,'create',null);return;}
       final productMatch=RegExp(r'^/v1/products/([a-fA-F0-9]{32})(/deactivate)?$').firstMatch(request.uri.path);
       if(productMatch!=null&&((request.method=='PUT'&&productMatch.group(2)==null)||(request.method=='POST'&&productMatch.group(2)=='/deactivate'))){final db=await WmsDatabase.instance.database;await _remoteProductWrite(request,db,productMatch.group(2)==null?'update':'deactivate',productMatch.group(1));return;}
@@ -908,6 +914,26 @@ class DeviceSyncService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  Future<bool> canManageRemoteProducts() async {
+    final host=await _storage.read(key:'wms_sync_host');
+    final device=await _storage.read(key:'wms_sync_device_id');
+    final token=await _storage.read(key:'wms_sync_device_token');
+    final employee=await _storage.read(key:'wms_sync_employee_session_token');
+    if(host==null||device==null||token==null||employee==null)return false;
+    final uri=(await _localHostUri(host)).replace(path:'/v1/products/permission');
+    final client=_newPinnedLocalClient(await _requiredClientFingerprint());
+    try{
+      final request=await client.getUrl(uri);
+      request.headers.set('x-device-id',device);
+      request.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
+      request.headers.set('x-employee-session',employee);
+      final response=await request.close();
+      final decoded=jsonDecode(await utf8.decoder.bind(response).join());
+      if(response.statusCode!=HttpStatus.ok||decoded is! Map<String,dynamic>)return false;
+      return decoded['can_manage']==true;
+    }finally{client.close(force:true);}
   }
 
   Future<Map<String,Object?>> _mutateRemoteProduct(
