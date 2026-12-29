@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'data/device_sync_service.dart';
 
-/// Read-only product catalog rendered from the host response in memory.
+/// Product catalog and permission-gated management backed by the host database.
 /// It intentionally has no WmsDatabase dependency and performs no local writes.
 class RemoteProductCatalogScreen extends StatefulWidget {
   const RemoteProductCatalogScreen({super.key, required this.language});
@@ -73,7 +73,7 @@ class _RemoteProductCatalogScreenState extends State<RemoteProductCatalogScreen>
     final minimum=TextEditingController(text:(product?['min_stock_base']??0).toString());
     final unitLines=TextEditingController(text:product==null
       ? 'piece|1|0|yes'
-      : _unitsFor(uid??'').map((x)=>'\${x['unit_name']}|\${x['factor_to_base']}|\${x['sale_price_minor']}|\${x['is_purchase_unit']==1?'yes':'no'}').join('\n'));
+      : _unitsFor(uid??'').map((x)=>'${x['unit_name']}|${x['factor_to_base']}|${x['sale_price_minor']}|${x['is_purchase_unit']==1?'yes':'no'}').join('\n'));
     final aliases=TextEditingController(text:_aliasesFor(uid??'').join(', '));
     var tracking=product?['tracking_mode']?.toString()??'count';
     final result=await showDialog<Map<String,Object?>>(
@@ -217,8 +217,8 @@ class _RemoteProductCatalogScreenState extends State<RemoteProductCatalogScreen>
           ],
         ),
         Text(
-          tr('عرض مباشر للبيانات المعتمدة من الهاتف الرئيسي. لا يتم حفظ نسخة أعمال على هذا الهاتف.',
-              'Live read-only view of approved host products. No business copy is stored on this device.',
+          tr('كتالوج مباشر من الهاتف الرئيسي. تُحفظ التعديلات على المضيف فقط ولا تُنشأ نسخة أعمال على هذا الهاتف.',
+              'Live host catalog. Changes are written only to the host; no business copy is stored on this device.',
               'Vue en lecture seule des produits approuvés sur l’hôte. Aucune copie métier n’est stockée sur cet appareil.'),
           style: Theme.of(context).textTheme.bodySmall,
         ),
