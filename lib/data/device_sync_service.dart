@@ -54,6 +54,14 @@ class DeviceSyncService {
     return DeviceTlsFingerprint.normalize(saved);
   }
 
+  Future<void> _requireHostBackedBusinessRepositories() async {
+    throw StateError(
+      'TLS pairing is protected, but remote warehouse repositories are not '
+      'implemented yet. Client-side catalog and transaction replication are '
+      'disabled to prevent creating a separate local warehouse database.',
+    );
+  }
+
   /// Validates a local host endpoint. Cleartext HTTP and downgrade are forbidden.
   Future<Uri> _localHostUri(String savedHost) async {
     final uri = Uri.tryParse(savedHost);
@@ -500,6 +508,7 @@ class DeviceSyncService {
   /// Pulls the approved product catalog from the authoritative host.
   /// Local integer IDs are never copied; stable sync_uid values map records.
   Future<int> syncCatalogFromHost() async {
+    await _requireHostBackedBusinessRepositories();
     final host = await _storage.read(key: 'wms_sync_host');
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
     final token = await _storage.read(key: 'wms_sync_device_token');
@@ -714,6 +723,7 @@ class DeviceSyncService {
   /// changes into this phone. A divergent local row is recorded as a conflict
   /// instead of being silently overwritten.
   Future<int> syncReplicaFromHost({int pageSize = 200}) async {
+    await _requireHostBackedBusinessRepositories();
     final db = await WmsDatabase.instance.database;
     await db.insert('sync_protocol_state', {
       'state_key': 'replica_mode',
@@ -970,6 +980,7 @@ class DeviceSyncService {
   }
 
   Future<void> acknowledgeReplicaChanges(int sequence) async {
+    await _requireHostBackedBusinessRepositories();
     if (sequence < 0) throw ArgumentError.value(sequence, 'sequence');
     final host = await _storage.read(key: 'wms_sync_host');
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
