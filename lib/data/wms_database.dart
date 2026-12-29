@@ -59,7 +59,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 50,
+      version: 51,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -452,10 +452,17 @@ class WmsDatabase {
             device_id TEXT NOT NULL,
             idempotency_key TEXT NOT NULL,
             actor_user_id INTEGER NOT NULL,
+            request_fingerprint TEXT NOT NULL DEFAULT '',
             response_json TEXT NOT NULL,
             created_at TEXT NOT NULL,
             PRIMARY KEY(device_id,idempotency_key)
           )''');
+        }
+        if (oldVersion < 51) {
+          final columns = await db.rawQuery('PRAGMA table_info(sync_request_idempotency)');
+          if (!columns.any((row) => row['name'] == 'request_fingerprint')) {
+            await db.execute("ALTER TABLE sync_request_idempotency ADD COLUMN request_fingerprint TEXT NOT NULL DEFAULT ''");
+          }
         }
 
       },
@@ -641,6 +648,7 @@ class WmsDatabase {
       device_id TEXT NOT NULL,
       idempotency_key TEXT NOT NULL,
       actor_user_id INTEGER NOT NULL,
+      request_fingerprint TEXT NOT NULL DEFAULT '',
       response_json TEXT NOT NULL,
       created_at TEXT NOT NULL,
       PRIMARY KEY(device_id,idempotency_key)
