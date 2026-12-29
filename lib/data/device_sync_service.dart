@@ -366,6 +366,14 @@ class DeviceSyncService {
     final body = action == 'deactivate' ? <String,dynamic>{} : await _readBody(request);
     final now = DateTime.now().toUtc().toIso8601String();
     final result = await db.transaction<Map<String,Object?>>((txn) async {
+      final replay = await txn.query('sync_request_idempotency',
+        where:'device_id=? AND idempotency_key=?',
+        whereArgs:[actor['device_id'],idempotencyKey], limit:1);
+      if (replay.isNotEmpty) {
+        return Map<String,Object?>.from(jsonDecode(
+          replay.first['response_json'] as String,
+        ) as Map);
+      }
       final existing = productUid == null ? <Map<String,Object?>>[] :
         await txn.query('products', where:'sync_uid=?',
           whereArgs:[productUid], limit:1);
@@ -386,7 +394,13 @@ class DeviceSyncService {
           'details':jsonEncode({'device_id':actor['device_id'],'sync_uid':productUid}),
           'created_at':now,
         });
-        return {'status':'deactivated','product_sync_uid':productUid};
+        final response = {'status':'deactivated','product_sync_uid':productUid};
+        await txn.insert('sync_request_idempotency', {
+          'device_id':actor['device_id'],'idempotency_key':idempotencyKey,
+          'actor_user_id':actor['user_id'],'response_json':jsonEncode(response),
+          'created_at':now,
+        });
+        return response;
       }
 
       final name = (body['name'] ?? '').toString().trim();
@@ -501,12 +515,13 @@ class DeviceSyncService {
         }),
         'created_at':now,
       });
-      return {'status':action=='create'?'created':'updated','product_sync_uid':uid};
-    });
-    await db.insert('sync_request_idempotency', {
-      'device_id':actor['device_id'],'idempotency_key':idempotencyKey,
-      'actor_user_id':actor['user_id'],'response_json':jsonEncode(result),
-      'created_at':now,
+      final response = {'status':action=='create'?'created':'updated','product_sync_uid':uid};
+      await txn.insert('sync_request_idempotency', {
+        'device_id':actor['device_id'],'idempotency_key':idempotencyKey,
+        'actor_user_id':actor['user_id'],'response_json':jsonEncode(response),
+        'created_at':now,
+      });
+      return response;
     });
     await _reply(request, HttpStatus.ok, result);
   }
