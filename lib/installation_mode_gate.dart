@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'data/daily_backup_service.dart';
+import 'data/device_sync_service.dart';
 import 'data/wms_database.dart';
 
 /// Keeps a fresh installation from creating a local business database before
@@ -30,19 +32,118 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
   bool _startingHost = false;
   bool _hostSelected = false;
   bool _clientSelected = false;
+  bool _pairedClient = false;
+  String _deviceRole = 'cashier';
+  String? _clientStatus;
+  final TextEditingController _deviceLabel = TextEditingController();
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _clientSelected = widget.isPairedClient;
+    _pairedClient = widget.isPairedClient;
+    _deviceLabel.text = widget.language == 'ar' ? 'هاتف تابع' : 'Client device';
   }
 
   String tr(String ar, String en, String fr) =>
       widget.language == 'ar' ? ar : (widget.language == 'fr' ? fr : en);
 
+  Future<void> _scanHostQr() async {
+    final scanned = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr(
+          'امسح رمز QR من الجهاز المضيف',
+          'Scan the QR code from the host device',
+          'Scannez le QR code de l’appareil hôte',
+        )),
+        content: SizedBox(
+          width: 300,
+          height: 320,
+          child: MobileScanner(
+            onDetect: (capture) {
+              for (final barcode in capture.barcodes) {
+                final value = barcode.rawValue;
+                if (value != null && value.startsWith('NWM5|')) {
+                  Navigator.of(dialogContext).pop(value);
+                  break;
+                }
+              }
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr('إلغاء', 'Cancel', 'Annuler')),
+          ),
+        ],
+      ),
+    );
+    if (scanned != null && mounted) {
+      await _pairClient(scanned);
+    }
+  }
+
+  Future<void> _pairClient(String scannedCode) async {
+    if (_startingHost || _pairedClient) return;
+    setState(() {
+      _startingHost = true;
+      _error = null;
+      _clientStatus = null;
+    });
+    try {
+      final parts = scannedCode.trim().split('|');
+      if (parts.length != 5 || parts[0] != 'NWM5') {
+        throw const FormatException('Invalid or outdated host QR invitation');
+      }
+      final result = await DeviceSyncService.instance.registerWithHost(
+        host: parts[2],
+        pairingCode: parts[3],
+        deviceLabel: _deviceLabel.text.trim(),
+        deviceRole: _deviceRole,
+        certificateFingerprint: parts[4],
+      );
+      if (mounted) {
+        setState(() {
+          _pairedClient = true;
+          _clientSelected = true;
+          _clientStatus = result['status']?.toString() ?? 'pending';
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _startingHost = false);
+    }
+  }
+
+  Future<void> _checkPairedClientStatus() async {
+    if (!_pairedClient || _startingHost) return;
+    setState(() {
+      _startingHost = true;
+      _error = null;
+    });
+    try {
+      final result = await DeviceSyncService.instance.checkClientStatus();
+      if (mounted) {
+        setState(() {
+          _clientStatus = [
+            result['status']?.toString() ?? 'unknown',
+            result['device_role']?.toString() ?? '',
+          ].where((part) => part.isNotEmpty).join(' • ');
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _startingHost = false);
+    }
+  }
+
   Future<void> _createHost() async {
-    if (_startingHost || widget.isPairedClient) return;
+    if (_startingHost || widget.isPairedClient || _pairedClient) return;
     setState(() {
       _startingHost = true;
       _error = null;
@@ -64,6 +165,12 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
     } finally {
       if (mounted) setState(() => _startingHost = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _deviceLabel.dispose();
+    super.dispose();
   }
 
   @override
@@ -109,7 +216,7 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                       ),
                       const SizedBox(height: 20),
                       FilledButton.icon(
-                        onPressed: (_startingHost || widget.isPairedClient) ? null : _createHost,
+                        onPressed: (_startingHost || _pairedClient) ? null : _createHost,
                         icon: const Icon(Icons.add_business_outlined),
                         label: Text(tr(
                           'التسجيل لأول مرة – إنشاء منشأة جديدة',
@@ -119,7 +226,7 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
-                        onPressed: _startingHost ? null : () => setState(() {
+                        onPressed: (_startingHost || _pairedClient) ? null : () => setState(() {
                           _clientSelected = true;
                           _error = null;
                         }),
@@ -149,25 +256,73 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 10),
-                        Text(
-                          tr(
-                            widget.isPairedClient
-                                ? 'هذا الجهاز مرتبط سابقاً بمضيف، لكن الاتصال الآمن لم يكتمل بعد. تم إيقاف فتح قاعدة البيانات المحلية القديمة حتى لا يعمل الجهاز على بيانات منفصلة أو قديمة. لن تُحذف القاعدة، ولن تُرسل أي كلمة مرور.'
-                                : 'لم يتم إنشاء قاعدة بيانات محلية. ربط الجهاز التابع وتسجيل الدخول عبر المضيف غير متاحين بعد؛ يجب أولاً إكمال قناة اتصال مشفّرة والتحقق من حساب الموظف على المضيف. لن نرسل كلمة المرور عبر الاتصال الحالي غير المشفّر.',
-                            widget.isPairedClient
-                                ? 'This device was previously paired with a host, but secure transport is not ready. Opening its legacy local database is blocked to prevent separate or stale business data. The database is preserved and no password is sent.'
-                                : 'No local business database has been created. Client enrollment and host-side employee authentication are not available yet. An encrypted connection and host-side authentication must be implemented first. Passwords will not be sent over the current unencrypted connection.',
-                            widget.isPairedClient
-                                ? 'Cet appareil était déjà associé à un hôte, mais le transport sécurisé n’est pas prêt. L’ouverture de son ancienne base locale est bloquée afin d’éviter des données métier séparées ou obsolètes. La base est conservée et aucun mot de passe n’est envoyé.'
-                                : 'Aucune base métier locale n’a été créée. L’association du client et l’authentification auprès de l’hôte ne sont pas encore disponibles. Une connexion chiffrée et une authentification côté hôte doivent d’abord être mises en place. Aucun mot de passe ne sera envoyé via la connexion actuelle non chiffrée.',
+                        if (!_pairedClient) ...[
+                          TextField(
+                            controller: _deviceLabel,
+                            decoration: InputDecoration(
+                              labelText: tr('اسم هذا الجهاز','This device name','Nom de cet appareil'),
+                            ),
                           ),
-                          style: TextStyle(color: Theme.of(context).colorScheme.error),
-                        ),
-                        const SizedBox(height: 10),
-                        TextButton(
-                          onPressed: () => setState(() => _clientSelected = false),
-                          child: Text(tr('العودة إلى الاختيار', 'Back to selection', 'Retour au choix')),
-                        ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String>(
+                            value: _deviceRole,
+                            decoration: InputDecoration(
+                              labelText: tr('وظيفة الجهاز','Device role','Rôle de l’appareil'),
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: 'cashier',
+                                child: Text(tr('الكاشير / المبيعات','Cashier / sales','Caisse / ventes')),
+                              ),
+                              DropdownMenuItem(
+                                value: 'inventory',
+                                child: Text(tr('المخزون / الاستلام والجرد','Inventory / receiving and stocktake','Stock / réception et inventaire')),
+                              ),
+                            ],
+                            onChanged: _startingHost ? null : (value) {
+                              if (value != null) setState(() => _deviceRole = value);
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            onPressed: _startingHost ? null : _scanHostQr,
+                            icon: const Icon(Icons.qr_code_scanner),
+                            label: Text(tr('مسح QR الآمن للمضيف','Scan secure host QR','Scanner le QR sécurisé de l’hôte')),
+                          ),
+                          TextButton(
+                            onPressed: _startingHost ? null : () => setState(() {
+                              _clientSelected = false;
+                              _error = null;
+                            }),
+                            child: Text(tr('العودة إلى الاختيار','Back to selection','Retour au choix')),
+                          ),
+                        ] else ...[
+                          Text(
+                            tr(
+                              'تم ربط هذا الجهاز عبر HTTPS والتحقق من بصمة شهادة المضيف. لم تُنشأ قاعدة بيانات مستودع محلية. افحص حالة اعتماد الجهاز أدناه.',
+                              'This device is paired over HTTPS and the host certificate fingerprint was verified. No local warehouse database was created. Check device approval below.',
+                              'Cet appareil est associé via HTTPS et l’empreinte du certificat hôte a été vérifiée. Aucune base métier locale n’a été créée. Vérifiez l’approbation ci-dessous.',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (_clientStatus != null)
+                            SelectableText(
+                              tr('حالة الجهاز: ','Device status: ','État de l’appareil : ') + _clientStatus!,
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: _startingHost ? null : _checkPairedClientStatus,
+                            icon: const Icon(Icons.refresh),
+                            label: Text(tr('فحص حالة الاتصال والاعتماد','Check connection and approval','Vérifier la connexion et l’approbation')),
+                          ),
+                          Text(
+                            tr(
+                              'حتى بعد اعتماد الجهاز، تسجيل دخول الموظف وفتح شاشات الأعمال عبر واجهات المضيف لم يكتمل بعد. لن يسمح التطبيق بإنشاء حساب محلي بديل أو فتح قاعدة بيانات مستقلة.',
+                              'Even after device approval, host-side employee login and remote business screens are not implemented yet. The app will not create a substitute local account or a separate warehouse database.',
+                              'Même après approbation de l’appareil, la connexion de l’employé côté hôte et les écrans métier distants ne sont pas encore implémentés. L’application ne créera ni compte local de remplacement ni base métier séparée.',
+                            ),
+                            style: TextStyle(color: Theme.of(context).colorScheme.error),
+                          ),
+                        ],
                       ],
                       if (_startingHost) ...[
                         const SizedBox(height: 14),
