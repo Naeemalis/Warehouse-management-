@@ -27,6 +27,7 @@ import 'cashbox_screen.dart';
 import 'attendance_kiosk_screen.dart';
 import 'device_sync_screen.dart';
 import 'auth_gate.dart';
+import 'installation_mode_gate.dart';
 import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
 import 'data/master_data_transfer.dart';
@@ -445,20 +446,31 @@ class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await WmsDatabase.initializePlatformDatabase();
-  await DailyBackupService.initialize();
+  final hasExistingDatabase = await WmsDatabase.databaseFileExists();
   await GlobeData.load();
-  final database = await WmsDatabase.instance.database;
-  final languageRows = await database.query(
-    'app_settings',
-    columns: ['setting_value'],
-    where: 'setting_key=?',
-    whereArgs: ['language'],
-    limit: 1,
-  );
-  final initialLanguage = languageRows.isEmpty
-      ? 'ar'
-      : languageRows.first['setting_value'] as String;
-  runApp(NaeemWmsApp(initialLanguage: initialLanguage));
+
+  // Do not open/create a business database on a fresh installation until
+  // the user explicitly chooses to create a warehouse on this device.
+  var initialLanguage = 'ar';
+  if (hasExistingDatabase) {
+    await DailyBackupService.initialize();
+    final database = await WmsDatabase.instance.database;
+    final languageRows = await database.query(
+      'app_settings',
+      columns: ['setting_value'],
+      where: 'setting_key=?',
+      whereArgs: ['language'],
+      limit: 1,
+    );
+    if (languageRows.isNotEmpty) {
+      initialLanguage = languageRows.first['setting_value'] as String;
+    }
+  }
+
+  runApp(NaeemWmsApp(
+    initialLanguage: initialLanguage,
+    hasExistingDatabase: hasExistingDatabase,
+  ));
 }
 
 class DeveloperStartupGate extends StatefulWidget {
@@ -525,23 +537,31 @@ class _DeveloperStartupGateState extends State<DeveloperStartupGate> {
 }
 
 class NaeemWmsApp extends StatefulWidget {
-  const NaeemWmsApp({super.key, required this.initialLanguage});
+  const NaeemWmsApp({
+    super.key,
+    required this.initialLanguage,
+    required this.hasExistingDatabase,
+  });
   final String initialLanguage;
+  final bool hasExistingDatabase;
   @override
   State<NaeemWmsApp> createState() => _NaeemWmsAppState();
 }
 
 class _NaeemWmsAppState extends State<NaeemWmsApp> {
   late Locale locale;
+  late bool _databaseReady;
 
   @override
   void initState() {
     super.initState();
     locale = Locale(widget.initialLanguage);
+    _databaseReady = widget.hasExistingDatabase;
   }
 
   Future<void> _changeLanguage(String value) async {
     setState(() => locale = Locale(value));
+    if (!_databaseReady) return;
     final database = await WmsDatabase.instance.database;
     await database.insert(
       'app_settings',
@@ -549,6 +569,18 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
+
+  void _onHostReady() {
+    _databaseReady = true;
+    WmsDatabase.instance.database.then((database) {
+      return database.insert(
+        'app_settings',
+        {'setting_key': 'language', 'setting_value': locale.languageCode},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -569,21 +601,27 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         isDense: true,
       ),
     ),
-    // First-run organization setup is shown before account creation/login.
-    // Existing configured databases pass through without changing their data.
-    home: FirstRunSetupGate(
+    // Existing installations continue unchanged. Fresh installations must
+    // explicitly choose host setup before a business database is created.
+    home: InstallationModeGate(
+      hasExistingDatabase: widget.hasExistingDatabase,
       language: locale.languageCode,
       onLanguage: _changeLanguage,
-      child: DeveloperStartupGate(
+      onHostReady: _onHostReady,
+      child: FirstRunSetupGate(
         language: locale.languageCode,
-        child: AuthGate(
+        onLanguage: _changeLanguage,
+        child: DeveloperStartupGate(
           language: locale.languageCode,
-          onLanguage: _changeLanguage,
-          homeBuilder: (user, onLogout) => WarehouseHome(
+          child: AuthGate(
             language: locale.languageCode,
             onLanguage: _changeLanguage,
-            currentUser: user,
-            onLogout: onLogout,
+            homeBuilder: (user, onLogout) => WarehouseHome(
+              language: locale.languageCode,
+              onLanguage: _changeLanguage,
+              currentUser: user,
+              onLogout: onLogout,
+            ),
           ),
         ),
       ),
