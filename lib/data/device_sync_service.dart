@@ -921,12 +921,14 @@ class DeviceSyncService {
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
     final token = await _storage.read(key: 'wms_sync_device_token');
     if (host == null || deviceId == null || token == null) throw StateError('This phone is not paired');
+    // Validate that the secure transport is actually available before
+    // touching any local warehouse database on this client.
+    final uri = (await _localHostUri(host)).replace(path: '/v1/device-status');
     final localDb = await WmsDatabase.instance.database;
     await localDb.insert('sync_protocol_state', {
       'state_key': 'replica_mode',
       'state_value': 'client',
     }, conflictAlgorithm: ConflictAlgorithm.replace);
-    final uri = (await _localHostUri(host)).replace(path: '/v1/device-status');
     final client = _newLocalClient();
     try {
       final request = await client.getUrl(uri);
