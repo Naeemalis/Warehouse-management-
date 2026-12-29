@@ -17,7 +17,7 @@ class DeviceTlsFingerprint {
     }
     final encoded = certificatePem
         .substring(start + begin.length, finish)
-        .replaceAll(RegExp(r'\\s+'), '');
+        .replaceAll(RegExp(r'\s+'), '');
     final der = base64Decode(encoded);
     if (der.isEmpty) {
       throw const FormatException('The certificate is empty');
@@ -28,7 +28,7 @@ class DeviceTlsFingerprint {
   static String normalize(String fingerprint) {
     final value = fingerprint
         .replaceAll(':', '')
-        .replaceAll(RegExp(r'\\s+'), '')
+        .replaceAll(RegExp(r'\s+'), '')
         .toLowerCase();
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(value)) {
       throw const FormatException('Certificate SHA-256 fingerprint must be 64 hexadecimal characters');
