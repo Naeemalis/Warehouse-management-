@@ -1022,23 +1022,39 @@ class DeviceSyncService {
     }
     final uri=(await _localHostUri(host)).replace(path:path);
     final client=_newPinnedLocalClient(await _requiredClientFingerprint());
+    // Reuse one key for the single transport retry. If the host committed
+    // before the connection dropped, its idempotency table returns that result
+    // instead of creating or applying the product change twice.
+    final idempotencyKey = _randomHex(16);
     try {
-      final request=await client.openUrl(method,uri);
-      request.headers.contentType=ContentType.json;
-      request.headers.set('x-device-id',device);
-      request.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
-      request.headers.set('x-employee-session',employee);
-      request.headers.set('idempotency-key',_randomHex(16));
-      if(payload.isNotEmpty) request.write(jsonEncode(payload));
-      final response=await request.close();
-      final decoded=jsonDecode(await utf8.decoder.bind(response).join());
-      if(response.statusCode!=HttpStatus.ok||decoded is! Map<String,dynamic>) {
-        if(response.statusCode==HttpStatus.unauthorized) {
-          await _storage.delete(key:'wms_sync_employee_session_token');
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final request=await client.openUrl(method,uri);
+          request.headers.contentType=ContentType.json;
+          request.headers.set('x-device-id',device);
+          request.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
+          request.headers.set('x-employee-session',employee);
+          request.headers.set('idempotency-key',idempotencyKey);
+          if(payload.isNotEmpty) request.write(jsonEncode(payload));
+          final response=await request.close();
+          final decoded=jsonDecode(await utf8.decoder.bind(response).join());
+          if(response.statusCode!=HttpStatus.ok||decoded is! Map<String,dynamic>) {
+            if(response.statusCode==HttpStatus.unauthorized) {
+              await _storage.delete(key:'wms_sync_employee_session_token');
+            }
+            throw StateError(decoded is Map?decoded['error']?.toString()??'Product operation failed':'Product operation failed');
+          }
+          return Map<String,Object?>.from(decoded);
+        } on SocketException {
+          if (attempt == 1) rethrow;
+        } on HttpException {
+          if (attempt == 1) rethrow;
+        } on FormatException {
+          if (attempt == 1) rethrow;
         }
-        throw StateError(decoded is Map?decoded['error']?.toString()??'Product operation failed':'Product operation failed');
+        await Future<void>.delayed(const Duration(milliseconds: 250));
       }
-      return Map<String,Object?>.from(decoded);
+      throw StateError('Product operation could not be confirmed by the host');
     } finally {
       client.close(force:true);
     }
