@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'device_tls_fingerprint.dart';
+import 'password_security.dart';
 import 'wms_database.dart';
 
 class DeviceSyncService {
@@ -20,6 +21,7 @@ class DeviceSyncService {
   int _pairedDevicesThisSession = 0;
   DateTime? _pairingExpiresAt;
   int _failedPairingAttempts = 0;
+  final Map<String, List<DateTime>> _employeeLoginFailures = {};
   bool get isHosting => _server != null;
 
   String _randomHex(int bytes) => List<int>.generate(
@@ -404,6 +406,167 @@ class DeviceSyncService {
           'status': row['status'], 'device_role': row['device_role'],
           'server': 'NaeemSoft-WMS', 'protocol': 1,
         });
+        return;
+      }
+      if (request.method == 'POST' && request.uri.path == '/v1/employee-login') {
+        final body = await _readBody(request);
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final deviceToken = authorization.startsWith('Bearer ')
+            ? authorization.substring(7) : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=? AND status=?',
+          whereArgs: [deviceId, 'approved'], limit: 1);
+        if (devices.isEmpty || !_constantTimeEquals(
+          devices.first['token_hash'] as String, _hash(deviceToken),
+        )) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'An approved paired device is required'});
+          return;
+        }
+
+        final now = DateTime.now().toUtc();
+        final failures = (_employeeLoginFailures[deviceId] ?? <DateTime>[])
+          .where((time) => now.difference(time) < const Duration(minutes: 10))
+          .toList();
+        if (failures.length >= 5) {
+          _employeeLoginFailures[deviceId] = failures;
+          await _reply(request, HttpStatus.tooManyRequests,
+            {'error': 'Too many sign-in attempts. Wait ten minutes and retry.'});
+          return;
+        }
+
+        final username = (body['username'] ?? '').toString().trim();
+        final password = (body['password'] ?? '').toString();
+        if (username.isEmpty || username.length > 120 ||
+            password.isEmpty || password.length > 1024) {
+          await _reply(request, HttpStatus.badRequest,
+            {'error': 'Invalid sign-in details'});
+          return;
+        }
+        final users = await db.query('users',
+          where: 'username=? AND is_active=1',
+          whereArgs: [username], limit: 1);
+        if (users.isEmpty) {
+          failures.add(now);
+          _employeeLoginFailures[deviceId] = failures;
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'Invalid username or password, or account disabled'});
+          return;
+        }
+        final employee = users.first;
+        final passwordHash = employee['password_hash'] as String? ?? '';
+        final passwordSalt = employee['password_salt'] as String? ?? '';
+        final validPassword = await PasswordSecurity.verify(
+          password: password, storedHash: passwordHash,
+          storedSalt: passwordSalt,
+        );
+        if (!validPassword) {
+          failures.add(now);
+          _employeeLoginFailures[deviceId] = failures;
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'Invalid username or password, or account disabled'});
+          return;
+        }
+
+        // Do not create or restore a local user session on the client.
+        // The host issues a random, expiring session and stores only its hash.
+        final sessionToken = _randomHex(32);
+        final sessionExpiry = now.add(const Duration(hours: 12));
+        await db.insert('sync_employee_sessions', {
+          'token_hash': _hash(sessionToken),
+          'device_id': deviceId,
+          'user_id': employee['id'],
+          'password_hash_snapshot': passwordHash,
+          'created_at': now.toIso8601String(),
+          'expires_at': sessionExpiry.toIso8601String(),
+        });
+        _employeeLoginFailures.remove(deviceId);
+        await db.update('sync_devices', {
+          'last_seen_at': now.toIso8601String(),
+        }, where: 'device_id=?', whereArgs: [deviceId]);
+        await _reply(request, HttpStatus.ok, {
+          'status': 'authenticated',
+          'session_token': sessionToken,
+          'expires_at': sessionExpiry.toIso8601String(),
+          'employee': {
+            'id': employee['id'],
+            'username': employee['username'],
+            'full_name': employee['full_name'],
+            'role_id': employee['role_id'],
+            'department_id': employee['department_id'],
+          },
+        });
+        return;
+      }
+      if (request.method == 'GET' && request.uri.path == '/v1/employee-session') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final deviceToken = authorization.startsWith('Bearer ')
+            ? authorization.substring(7) : '';
+        final employeeAuthorization =
+            request.headers.value('x-employee-session') ?? '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=? AND status=?',
+          whereArgs: [deviceId, 'approved'], limit: 1);
+        if (devices.isEmpty || !_constantTimeEquals(
+          devices.first['token_hash'] as String, _hash(deviceToken),
+        )) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved paired device authentication required'});
+          return;
+        }
+        final sessions = await db.rawQuery("""
+          SELECT s.expires_at,u.id,u.username,u.full_name,u.role_id,u.department_id
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=?
+            AND s.expires_at>? AND u.is_active=1
+            AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [_hash(employeeAuthorization), deviceId, DateTime.now().toUtc().toIso8601String()]);
+        if (sessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'status': 'session_expired'});
+          return;
+        }
+        await _reply(request, HttpStatus.ok, {
+          'status': 'authenticated',
+          'expires_at': sessions.first['expires_at'],
+          'employee': {
+            'id': sessions.first['id'],
+            'username': sessions.first['username'],
+            'full_name': sessions.first['full_name'],
+            'role_id': sessions.first['role_id'],
+            'department_id': sessions.first['department_id'],
+          },
+        });
+        return;
+      }
+      if (request.method == 'POST' && request.uri.path == '/v1/employee-logout') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final deviceToken = authorization.startsWith('Bearer ')
+            ? authorization.substring(7) : '';
+        final employeeAuthorization =
+            request.headers.value('x-employee-session') ?? '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=? AND status=?',
+          whereArgs: [deviceId, 'approved'], limit: 1);
+        if (devices.isEmpty || !_constantTimeEquals(
+          devices.first['token_hash'] as String, _hash(deviceToken),
+        )) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved paired device authentication required'});
+          return;
+        }
+        await db.delete('sync_employee_sessions',
+          where: 'token_hash=? AND device_id=?',
+          whereArgs: [_hash(employeeAuthorization), deviceId]);
+        await _reply(request, HttpStatus.ok, {'status': 'signed_out'});
         return;
       }
       if (request.method == 'GET' && request.uri.path == '/v1/catalog/snapshot') {
@@ -1113,6 +1276,112 @@ class DeviceSyncService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Authenticates an employee against the host users table over pinned TLS.
+  /// The password is never persisted; only the host-issued session token is
+  /// stored in platform secure storage.
+  Future<Map<String,Object?>> authenticateEmployeeWithHost({
+    required String username,
+    required String password,
+  }) async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    if (host == null || deviceId == null || deviceToken == null) {
+      throw StateError('This device is not paired with a warehouse host');
+    }
+    if (username.trim().isEmpty || password.isEmpty) {
+      throw ArgumentError('Username and password are required');
+    }
+    final uri = (await _localHostUri(host)).replace(path: '/v1/employee-login');
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
+    try {
+      final request = await client.postUrl(uri);
+      request.headers.contentType = ContentType.json;
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      request.write(jsonEncode({'username': username.trim(), 'password': password}));
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (decoded is! Map<String,dynamic> ||
+          response.statusCode != HttpStatus.ok ||
+          decoded['status'] != 'authenticated' ||
+          decoded['session_token'] is! String ||
+          decoded['employee'] is! Map) {
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw StateError(message ?? 'Host employee authentication failed');
+      }
+      final sessionToken = decoded['session_token'] as String;
+      if (sessionToken.length < 32) {
+        throw StateError('Host returned an invalid employee session');
+      }
+      await _storage.write(
+        key: 'wms_sync_employee_session_token', value: sessionToken,
+      );
+      return Map<String,Object?>.from(decoded['employee'] as Map);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Checks the host-issued employee session; no local user database is used.
+  Future<Map<String,Object?>> restoreHostEmployeeSession() async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final sessionToken = await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        sessionToken == null) {
+      throw StateError('No active host employee session');
+    }
+    final uri = (await _localHostUri(host)).replace(path: '/v1/employee-session');
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      request.headers.set('x-employee-session', sessionToken);
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String,dynamic> ||
+          decoded['status'] != 'authenticated' ||
+          decoded['employee'] is! Map) {
+        await _storage.delete(key: 'wms_sync_employee_session_token');
+        throw StateError('Host employee session is expired or revoked');
+      }
+      return Map<String,Object?>.from(decoded['employee'] as Map);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> logoutEmployeeFromHost() async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final sessionToken = await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host != null && deviceId != null && deviceToken != null &&
+        sessionToken != null) {
+      final uri = (await _localHostUri(host)).replace(path: '/v1/employee-logout');
+      final client = _newPinnedLocalClient(await _requiredClientFingerprint());
+      try {
+        final request = await client.postUrl(uri);
+        request.headers.contentType = ContentType.json;
+        request.headers.set('x-device-id', deviceId);
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+        request.headers.set('x-employee-session', sessionToken);
+        final response = await request.close();
+        await response.drain<void>();
+        if (response.statusCode != HttpStatus.ok) {
+          throw StateError('Host employee logout failed');
+        }
+      } finally {
+        client.close(force: true);
+      }
+    }
+    await _storage.delete(key: 'wms_sync_employee_session_token');
   }
 
   Future<Map<String,Object?>> checkClientStatus() async {
