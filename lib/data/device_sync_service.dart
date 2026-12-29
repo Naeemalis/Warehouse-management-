@@ -28,20 +28,23 @@ class DeviceSyncService {
     ..connectionTimeout = const Duration(seconds: 15)
     ..maxConnectionsPerHost = 4;
 
-  /// Migrates a previously paired local HTTPS URL to direct local HTTP.
-  /// Device tokens remain unchanged, so existing approved phones do not need
-  /// to be enrolled again after the certificate-free update.
+  /// Client transport is deliberately fail-closed until the host has a
+  /// provisioned TLS certificate and a verified trust/pinning workflow.
+  /// Never downgrade a saved HTTPS endpoint to cleartext HTTP.
   Future<Uri> _localHostUri(String savedHost) async {
-    var uri = Uri.parse(savedHost);
-    if (uri.scheme == 'https' && uri.port == port) {
-      uri = uri.replace(scheme: 'http');
-      await _storage.write(key: 'wms_sync_host', value: uri.toString());
-      await _storage.delete(key: 'wms_sync_host_fingerprint');
+    final uri = Uri.tryParse(savedHost);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.port != port || uri.userInfo.isNotEmpty ||
+        uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
+      throw StateError(
+        'Secure device transport is not configured. HTTP is disabled; '
+        'pairing and synchronization require verified HTTPS.',
+      );
     }
-    if (uri.scheme != 'http' || uri.host.isEmpty || uri.port != port) {
-      throw StateError('Saved host must be a local http://IP:$port address');
-    }
-    return uri;
+    throw StateError(
+      'Verified HTTPS transport is not implemented yet. '
+      'No device credentials or business data were sent.',
+    );
   }
 
   bool _constantTimeEquals(String a, String b) {
@@ -54,6 +57,13 @@ class DeviceSyncService {
   }
 
   Future<String> startHost() async {
+    // The current server is HttpServer (cleartext HTTP). Refuse to expose
+    // pairing codes, bearer tokens, or warehouse data until TLS is implemented.
+    throw StateError(
+      'Secure host transport is not available yet. '
+      'The HTTP pairing server is intentionally disabled.',
+    );
+    // ignore: dead_code
     if (_server != null) return _pairingCode!;
     final savedHost = await _storage.read(key: 'wms_sync_host');
     if (savedHost != null) {
@@ -365,10 +375,14 @@ class DeviceSyncService {
   }) async {
     final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.scheme != 'http' || uri.host.isEmpty || uri.port != port ||
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.port != port ||
         uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
-      throw ArgumentError('Host must use local http://IP:8787');
+      throw ArgumentError('A verified https:// host endpoint is required; cleartext HTTP is disabled.');
     }
+    throw StateError(
+      'Verified HTTPS enrollment is not implemented yet. '
+      'The pairing code and device credentials were not transmitted.',
+    );
     if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
     final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
     final client = _newLocalClient();
