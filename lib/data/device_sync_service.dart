@@ -28,6 +28,14 @@ class DeviceSyncService {
     ..connectionTimeout = const Duration(seconds: 15)
     ..maxConnectionsPerHost = 4;
 
+  Future<void> _requireSecureTransport() async {
+    throw StateError(
+      'Verified HTTPS transport is not implemented yet. '
+      'Pairing and synchronization remain disabled; no credentials or '
+      'business data were transmitted.',
+    );
+  }
+
   /// Client transport is deliberately fail-closed until the host has a
   /// provisioned TLS certificate and a verified trust/pinning workflow.
   /// Never downgrade a saved HTTPS endpoint to cleartext HTTP.
@@ -59,11 +67,7 @@ class DeviceSyncService {
   Future<String> startHost() async {
     // The current server is HttpServer (cleartext HTTP). Refuse to expose
     // pairing codes, bearer tokens, or warehouse data until TLS is implemented.
-    throw StateError(
-      'Secure host transport is not available yet. '
-      'The HTTP pairing server is intentionally disabled.',
-    );
-    // ignore: dead_code
+    await _requireSecureTransport();
     if (_server != null) return _pairingCode!;
     final savedHost = await _storage.read(key: 'wms_sync_host');
     if (savedHost != null) {
@@ -379,10 +383,7 @@ class DeviceSyncService {
         uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
       throw ArgumentError('A verified https:// host endpoint is required; cleartext HTTP is disabled.');
     }
-    throw StateError(
-      'Verified HTTPS enrollment is not implemented yet. '
-      'The pairing code and device credentials were not transmitted.',
-    );
+    await _requireSecureTransport();
     if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
     final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
     final client = _newLocalClient();
