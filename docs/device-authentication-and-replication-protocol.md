@@ -28,8 +28,9 @@ The login attempt throttle currently lives in host process memory and resets whe
 ## Still not implemented
 
 - The paired-device startup gate now displays a remote employee sign-in form after device approval, restores an existing host session, and supports host logout. After successful authentication it deliberately remains on the gate and clearly blocks local business screens.
-- Existing business screens still use `WmsDatabase.instance.database`. The remote employee session is not yet enforced by catalog, invoice, stock, cashbox, finance, or other business endpoints; those operations must remain blocked on clients.
-- Remote versions of the warehouse repositories/screens, full operational command replication, idempotency, lease/fencing, and safe authority transfer.
+- Existing business screens still use `WmsDatabase.instance.database`. The catalog snapshot and generic replica change/ack routes now require both an approved device bearer token and a valid host employee session (active account, unexpired session, unchanged password hash). Invoice, stock, cashbox, finance, and mutation endpoints/repositories are not implemented for remote clients; those operations must remain blocked.
+- A read-only remote catalog repository/screen that consumes the protected snapshot without opening or mutating a local warehouse database. The current `syncCatalogFromHost` local-import path remains explicitly disabled by `_requireHostBackedBusinessRepositories`.
+- Remote invoice, stock, cashbox, and finance repositories/screens; full operational command replication, idempotency, lease/fencing, and safe authority transfer.
 - Automated integration tests for the new HTTP authentication endpoints, three-device physical acceptance tests, and Android/Windows host-client cross-platform tests.
 
 Therefore the branch now contains the host authentication and session API, but the joining device is **not yet a production-ready remote WMS client**. Do not enable local `AuthGate`, `FirstRunSetupGate`, or any local business screen on a client. Do not claim live shared operations until remote repositories and authorization checks are complete.
