@@ -12,7 +12,6 @@ class InstallationModeGate extends StatefulWidget {
     required this.isPairedClient,
     required this.language,
     required this.onLanguage,
-    required this.onHostReady,
     required this.child,
   });
 
@@ -20,7 +19,6 @@ class InstallationModeGate extends StatefulWidget {
   final bool isPairedClient;
   final String language;
   final ValueChanged<String> onLanguage;
-  final VoidCallback onHostReady;
   final Widget child;
 
   @override
@@ -59,7 +57,6 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       await DailyBackupService.initialize();
-      widget.onHostReady();
       if (mounted) setState(() => _hostSelected = true);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
