@@ -219,3 +219,13 @@ Do not remove, migrate, overwrite, or recreate an existing user's database as pa
 - The application interface language is a device-local presentation preference. A client may choose Arabic, English, or French for its own interface without changing the host's organization settings or the interface language on other devices. The preference is persisted locally in platform secure storage under a device-specific key, independently of the warehouse database. The app loads this local preference on startup; changing it does not update the host's organization language setting.
 - The client's locally selected interface language must not be mistaken for an organization-wide setting. Currency, country, and organization identity remain host-controlled.
 - Current implementation status: the fresh-install client-choice screen now explains these rules and explicitly states that client pairing and host-side employee authentication are not yet available. The UI clarification and local per-device language persistence are implemented. This does not implement remote authentication, remote data access, or live synchronization.
+
+
+### Fail-closed implementation update (2026-12-29)
+
+- The current cleartext HTTP host listener is now disabled at `DeviceSyncService.startHost()`.
+- Enrollment rejects HTTP and is blocked before any pairing payload is sent. Client synchronization is blocked until a verified HTTPS transport is implemented; the previous HTTPS-to-HTTP downgrade has been removed.
+- Startup checks the secure-storage host marker before opening an existing local database. A previously paired client does not open or migrate its legacy local warehouse database; the file is preserved.
+- This deliberately makes client pairing and synchronization unavailable for now. It prevents credential leakage and accidental use of a second local ledger; it does not yet deliver TLS, remote employee login, remote repositories, or live synchronization.
+- The remaining implementation order is: provision and pin a host certificate; implement authenticated TLS on Android and Windows; verify host identity during QR bootstrap; then implement host-side employee authentication and remote data APIs. Only after integration tests should the fail-closed guards be replaced.
+
