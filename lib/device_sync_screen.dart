@@ -68,6 +68,14 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
 
   Future<void> _importHostCertificate() async {
     if (busy) return;
+    if (service.isHosting) {
+      setState(() => status = tr(
+        'أوقف خادم المضيف قبل استبدال الشهادة.',
+        'Stop the host server before replacing its certificate.',
+        'Arrêtez le serveur hôte avant de remplacer son certificat.',
+      ));
+      return;
+    }
     setState(() { busy = true; status = ''; });
     try {
       final certificatePick = await FilePicker.platform.pickFiles(
