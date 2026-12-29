@@ -198,6 +198,9 @@ class DeviceSyncService {
       throw StateError('Import a TLS certificate and private key before starting the host.');
     }
     final tlsContext = await _hostSecurityContext();
+    // Re-validate certificate/key correspondence and local TLS handshake on
+    // every host start; do not rely only on the earlier import-time check.
+    await _verifyHostTlsPair(tlsContext, fingerprint);
     final code = (Random.secure().nextInt(900000) + 100000).toString();
     await _storage.write(key: 'wms_sync_pairing_code', value: code);
     try {
