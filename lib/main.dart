@@ -577,11 +577,6 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
     await localPreferences.write(key: 'wms_ui_language', value: value);
   }
 
-  void _onHostReady() {
-    // The organization setup flow persists its initial language separately.
-    // Later interface-language changes remain local to this device.
-  }
-
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -609,7 +604,6 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
       isPairedClient: widget.isPairedClient,
       language: locale.languageCode,
       onLanguage: _changeLanguage,
-      onHostReady: _onHostReady,
       child: FirstRunSetupGate(
         language: locale.languageCode,
         onLanguage: _changeLanguage,
