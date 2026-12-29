@@ -59,7 +59,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 49,
+      version: 50,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -446,6 +446,16 @@ class WmsDatabase {
             'label_ar': 'إدارة المنتجات',
             'module': 'المنتجات',
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+        if (oldVersion < 50) {
+          await db.execute('''CREATE TABLE IF NOT EXISTS sync_request_idempotency (
+            device_id TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            actor_user_id INTEGER NOT NULL,
+            response_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY(device_id,idempotency_key)
+          )''');
         }
 
       },
