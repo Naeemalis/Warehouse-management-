@@ -42,7 +42,9 @@ These tests apply to the host-authoritative product management flow on
 4. Add a new unit and verify it receives a new stable `sync_uid`.
 5. Remove a unit and verify its existing row is deactivated rather than physically deleted.
 6. Change aliases and verify the refreshed catalog contains the new alias set.
-7. Verify the product's stable `sync_uid` remains unchanged.
+7. Change the selected purchase unit to another existing unit and verify the update succeeds
+   regardless of the incoming unit order, with exactly one active purchase unit.
+8. Verify the product's stable `sync_uid` remains unchanged.
 
 ## Deactivation and history
 
@@ -58,6 +60,11 @@ These tests apply to the host-authoritative product management flow on
 3. Verify the host returns the original response and does not duplicate the product,
    units, aliases, audit entry, or catalog changes.
 4. Verify the client reuses the same idempotency key for its one automatic transport retry.
+5. Reuse an idempotency key with a different payload, action, product identity, or employee
+   on the same device; verify the host returns HTTP 409 and performs no second mutation.
+6. Verify a retry with the original actor and identical request returns the original response.
+7. Verify the idempotency fingerprint column is present after upgrading an existing
+   version-50 host database to version 51.
 
 ## Client isolation and scope
 
