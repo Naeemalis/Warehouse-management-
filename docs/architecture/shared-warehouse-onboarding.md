@@ -211,3 +211,11 @@ Implementation must proceed in gated stages:
 6. Run Android-host/Windows-client and Windows-host/Android-client acceptance tests, including denied credentials, revoked devices, network loss, retries, concurrent requests, and restart recovery.
 
 Do not remove, migrate, overwrite, or recreate an existing user's database as part of the onboarding change. Do not expose client mode as production-ready until the client business screens use the host API and both host-platform directions pass integration tests.
+
+### Organization settings inheritance and per-device language
+
+- The host is the sole source of truth for the organization name, country, currency code, currency precision, and organization profile.
+- A joining client must not display or require the first-run organization setup wizard. After secure enrollment and host authentication are implemented, it must read the organization settings from the host.
+- The application interface language is a device-local presentation preference. A client may choose Arabic, English, or French for its own interface without changing the host's organization settings or the interface language on other devices.
+- The client's locally selected interface language must not be mistaken for an organization-wide setting. Currency, country, and organization identity remain host-controlled.
+- Current implementation status: the fresh-install client-choice screen now explains these rules and explicitly states that client pairing and host-side employee authentication are not yet available. This is UI clarification only; it does not implement remote authentication, remote data access, or live synchronization.
