@@ -12,14 +12,27 @@ The feature branch now has a TLS-protected device-enrollment transport and a hos
 - On application startup, a device with a saved host marker skips local database opening and the organization setup wizard. It automatically contacts the host over pinned HTTPS before offering the next stage. If the host cannot be reached, it remains blocked and does not fall back to a local database.
 - A new host installation explicitly creates its own SQLite warehouse database before organization setup and first-administrator creation. Existing installations with a database continue to use that database as their host/standalone workspace.
 
+## Employee authentication status
+
+Host-side employee authentication and host-issued sessions have now been added to the feature branch:
+
+- `POST /v1/employee-login` accepts credentials only from a device whose pairing token is valid and whose device status is `approved`. It verifies the employee against the host's `users` table using the existing `PasswordSecurity.verify` implementation.
+- The host returns only the employee's non-secret identity fields and a cryptographically random 12-hour session token. The host stores only the token hash in `sync_employee_sessions`.
+- `GET /v1/employee-session` validates the device token, employee session, expiry, active account state, and password-hash snapshot. Password reset or account deactivation therefore invalidates the session.
+- `POST /v1/employee-logout` revokes the matching host session.
+- The client service methods `authenticateEmployeeWithHost`, `restoreHostEmployeeSession`, and `logoutEmployeeFromHost` use the pinned HTTPS client. The employee password is not persisted; only the host-issued session token is stored in platform secure storage.
+- Existing databases are migrated from schema version 47 to 48 without replacing warehouse data. New databases create the same session table.
+
+The login attempt throttle currently lives in host process memory and resets when the host process restarts. It is a basic abuse limiter, not a persistent lockout policy.
+
 ## Still not implemented
 
-- Employee login against the host's `users` table and host-issued employee sessions.
-- Remote versions of the warehouse repositories/screens. Most existing business screens still call `WmsDatabase.instance.database`; they cannot safely be exposed to a client until those calls are routed to the host.
-- Full stock, invoice, cashbox, finance and operational command replication, idempotency, lease/fencing, and safe authority transfer.
-- Three-device physical acceptance tests and Android/Windows host-client cross-platform tests.
+- The paired-device startup gate is not yet wired to a remote employee login screen or to restoration/logout UI. The existing local `AuthGate` must remain disabled for paired clients.
+- Existing business screens still use `WmsDatabase.instance.database`. The remote employee session is not yet enforced by catalog, invoice, stock, cashbox, finance, or other business endpoints; those operations must remain blocked on clients.
+- Remote versions of the warehouse repositories/screens, full operational command replication, idempotency, lease/fencing, and safe authority transfer.
+- Automated integration tests for the new HTTP authentication endpoints, three-device physical acceptance tests, and Android/Windows host-client cross-platform tests.
 
-Therefore TLS-protected device enrollment is implemented in the branch, but the joining device is **not yet a production-ready remote WMS client**. Do not enable local `AuthGate`, `FirstRunSetupGate`, or any local business screen on a client. Do not claim host-side employee authentication or live shared operations until their server APIs and client repositories are complete.
+Therefore the branch now contains the host authentication and session API, but the joining device is **not yet a production-ready remote WMS client**. Do not enable local `AuthGate`, `FirstRunSetupGate`, or any local business screen on a client. Do not claim live shared operations until remote repositories and authorization checks are complete.
 
 The old `HttpServer.bind` and HTTP QR paths remain in the file history only; the active host start path uses `bindSecure`, and the active QR uses HTTPS plus the certificate fingerprint.
 
@@ -36,7 +49,7 @@ Design specification only. This document does not claim that secure multi-device
 
 The active host listener is now `HttpServer.bindSecure`. The active NWM5 QR contains an HTTPS endpoint, a short-lived pairing code, and the host certificate SHA-256 fingerprint. The joining client disables system trust roots and accepts only the exact pinned certificate DER fingerprint while checking certificate validity dates. No HTTP fallback or HTTPS-to-HTTP downgrade remains.
 
-This secures the transport used for device enrollment and device-status checks. It does **not** yet provide mutual device-key authentication, employee login, host-issued employee sessions, remote business repositories, or full live replication. Do not transmit employee usernames/passwords until host-side employee authentication and remote session issuance have been implemented, reviewed, and tested over this pinned channel.
+This secures device enrollment, device-status checks, and the newly added employee-login/session endpoints over pinned HTTPS. It does not yet provide mutual device-key authentication, employee-session enforcement on business endpoints, remote business repositories, or full live replication. The new authentication API still requires automated integration and physical-device validation before production release.
 
 The Ed25519 identity helper is still not wired into the registration/status routes. Device bearer-token authentication remains the application-level device credential. A checksum detects accidental corruption; it does not provide confidentiality or authenticate the sender. The local secure-storage pairing marker is a startup safety interlock, not a cryptographic proof that a database belongs to the genuine primary device.
 
