@@ -910,6 +910,59 @@ class DeviceSyncService {
     }
   }
 
+  Future<Map<String,Object?>> _mutateRemoteProduct(
+    String method, String path, Map<String,Object?> payload,
+  ) async {
+    final host=await _storage.read(key:'wms_sync_host');
+    final device=await _storage.read(key:'wms_sync_device_id');
+    final token=await _storage.read(key:'wms_sync_device_token');
+    final employee=await _storage.read(key:'wms_sync_employee_session_token');
+    if(host==null||device==null||token==null||employee==null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+    final uri=(await _localHostUri(host)).replace(path:path);
+    final client=_newPinnedLocalClient(await _requiredClientFingerprint());
+    try {
+      final request=await client.openUrl(method,uri);
+      request.headers.contentType=ContentType.json;
+      request.headers.set('x-device-id',device);
+      request.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
+      request.headers.set('x-employee-session',employee);
+      request.headers.set('idempotency-key',_randomHex(16));
+      if(payload.isNotEmpty) request.write(jsonEncode(payload));
+      final response=await request.close();
+      final decoded=jsonDecode(await utf8.decoder.bind(response).join());
+      if(response.statusCode!=HttpStatus.ok||decoded is! Map<String,dynamic>) {
+        if(response.statusCode==HttpStatus.unauthorized) {
+          await _storage.delete(key:'wms_sync_employee_session_token');
+        }
+        throw StateError(decoded is Map?decoded['error']?.toString()??'Product operation failed':'Product operation failed');
+      }
+      return Map<String,Object?>.from(decoded);
+    } finally {
+      client.close(force:true);
+    }
+  }
+
+  Future<Map<String,Object?>> createRemoteProduct(Map<String,Object?> product) =>
+      _mutateRemoteProduct('POST','/v1/products',product);
+
+  Future<Map<String,Object?>> updateRemoteProduct(
+    String productSyncUid, Map<String,Object?> product,
+  ) {
+    if(!RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(productSyncUid)) {
+      throw ArgumentError('Invalid product sync identity');
+    }
+    return _mutateRemoteProduct('PUT','/v1/products/$productSyncUid',product);
+  }
+
+  Future<Map<String,Object?>> deactivateRemoteProduct(String productSyncUid) {
+    if(!RegExp(r'^[a-fA-F0-9]{32}$').hasMatch(productSyncUid)) {
+      throw ArgumentError('Invalid product sync identity');
+    }
+    return _mutateRemoteProduct('POST','/v1/products/$productSyncUid/deactivate',{});
+  }
+
   /// Pulls the approved product catalog from the authoritative host.
   /// Local integer IDs are never copied; stable sync_uid values map records.
   Future<int> syncCatalogFromHost() async {
