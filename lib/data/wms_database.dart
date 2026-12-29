@@ -637,6 +637,14 @@ class WmsDatabase {
       entity_id INTEGER NOT NULL, action TEXT NOT NULL, actor_id INTEGER,
       details TEXT, created_at TEXT NOT NULL
     )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS sync_request_idempotency (
+      device_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      actor_user_id INTEGER NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY(device_id,idempotency_key)
+    )''');
     await db.execute('''CREATE TABLE customer_payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
