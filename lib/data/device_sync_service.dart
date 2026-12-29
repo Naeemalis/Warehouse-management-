@@ -544,6 +544,25 @@ class DeviceSyncService {
           await _reply(request, HttpStatus.forbidden, {'error': 'Approved device authentication required'});
           return;
         }
+        final employeeSessionToken =
+            request.headers.value('x-employee-session') ?? '';
+        final employeeSessions = await db.rawQuery("""
+          SELECT s.token_hash
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=?
+            AND s.expires_at>? AND u.is_active=1
+            AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [
+          _hash(employeeSessionToken), deviceId,
+          DateTime.now().toUtc().toIso8601String(),
+        ]);
+        if (employeeSessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
         final products = await db.query('products',
           where: "is_active=1 AND approval_status='approved'",
           orderBy: 'sync_uid');
@@ -585,6 +604,25 @@ class DeviceSyncService {
           await _reply(request, HttpStatus.forbidden, {'error': 'Approved device authentication required'});
           return;
         }
+        final employeeSessionToken =
+            request.headers.value('x-employee-session') ?? '';
+        final employeeSessions = await db.rawQuery("""
+          SELECT s.token_hash
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=?
+            AND s.expires_at>? AND u.is_active=1
+            AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [
+          _hash(employeeSessionToken), deviceId,
+          DateTime.now().toUtc().toIso8601String(),
+        ]);
+        if (employeeSessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
         final after = int.tryParse(request.uri.queryParameters['after'] ?? '') ?? 0;
         final requestedLimit = int.tryParse(request.uri.queryParameters['limit'] ?? '') ?? 200;
         if (after < 0) {
@@ -623,6 +661,25 @@ class DeviceSyncService {
         if (devices.isEmpty || devices.first['status'] != 'approved' ||
             !_constantTimeEquals(devices.first['token_hash'] as String, _hash(bearer))) {
           await _reply(request, HttpStatus.forbidden, {'error': 'Approved device authentication required'});
+          return;
+        }
+        final employeeSessionToken =
+            request.headers.value('x-employee-session') ?? '';
+        final employeeSessions = await db.rawQuery("""
+          SELECT s.token_hash
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=?
+            AND s.expires_at>? AND u.is_active=1
+            AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [
+          _hash(employeeSessionToken), deviceId,
+          DateTime.now().toUtc().toIso8601String(),
+        ]);
+        if (employeeSessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
           return;
         }
         final body = await _readBody(request);
