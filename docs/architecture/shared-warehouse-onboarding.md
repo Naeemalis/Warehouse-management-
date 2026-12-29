@@ -6,30 +6,29 @@ NaeemSoft-WMS serves one organization and one warehouse database. Each employee 
 
 The organization profile, invoices, products, suppliers, customers, and stock balances are shared. Users and devices remain separately identifiable.
 
-## First-launch flow
+## First-launch and application-start flow
 
-### New main device / first organization
+The first-run choice determines whether this device owns a warehouse database or joins the existing host. These are distinct paths and must never be conflated.
 
-1. Show one account screen with two explicit actions: Create account and Sign in to an existing account.
-2. Creating the first account creates the initial organization administrator on the main device.
-3. After successful account creation, show the organization setup wizard:
-   - application language (Arabic, English, French)
-   - country
-   - currency and minor-unit precision
-   - organization name
-   - logo, phone, email, city, area, and address
-4. Mark the organization setup complete only after all required settings have been saved successfully.
-5. Initialize/verify the main-device role and local database, then open the warehouse workspace.
+### Create an account for the first time — this device becomes the host
 
-### Existing account
+1. The user selects **Create account / First-time registration**.
+2. The application creates the warehouse SQLite database on this device only. This device becomes the host and the source of truth for the organization.
+3. The organization setup wizard saves language seed, country, currency and organization profile into this host database.
+4. The first administrator account is created in this same host database.
+5. The host opens the warehouse workspace. Its database is not copied to or independently recreated on client devices.
 
-1. Authenticate the account.
-2. Determine whether this device is the registered main device or an additional device.
-3. Main device: continue without pairing.
-4. Additional device: require an approved pairing with the main device before accessing organization data.
-5. Load the authenticated user's permissions and open the same warehouse workspace.
+### Sign in with an existing account — this device becomes a client
 
-The login form is shared. Device pairing is a background prerequisite/state, not a separate employee login identity.
+1. Before showing employee login, the application connects to the host invitation (scan the host QR), checks the host certificate fingerprint, and completes device enrollment over pinned HTTPS.
+2. On every later startup, the client automatically reconnects to the saved host and verifies the host/device state before showing employee login.
+3. Employee authentication must be performed by the host against its existing `users` table. Employee accounts and password hashes are not created, copied, or stored in a client warehouse database.
+4. The client reads organization settings, permissions, and business data from the host. A client must not open the first-run organization wizard or create a local WMS database.
+5. If the host is unavailable, the client remains at the connection screen. It must not fall back to a locally created or stale warehouse database.
+
+### Current implementation boundary
+
+The feature branch implements separate host/client onboarding, TLS certificate import and pinning, NWM5 QR enrollment, and client startup blocking of local database access. Host-side employee login/session issuance and remote repositories for all WMS modules are still pending. Until those are implemented and tested, an enrolled client remains at the host-connection/approval gate and must not enter the local `AuthGate` or local business workspace.
 
 ## Shared warehouse invariants
 
@@ -218,14 +217,14 @@ Do not remove, migrate, overwrite, or recreate an existing user's database as pa
 - A joining client must not display or require the first-run organization setup wizard. After secure enrollment and host authentication are implemented, it must read the organization settings from the host.
 - The application interface language is a device-local presentation preference. A client may choose Arabic, English, or French for its own interface without changing the host's organization settings or the interface language on other devices. The preference is persisted locally in platform secure storage under a device-specific key, independently of the warehouse database. The app loads this local preference on startup; changing it does not update the host's organization language setting.
 - The client's locally selected interface language must not be mistaken for an organization-wide setting. Currency, country, and organization identity remain host-controlled.
-- Current implementation status: the fresh-install client-choice screen now explains these rules and explicitly states that client pairing and host-side employee authentication are not yet available. The UI clarification and local per-device language persistence are implemented. This does not implement remote authentication, remote data access, or live synchronization.
+- Current implementation status: a fresh client can scan a TLS-pinned host QR and enroll without creating a local warehouse database. A previously paired client reconnects to the host at startup. Host-side employee login, remote business repositories, and live shared operations are still pending.
 
 
-### Fail-closed implementation update (2026-12-29)
+### TLS enrollment and fail-closed business-data boundary (2026-12-29)
 
-- The current cleartext HTTP host listener is now disabled at `DeviceSyncService.startHost()`.
-- Enrollment rejects HTTP and is blocked before any pairing payload is sent. Client synchronization is blocked until a verified HTTPS transport is implemented; the previous HTTPS-to-HTTP downgrade has been removed.
-- Startup checks the secure-storage host marker before opening an existing local database. A previously paired client does not open or migrate its legacy local warehouse database; the file is preserved.
-- This deliberately makes client pairing and synchronization unavailable for now. It prevents credential leakage and accidental use of a second local ledger; it does not yet deliver TLS, remote employee login, remote repositories, or live synchronization.
-- The remaining implementation order is: provision and pin a host certificate; implement authenticated TLS on Android and Windows; verify host identity during QR bootstrap; then implement host-side employee authentication and remote data APIs. Only after integration tests should the fail-closed guards be replaced.
+- The active host path uses `HttpServer.bindSecure` and stores the TLS certificate/private key in platform secure storage.
+- The client accepts only the certificate fingerprint carried by the NWM5 host QR; HTTP is rejected and no HTTPS-to-HTTP downgrade exists.
+- A joining client stores its host identity and device credential in secure storage without opening or creating a local warehouse database.
+- A previously paired client automatically checks the host over pinned HTTPS at startup. If the host is unavailable, it stays blocked and never opens a local warehouse database.
+- Device enrollment is implemented, but employee authentication at the host and remote WMS business repositories are not. Client business functions remain disabled until the host-side login and each remote module are implemented and tested.
 
