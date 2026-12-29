@@ -102,7 +102,7 @@ class DeviceSyncService {
         final now = DateTime.now().toUtc();
         return host.isNotEmpty &&
             probeServer != null &&
-            peerPort == probeServer!.port &&
+            peerPort == probeServer.port &&
             !now.isBefore(certificate.startValidity.toUtc()) &&
             !now.isAfter(certificate.endValidity.toUtc()) &&
             DeviceTlsFingerprint.matchesDer(certificate.der, normalizedPin);
@@ -119,7 +119,12 @@ class DeviceSyncService {
         await request.response.close();
       });
       final request = await client.getUrl(
-        Uri.https('127.0.0.1', probeServer.port, '/__wms_tls_probe'),
+        Uri(
+          scheme: 'https',
+          host: '127.0.0.1',
+          port: probeServer.port,
+          path: '/__wms_tls_probe',
+        ),
       );
       final response = await request.close();
       await response.drain<void>();
