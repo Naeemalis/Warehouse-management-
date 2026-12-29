@@ -596,13 +596,14 @@ class DeviceSyncService {
       if (deviceToken.length < 32) {
         throw StateError('Host returned an invalid device credential');
       }
+      // Persist the client marker first. If any later secure-storage write
+      // fails, the next startup still fails closed instead of opening a local
+      // warehouse database on a device that has begun host enrollment.
+      await _storage.write(key: 'wms_sync_host', value: normalized);
       await _storage.write(key: _clientFingerprintKey, value: pin);
       await _storage.write(key: 'wms_sync_device_id', value: deviceId);
       await _storage.write(key: 'wms_sync_device_token', value: deviceToken);
       await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
-      // Write the host marker last: startup uses it to prevent opening a
-      // local business database on this enrolled client.
-      await _storage.write(key: 'wms_sync_host', value: normalized);
       return {'status': payload['status'], 'device_id': deviceId};
     } finally {
       client.close(force: true);
