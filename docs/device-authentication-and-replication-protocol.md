@@ -117,7 +117,7 @@ This is a cryptographic building block only. It is **not yet wired into** the NW
 
 ## TLS certificate provisioning
 
-The current implementation automatically generates a dedicated self-signed certificate and private key on a trusted administrative workstation or device with OpenSSL. Keep the private key secret and import both PEM blocks only into the primary phone's TLS setup panel. Example for a one-year local-LAN certificate:
+The current implementation automatically generates a dedicated self-signed certificate and matching private key inside the host application using an elliptic-curve key pair. The private key is kept in platform secure storage and is never exported or manually imported. The QR invitation transfers only the host endpoint, short-lived pairing code, and certificate fingerprint.
 
 ```bash
 openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 365 \\
@@ -129,7 +129,7 @@ The app displays the SHA-256 fingerprint in the pairing QR. Verify that fingerpr
 
 ## Required implementation and test gates
 
-1. Complete certificate lifecycle with optional in-app certificate generation, rotation/revocation UX, and automated tests for certificate/key mismatch, expiry, rotation, invalid fingerprint, and TLS 1.2 negotiation. The current branch has PEM import to secure storage and runtime handshake/pinning checks, but those paths still need CI and physical-device validation.
+1. Complete certificate lifecycle with rotation/revocation UX and automated tests for certificate/key mismatch, expiry, rotation, invalid fingerprint, and TLS 1.2 negotiation. Automatic in-app generation, secure-storage persistence, runtime handshake validation, and QR-based client pinning are implemented; CI and physical-device validation remain required.
 2. Add device-key authentication (mutual TLS or reviewed challenge-signature protocol), request nonces, replay protection, revoked-key enforcement, and negative tests for invalid certificates, invalid signatures, replay, revoked keys, and oversized messages.
 3. Bind primary-admin authority to the primary device key and remove reliance on the local pairing-key heuristic as the security boundary.
 4. Add the signed account-change journal and acknowledgements; prove that failover devices cannot issue account-management commands.
