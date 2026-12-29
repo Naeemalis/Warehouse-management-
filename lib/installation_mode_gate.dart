@@ -9,6 +9,7 @@ class InstallationModeGate extends StatefulWidget {
   const InstallationModeGate({
     super.key,
     required this.hasExistingDatabase,
+    required this.isPairedClient,
     required this.language,
     required this.onLanguage,
     required this.onHostReady,
@@ -16,6 +17,7 @@ class InstallationModeGate extends StatefulWidget {
   });
 
   final bool hasExistingDatabase;
+  final bool isPairedClient;
   final String language;
   final ValueChanged<String> onLanguage;
   final VoidCallback onHostReady;
@@ -31,11 +33,17 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
   bool _clientSelected = false;
   String? _error;
 
+  @override
+  void initState() {
+    super.initState();
+    _clientSelected = widget.isPairedClient;
+  }
+
   String tr(String ar, String en, String fr) =>
       widget.language == 'ar' ? ar : (widget.language == 'fr' ? fr : en);
 
   Future<void> _createHost() async {
-    if (_startingHost) return;
+    if (_startingHost || widget.isPairedClient) return;
     setState(() {
       _startingHost = true;
       _error = null;
@@ -62,7 +70,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.hasExistingDatabase || _hostSelected) return widget.child;
+    if ((widget.hasExistingDatabase && !widget.isPairedClient) || _hostSelected) {
+      return widget.child;
+    }
 
     return Directionality(
       textDirection: widget.language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
@@ -101,7 +111,7 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                       ),
                       const SizedBox(height: 20),
                       FilledButton.icon(
-                        onPressed: _startingHost ? null : _createHost,
+                        onPressed: (_startingHost || widget.isPairedClient) ? null : _createHost,
                         icon: const Icon(Icons.add_business_outlined),
                         label: Text(tr(
                           'التسجيل لأول مرة – إنشاء منشأة جديدة',
@@ -143,9 +153,15 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                         const SizedBox(height: 10),
                         Text(
                           tr(
-                            'لم يتم إنشاء قاعدة بيانات محلية. ربط الجهاز التابع وتسجيل الدخول عبر المضيف غير متاحين بعد؛ يجب أولاً إكمال قناة اتصال مشفّرة والتحقق من حساب الموظف على المضيف. لن نرسل كلمة المرور عبر الاتصال الحالي غير المشفّر.',
-                            'No local business database has been created. Client enrollment and host-side employee authentication are not available yet. An encrypted connection and host-side authentication must be implemented first. Passwords will not be sent over the current unencrypted connection.',
-                            'Aucune base métier locale n’a été créée. L’association du client et l’authentification auprès de l’hôte ne sont pas encore disponibles. Une connexion chiffrée et une authentification côté hôte doivent d’abord être mises en place. Aucun mot de passe ne sera envoyé via la connexion actuelle non chiffrée.',
+                            widget.isPairedClient
+                                ? 'هذا الجهاز مرتبط سابقاً بمضيف، لكن الاتصال الآمن لم يكتمل بعد. تم إيقاف فتح قاعدة البيانات المحلية القديمة حتى لا يعمل الجهاز على بيانات منفصلة أو قديمة. لن تُحذف القاعدة، ولن تُرسل أي كلمة مرور.'
+                                : 'لم يتم إنشاء قاعدة بيانات محلية. ربط الجهاز التابع وتسجيل الدخول عبر المضيف غير متاحين بعد؛ يجب أولاً إكمال قناة اتصال مشفّرة والتحقق من حساب الموظف على المضيف. لن نرسل كلمة المرور عبر الاتصال الحالي غير المشفّر.',
+                            widget.isPairedClient
+                                ? 'This device was previously paired with a host, but secure transport is not ready. Opening its legacy local database is blocked to prevent separate or stale business data. The database is preserved and no password is sent.'
+                                : 'No local business database has been created. Client enrollment and host-side employee authentication are not available yet. An encrypted connection and host-side authentication must be implemented first. Passwords will not be sent over the current unencrypted connection.',
+                            widget.isPairedClient
+                                ? 'Cet appareil était déjà associé à un hôte, mais le transport sécurisé n’est pas prêt. L’ouverture de son ancienne base locale est bloquée afin d’éviter des données métier séparées ou obsolètes. La base est conservée et aucun mot de passe n’est envoyé.'
+                                : 'Aucune base métier locale n’a été créée. L’association du client et l’authentification auprès de l’hôte ne sont pas encore disponibles. Une connexion chiffrée et une authentification côté hôte doivent d’abord être mises en place. Aucun mot de passe ne sera envoyé via la connexion actuelle non chiffrée.',
                           ),
                           style: TextStyle(color: Theme.of(context).colorScheme.error),
                         ),
