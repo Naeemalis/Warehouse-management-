@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
+import 'package:basic_utils/basic_utils.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'device_tls_fingerprint.dart';
@@ -29,6 +30,30 @@ class DeviceSyncService {
   ).map((v) => v.toRadixString(16).padLeft(2, '0')).join();
 
   String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
+
+  /// Creates the host's local TLS identity automatically on first use.
+  /// The private key stays in platform secure storage and is never exported.
+  Future<void> _ensureHostCertificate() async {
+    if (await hasHostCertificate()) return;
+    final keyPair = CryptoUtils.generateEcKeyPair();
+    final privateKey = keyPair.privateKey as ECPrivateKey;
+    final publicKey = keyPair.publicKey as ECPublicKey;
+    final csr = X509Utils.generateEccCsrPem(
+      {'CN': 'NaeemSoft WMS Local Host'},
+      privateKey,
+      publicKey,
+    );
+    final certificatePem = X509Utils.generateSelfSignedCertificate(
+      privateKey,
+      csr,
+      3650,
+    );
+    final privateKeyPem = CryptoUtils.encodeEcPrivateKeyToPem(privateKey);
+    await configureHostCertificate(
+      certificatePem: certificatePem,
+      privateKeyPem: privateKeyPem,
+    );
+  }
 
   HttpClient _newPinnedLocalClient(String expectedFingerprint) {
     final normalizedPin = DeviceTlsFingerprint.normalize(expectedFingerprint);
@@ -175,7 +200,7 @@ class DeviceSyncService {
     final certificate = await _storage.read(key: _hostCertificateKey);
     final privateKey = await _storage.read(key: _hostPrivateKeyKey);
     if (certificate == null || privateKey == null) {
-      throw StateError('Import a TLS certificate and matching private key before starting the host.');
+      throw StateError('The host TLS identity could not be initialized automatically.');
     }
     final context = SecurityContext(withTrustedRoots: false)
       ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2;
@@ -205,9 +230,12 @@ class DeviceSyncService {
     if (savedHost != null) {
       throw StateError('A paired client phone cannot start the warehouse host service');
     }
+    // Provision the local TLS identity automatically; no file import is
+    // required from the administrator.
+    await _ensureHostCertificate();
     final fingerprint = await hostCertificateFingerprint();
-    if (fingerprint == null || !await hasHostCertificate()) {
-      throw StateError('Import a TLS certificate and private key before starting the host.');
+    if (fingerprint == null) {
+      throw StateError('The automatically generated host identity is unavailable.');
     }
     final tlsContext = await _hostSecurityContext();
     // Re-validate certificate/key correspondence and local TLS handshake on
