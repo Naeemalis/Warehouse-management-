@@ -30,7 +30,8 @@ class DeviceSyncService {
 
   HttpClient _newPinnedLocalClient(String expectedFingerprint) {
     final normalizedPin = DeviceTlsFingerprint.normalize(expectedFingerprint);
-    final context = SecurityContext(withTrustedRoots: false);
+    final context = SecurityContext(withTrustedRoots: false)
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2;
     return HttpClient(context: context)
       ..connectionTimeout = const Duration(seconds: 15)
       ..maxConnectionsPerHost = 4
@@ -91,7 +92,9 @@ class DeviceSyncService {
   ) async {
     HttpServer? probeServer;
     final normalizedPin = DeviceTlsFingerprint.normalize(expectedFingerprint);
-    final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
+    final clientContext = SecurityContext(withTrustedRoots: false)
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2;
+    final client = HttpClient(context: clientContext)
       ..connectionTimeout = const Duration(seconds: 8)
       ..badCertificateCallback = (certificate, host, peerPort) {
         final now = DateTime.now().toUtc();
@@ -145,7 +148,8 @@ class DeviceSyncService {
       throw const FormatException('A PEM private key is required');
     }
     final fingerprint = DeviceTlsFingerprint.fromCertificatePem(certificatePem);
-    final context = SecurityContext(withTrustedRoots: false);
+    final context = SecurityContext(withTrustedRoots: false)
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2;
     try {
       context.useCertificateChainBytes(utf8.encode(certificatePem));
       context.usePrivateKeyBytes(utf8.encode(privateKeyPem));
@@ -166,7 +170,8 @@ class DeviceSyncService {
     if (certificate == null || privateKey == null) {
       throw StateError('Import a TLS certificate and matching private key before starting the host.');
     }
-    final context = SecurityContext(withTrustedRoots: false);
+    final context = SecurityContext(withTrustedRoots: false)
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2;
     try {
       context.useCertificateChainBytes(utf8.encode(certificate));
       context.usePrivateKeyBytes(utf8.encode(privateKey));
