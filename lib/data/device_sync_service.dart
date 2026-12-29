@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
+import 'device_tls_fingerprint.dart';
 import 'wms_database.dart';
 
 class DeviceSyncService {
@@ -11,6 +12,9 @@ class DeviceSyncService {
   static final DeviceSyncService instance = DeviceSyncService._();
   static const int port = 8787;
   static const _storage = FlutterSecureStorage();
+  static const _hostCertificateKey = 'wms_tls_host_certificate_pem_v1';
+  static const _hostPrivateKeyKey = 'wms_tls_host_private_key_pem_v1';
+  static const _clientFingerprintKey = 'wms_sync_host_fingerprint';
   HttpServer? _server;
   String? _pairingCode;
   int _pairedDevicesThisSession = 0;
@@ -24,35 +28,99 @@ class DeviceSyncService {
 
   String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
 
-  HttpClient _newLocalClient() => HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15)
-    ..maxConnectionsPerHost = 4;
-
-  Future<void> _requireSecureTransport() async {
-    throw StateError(
-      'Verified HTTPS transport is not implemented yet. '
-      'Pairing and synchronization remain disabled; no credentials or '
-      'business data were transmitted.',
-    );
+  HttpClient _newPinnedLocalClient(String expectedFingerprint) {
+    final normalizedPin = DeviceTlsFingerprint.normalize(expectedFingerprint);
+    final context = SecurityContext(withTrustedRoots: false);
+    return HttpClient(context: context)
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..maxConnectionsPerHost = 4
+      ..badCertificateCallback = (certificate, host, peerPort) {
+        final now = DateTime.now().toUtc();
+        final start = certificate.startValidity.toUtc();
+        final end = certificate.endValidity.toUtc();
+        if (now.isBefore(start) || now.isAfter(end) ||
+            host.isEmpty || peerPort != port) {
+          return false;
+        }
+        return DeviceTlsFingerprint.matchesDer(certificate.der, normalizedPin);
+      };
   }
 
-  /// Client transport is deliberately fail-closed until the host has a
-  /// provisioned TLS certificate and a verified trust/pinning workflow.
-  /// Never downgrade a saved HTTPS endpoint to cleartext HTTP.
+  Future<String> _requiredClientFingerprint() async {
+    final saved = await _storage.read(key: _clientFingerprintKey);
+    if (saved == null) {
+      throw StateError('The host certificate fingerprint is missing. Scan a new trusted host QR code.');
+    }
+    return DeviceTlsFingerprint.normalize(saved);
+  }
+
+  /// Validates a local host endpoint. Cleartext HTTP and downgrade are forbidden.
   Future<Uri> _localHostUri(String savedHost) async {
     final uri = Uri.tryParse(savedHost);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
         uri.port != port || uri.userInfo.isNotEmpty ||
         uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
-      throw StateError(
-        'Secure device transport is not configured. HTTP is disabled; '
-        'pairing and synchronization require verified HTTPS.',
-      );
+      throw StateError('Host must be a valid https:// endpoint on port $port. HTTP is disabled.');
     }
-    throw StateError(
-      'Verified HTTPS transport is not implemented yet. '
-      'No device credentials or business data were sent.',
-    );
+    return uri;
+  }
+
+  Future<bool> hasHostCertificate() async {
+    final certificate = await _storage.read(key: _hostCertificateKey);
+    final privateKey = await _storage.read(key: _hostPrivateKeyKey);
+    return certificate != null && privateKey != null;
+  }
+
+  Future<String?> hostCertificateFingerprint() async {
+    final certificate = await _storage.read(key: _hostCertificateKey);
+    if (certificate == null) return null;
+    return DeviceTlsFingerprint.fromCertificatePem(certificate);
+  }
+
+  /// Stores host TLS material in platform secure storage, never in SQLite or backups.
+  Future<String> configureHostCertificate({
+    required String certificatePem,
+    required String privateKeyPem,
+  }) async {
+    if (certificatePem.length > 16000 || privateKeyPem.length > 16000) {
+      throw ArgumentError('Certificate or private-key PEM is unexpectedly large');
+    }
+    if (!privateKeyPem.contains('-----BEGIN PRIVATE KEY-----') &&
+        !privateKeyPem.contains('-----BEGIN RSA PRIVATE KEY-----') &&
+        !privateKeyPem.contains('-----BEGIN EC PRIVATE KEY-----')) {
+      throw const FormatException('A PEM private key is required');
+    }
+    final fingerprint = DeviceTlsFingerprint.fromCertificatePem(certificatePem);
+    final context = SecurityContext(withTrustedRoots: false);
+    try {
+      context.useCertificateChainBytes(utf8.encode(certificatePem));
+      context.usePrivateKeyBytes(utf8.encode(privateKeyPem));
+    } on TlsException catch (error) {
+      throw FormatException('Invalid TLS certificate/private key: ${error.message}');
+    } on ArgumentError catch (error) {
+      throw FormatException('Invalid TLS certificate/private key: $error');
+    }
+    await _storage.write(key: _hostCertificateKey, value: certificatePem);
+    await _storage.write(key: _hostPrivateKeyKey, value: privateKeyPem);
+    return fingerprint;
+  }
+
+  Future<SecurityContext> _hostSecurityContext() async {
+    final certificate = await _storage.read(key: _hostCertificateKey);
+    final privateKey = await _storage.read(key: _hostPrivateKeyKey);
+    if (certificate == null || privateKey == null) {
+      throw StateError('Import a TLS certificate and matching private key before starting the host.');
+    }
+    final context = SecurityContext(withTrustedRoots: false);
+    try {
+      context.useCertificateChainBytes(utf8.encode(certificate));
+      context.usePrivateKeyBytes(utf8.encode(privateKey));
+    } on TlsException catch (error) {
+      throw StateError('Host TLS material is invalid: ${error.message}');
+    } on ArgumentError catch (error) {
+      throw StateError('Host TLS material is invalid: $error');
+    }
+    return context;
   }
 
   bool _constantTimeEquals(String a, String b) {
@@ -65,18 +133,29 @@ class DeviceSyncService {
   }
 
   Future<String> startHost() async {
-    // The current server is HttpServer (cleartext HTTP). Refuse to expose
-    // pairing codes, bearer tokens, or warehouse data until TLS is implemented.
-    await _requireSecureTransport();
     if (_server != null) return _pairingCode!;
     final savedHost = await _storage.read(key: 'wms_sync_host');
     if (savedHost != null) {
       throw StateError('A paired client phone cannot start the warehouse host service');
     }
+    final fingerprint = await hostCertificateFingerprint();
+    if (fingerprint == null || !await hasHostCertificate()) {
+      throw StateError('Import a TLS certificate and private key before starting the host.');
+    }
+    final tlsContext = await _hostSecurityContext();
     final code = (Random.secure().nextInt(900000) + 100000).toString();
     await _storage.write(key: 'wms_sync_pairing_code', value: code);
-    // Direct local-network HTTP; pairing and device tokens authenticate requests.
-    _server = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: false);
+    try {
+      _server = await HttpServer.bindSecure(
+        InternetAddress.anyIPv4,
+        port,
+        context: tlsContext,
+        shared: false,
+      );
+    } on Object {
+      await _storage.delete(key: 'wms_sync_pairing_code');
+      rethrow;
+    }
     final db = await WmsDatabase.instance.database;
     await db.insert('sync_protocol_state', {
       'state_key': 'replica_mode',
@@ -376,6 +455,7 @@ class DeviceSyncService {
   Future<Map<String,Object?>> registerWithHost({
     required String host, required String pairingCode,
     required String deviceLabel, required String deviceRole,
+    required String certificateFingerprint,
   }) async {
     final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
@@ -383,10 +463,11 @@ class DeviceSyncService {
         uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
       throw ArgumentError('A verified https:// host endpoint is required; cleartext HTTP is disabled.');
     }
-    await _requireSecureTransport();
+    final pin = DeviceTlsFingerprint.normalize(certificateFingerprint);
     if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
+    if (deviceLabel.trim().isEmpty) throw ArgumentError('Device label is required');
     final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
-    final client = _newLocalClient();
+    final client = _newPinnedLocalClient(pin);
     try {
       final request = await client.postUrl(uri.replace(path: '/v1/register'));
       request.headers.contentType = ContentType.json;
@@ -399,15 +480,17 @@ class DeviceSyncService {
       if (response.statusCode != HttpStatus.ok) {
         throw StateError(payload['error']?.toString() ?? 'Pairing failed');
       }
-      await _storage.write(key: 'wms_sync_host', value: normalized);
+      final deviceToken = payload['device_token']?.toString() ?? '';
+      if (deviceToken.length < 32) {
+        throw StateError('Host returned an invalid device credential');
+      }
+      await _storage.write(key: _clientFingerprintKey, value: pin);
       await _storage.write(key: 'wms_sync_device_id', value: deviceId);
-      await _storage.write(key: 'wms_sync_device_token', value: payload['device_token'] as String);
+      await _storage.write(key: 'wms_sync_device_token', value: deviceToken);
       await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
-      final localDb = await WmsDatabase.instance.database;
-      await localDb.insert('sync_protocol_state', {
-        'state_key': 'replica_mode',
-        'state_value': 'client',
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      // Write the host marker last: startup uses it to prevent opening a
+      // local business database on this enrolled client.
+      await _storage.write(key: 'wms_sync_host', value: normalized);
       return {'status': payload['status'], 'device_id': deviceId};
     } finally {
       client.close(force: true);
@@ -424,7 +507,7 @@ class DeviceSyncService {
       throw StateError('This phone is not paired');
     }
     final uri = (await _localHostUri(host)).replace(path: '/v1/catalog/snapshot');
-    final client = _newLocalClient();
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
     try {
       final request = await client.getUrl(uri);
       request.headers.set('x-device-id', deviceId);
@@ -568,7 +651,7 @@ class DeviceSyncService {
         'limit': limit.clamp(1, 500).toString(),
       },
     );
-    final client = _newLocalClient();
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
     try {
       final request = await client.getUrl(uri);
       request.headers.set('x-device-id', deviceId);
@@ -895,7 +978,7 @@ class DeviceSyncService {
       throw StateError('This phone is not paired');
     }
     final uri = (await _localHostUri(host)).replace(path: '/v1/replica/ack');
-    final client = _newLocalClient();
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
     try {
       final request = await client.postUrl(uri);
       request.headers.contentType = ContentType.json;
@@ -924,12 +1007,7 @@ class DeviceSyncService {
     // Validate that the secure transport is actually available before
     // touching any local warehouse database on this client.
     final uri = (await _localHostUri(host)).replace(path: '/v1/device-status');
-    final localDb = await WmsDatabase.instance.database;
-    await localDb.insert('sync_protocol_state', {
-      'state_key': 'replica_mode',
-      'state_value': 'client',
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
-    final client = _newLocalClient();
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
     try {
       final request = await client.getUrl(uri);
       request.headers.set('x-device-id', deviceId);
