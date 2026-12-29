@@ -268,26 +268,11 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('الهاتف الرئيسي – المدير','Main phone – Administrator','Téléphone principal – Administrateur'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           Text(tr(
-            'يجب استيراد شهادة TLS وملف المفتاح الخاص المطابق لها قبل تشغيل المضيف. تُخزن الملفات في التخزين الآمن للجهاز ولا تُضاف إلى قاعدة بيانات المستودع.',
-            'Import the TLS certificate and its matching private key before starting the host. They are stored in this device’s secure storage, not in the warehouse database.',
-            'Importez le certificat TLS et sa clé privée correspondante avant de démarrer l’hôte. Ils sont conservés dans le stockage sécurisé de cet appareil, pas dans la base métier.',
+            'يُنشئ التطبيق هوية اتصال آمنة تلقائياً عند تشغيل المضيف. لا تحتاج إلى استيراد ملفات أو إعداد شهادات يدوياً. تتم مشاركة التحقق تلقائياً عبر رمز QR عند ربط الأجهزة.',
+            'The app automatically creates a secure connection identity when the host starts. No certificate files or manual setup are required; device trust is established automatically through the pairing QR code.',
+            'L’application crée automatiquement une identité de connexion sécurisée au démarrage de l’hôte. Aucun fichier ni réglage manuel de certificat n’est nécessaire ; la confiance est établie via le QR de jumelage.',
           )),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: busy ? null : _importHostCertificate,
-            icon: const Icon(Icons.verified_user_outlined),
-            label: Text(tr(
-              'استيراد شهادة TLS والمفتاح الخاص',
-              'Import TLS certificate and private key',
-              'Importer le certificat TLS et la clé privée',
-            )),
-          ),
-          if (hostFingerprint != null) ...[
-            Text(tr('بصمة شهادة المضيف SHA-256','Host certificate SHA-256 fingerprint','Empreinte SHA-256 du certificat hôte'),
-              style: Theme.of(context).textTheme.labelMedium),
-            SelectableText(hostFingerprint!, textAlign: TextAlign.center),
-          ],
-          const SizedBox(height:10),
+          const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             value: hostConnectionMode,
             decoration: InputDecoration(labelText: tr('طريقة اتصال الهاتف الرئيسي','Main phone connection method','Méthode de connexion du téléphone principal')),
