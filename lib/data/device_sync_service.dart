@@ -270,62 +270,20 @@ class DeviceSyncService {
   }
 
   Future<Map<String, dynamic>> _readBody(HttpRequest request) async {
-    if (request.contentLength > 8192) throw const FormatException('Request too large');
-    final bytes = await request.fold<List<int>>(<int>[], (buffer, chunk) {'sync_protocol_state', {
-      'state_key': 'replica_mode',
-      'state_value': 'host',
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
-    _server!.listen(_handleRequest, onError: (_) {});
-    _pairingCode = code;
-    _pairedDevicesThisSession = 0;
-    _failedPairingAttempts = 0;
-    _pairingExpiresAt = DateTime.now().add(const Duration(minutes: 5));
-    return code;
-  }
-
-  Future<void> stopHost() async {
-    await _server?.close(force: true);
-    _server = null;
-    _pairingCode = null;
-    _pairedDevicesThisSession = 0;
-    _failedPairingAttempts = 0;
-    _pairingExpiresAt = null;
-    await _storage.delete(key: 'wms_sync_pairing_code');
-  }
-
-  Future<List<String>> localIpv4Addresses() async {
-    final interfaces = await NetworkInterface.list(
-      includeLoopback: false, type: InternetAddressType.IPv4,
-    );
-    final addresses = <String>{};
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        if (!address.isLoopback && address.address != '0.0.0.0') {
-          addresses.add(address.address);
-        }
-      }
+    if (request.contentLength > 8192) {
+      throw const FormatException('Request too large');
     }
-    return addresses.toList()..sort();
-  }
-
-  Future<void> _reply(HttpRequest request, int status, Map<String, Object?> body) async {
-    request.response.statusCode = status;
-    request.response.headers.contentType = ContentType.json;
-    request.response.headers.set('Cache-Control', 'no-store');
-    request.response.headers.set('X-Content-Type-Options', 'nosniff');
-    request.response.write(jsonEncode(body));
-    await request.response.close();
-  }
-
-  Future<Map<String, dynamic>> _readBody(HttpRequest request) async {
-    if (request.contentLength > 8192) throw const FormatException('Request too large');
     final bytes = await request.fold<List<int>>(<int>[], (buffer, chunk) {
-      if (buffer.length + chunk.length > 8192) throw const FormatException('Request too large');
+      if (buffer.length + chunk.length > 8192) {
+        throw const FormatException('Request too large');
+      }
       buffer.addAll(chunk);
       return buffer;
     });
     final decoded = jsonDecode(utf8.decode(bytes));
-    if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid request');
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid request');
+    }
     return decoded;
   }
 
