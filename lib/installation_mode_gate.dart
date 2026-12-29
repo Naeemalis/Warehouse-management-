@@ -44,7 +44,12 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
     try {
       // This is the first point at which a new installation may create
       // the warehouse database. Existing databases are never replaced here.
-      await WmsDatabase.instance.database;
+      final database = await WmsDatabase.instance.database;
+      await database.insert(
+        'sync_protocol_state',
+        {'state_key': 'replica_mode', 'state_value': 'host'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
       await DailyBackupService.initialize();
       widget.onHostReady();
       if (mounted) setState(() => _hostSelected = true);
