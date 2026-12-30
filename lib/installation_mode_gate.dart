@@ -41,6 +41,7 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
   bool _clientIsApproved = false;
   bool _employeeBusy = false;
   Map<String,Object?>? _hostEmployee;
+  Map<String,Object?>? _runtimeBootstrap;
   final TextEditingController _deviceLabel = TextEditingController();
   final TextEditingController _employeeUsername = TextEditingController();
   final TextEditingController _employeePassword = TextEditingController();
@@ -191,9 +192,15 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
         username: _employeeUsername.text,
         password: _employeePassword.text,
       );
+      // Load the authoritative host profile, permissions, settings and
+      // counters immediately after authentication. No local WMS database
+      // is opened on this paired client.
+      final bootstrap =
+          await DeviceSyncService.instance.fetchRemoteRuntimeBootstrap();
       if (mounted) {
         setState(() {
           _hostEmployee = employee;
+          _runtimeBootstrap = bootstrap;
           _employeePassword.clear();
         });
       }
@@ -212,12 +219,58 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
     });
     try {
       await DeviceSyncService.instance.logoutEmployeeFromHost();
-      if (mounted) setState(() => _hostEmployee = null);
+      if (mounted) setState(() { _hostEmployee = null; _runtimeBootstrap = null; });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } finally {
       if (mounted) setState(() => _employeeBusy = false);
     }
+  }
+
+  Widget _buildHostRuntimeSummary(BuildContext context) {
+    final bootstrap = _runtimeBootstrap ?? const <String,Object?>{};
+    final employee = bootstrap['employee'] is Map
+        ? Map<String,Object?>.from(bootstrap['employee'] as Map)
+        : const <String,Object?>{};
+    final counters = bootstrap['counters'] is Map
+        ? Map<String,Object?>.from(bootstrap['counters'] as Map)
+        : const <String,Object?>{};
+    final labels = <String,String>{
+      'active_products': tr('المنتجات النشطة', 'Active products', 'Produits actifs'),
+      'pending_products': tr('منتجات بانتظار الاعتماد', 'Products pending approval', 'Produits en attente'),
+      'pending_documents': tr('مستندات معلقة', 'Pending documents', 'Documents en attente'),
+      'active_suppliers': tr('الموردون النشطون', 'Active suppliers', 'Fournisseurs actifs'),
+      'active_customers': tr('العملاء النشطون', 'Active customers', 'Clients actifs'),
+      'approved_documents': tr('المستندات المعتمدة', 'Approved documents', 'Documents approuvés'),
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('بيانات مباشرة من المضيف', 'Live host runtime', 'Données en direct de l’hôte'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text(
+              '${employee['role_name'] ?? ''} • ${employee['username'] ?? ''}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const Divider(),
+            ...labels.entries.map((entry) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(child: Text(entry.value)),
+                  Text((counters[entry.key] ?? 0).toString()),
+                ],
+              ),
+            )),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _createHost() async {
@@ -436,6 +489,10 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                               contentPadding: EdgeInsets.zero,
                             ),
                             const SizedBox(height: 12),
+                            if (_runtimeBootstrap != null) ...[
+                              _buildHostRuntimeSummary(context),
+                              const SizedBox(height: 12),
+                            ],
                             SizedBox(
                               height: 430,
                               child: DefaultTabController(
