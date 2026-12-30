@@ -816,7 +816,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
               PopupMenuItem(value:'cashbox',child:Text(tr3('الصندوق والأرباح اليومية','Cashbox & daily profit','Caisse et résultat quotidien'))),
               PopupMenuItem(value:'devices',child:Text(tr3('ربط الهواتف والمزامنة','Phone connection & sync','Connexion des téléphones et synchronisation'))),
               PopupMenuItem(value:'company',child:Text(tr3('بيانات المؤسسة','Organization profile','Profil de l’organisation'))),
-              PopupMenuItem(value:'logout',child:Text(tr3('تسجيل الخروج','Sign out','Déconnexion'))),
+              PopupMenuItem(value:'logout',child:Text(tr3('تبديل المستخدم','Switch user','Changer d’utilisateur'))),
               const PopupMenuDivider(),
               const PopupMenuItem(value:'ar',child:Text('العربية')),
               const PopupMenuItem(value:'en',child:Text('English')),
