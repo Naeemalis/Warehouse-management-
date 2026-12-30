@@ -59,3 +59,21 @@ Provide a client-specific application composition that reuses the existing scree
 ## Current delivery status
 
 This document records the repository audit and accepted architecture only. It does not claim that full remote repositories, server endpoints, client screens, or integration tests have been implemented. The catalog-only client remains the safe current behavior until the domain services and client composition are delivered and verified.
+
+
+## Progress update — first remote runtime read
+
+Implemented on 2026-12-30:
+- Added host endpoint `GET /v1/runtime/bootstrap`.
+- The endpoint requires an approved device token and a valid, unexpired employee session bound to that device; it also checks the user's active status and password-hash snapshot.
+- The response contains the authenticated employee profile, effective permission decisions (user override first, then role grant, otherwise denied), selected company/currency/language settings, and basic operational counters.
+- Added `DeviceSyncService.fetchRemoteRuntimeBootstrap()` on the client. It uses the existing pinned-TLS client, sends both device and employee credentials, validates the response contract, clears an expired employee session, and does not open or write `WmsDatabase`.
+- No local client database replication or direct SQL endpoint was introduced.
+
+Not yet implemented:
+- No screen consumes this bootstrap yet.
+- The main dashboard, products, stock, documents, returns, cashbox, finance, statements, reports, manufacturing, HR, and other modules still require host-backed read repositories and domain commands.
+- No claim is made that the paired client is now a full operational terminal.
+
+Validation:
+- GitHub Actions Android CI and Windows compatibility workflows were triggered by the commits. Their final conclusions must be checked before calling this stage validated.
