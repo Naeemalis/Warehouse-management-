@@ -7,6 +7,7 @@ import 'data/device_sync_service.dart';
 import 'data/wms_database.dart';
 import 'remote_product_catalog_screen.dart';
 import 'remote_inventory_status_screen.dart';
+import 'remote_documents_screen.dart';
 
 /// Keeps a fresh installation from creating a local business database before
 /// the user explicitly chooses to host a new warehouse.
@@ -438,13 +439,14 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                             SizedBox(
                               height: 430,
                               child: DefaultTabController(
-                                length: 2,
+                                length: 3,
                                 child: Column(
                                   children: [
                                     TabBar(
                                       tabs: [
                                         Tab(text: tr('المنتجات', 'Products', 'Produits')),
                                         Tab(text: tr('المخزون', 'Inventory', 'Stock')),
+                                        Tab(text: tr('المستندات', 'Documents', 'Documents')),
                                       ],
                                     ),
                                     Expanded(
@@ -454,6 +456,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                                             language: widget.language,
                                           ),
                                           RemoteInventoryStatusScreen(
+                                            language: widget.language,
+                                          ),
+                                          RemoteDocumentsScreen(
                                             language: widget.language,
                                           ),
                                         ],
