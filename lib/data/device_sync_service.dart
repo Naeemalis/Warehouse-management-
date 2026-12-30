@@ -479,6 +479,209 @@ class DeviceSyncService {
     await _reply(request,HttpStatus.ok,out);
   }
 
+
+  Future<void> _remoteDocumentDraft(HttpRequest request, Database db) async {
+    final device = request.headers.value('x-device-id') ?? '';
+    final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+    final deviceToken = authorization.startsWith('Bearer ')
+        ? authorization.substring(7) : '';
+    final employeeToken = request.headers.value('x-employee-session') ?? '';
+    final paired = await db.query('sync_devices',
+      where: 'device_id=? AND status=?', whereArgs: [device, 'approved'], limit: 1);
+    if (paired.isEmpty || !_constantTimeEquals(
+      paired.first['token_hash'] as String, _hash(deviceToken),
+    )) {
+      await _reply(request, HttpStatus.forbidden,
+        {'error': 'Approved paired device authentication required'});
+      return;
+    }
+    final actors = await db.rawQuery("""
+      SELECT u.id,u.role_id,u.is_primary_admin,
+        CASE WHEN u.is_primary_admin=1 THEN 1
+          WHEN up.is_allowed IS NOT NULL THEN up.is_allowed
+          WHEN rp.is_allowed IS NOT NULL THEN rp.is_allowed ELSE 0 END AS allowed
+      FROM sync_employee_sessions s
+      JOIN users u ON u.id=s.user_id
+      LEFT JOIN user_permissions up ON up.user_id=u.id
+        AND up.permission_key=?
+      LEFT JOIN role_permissions rp ON rp.role_id=u.role_id
+        AND rp.permission_key=?
+      WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?
+        AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
+      LIMIT 1
+    """, [
+      request.headers.value('x-document-kind') == 'receipt'
+          ? 'receipt.create' : 'issue.create',
+      request.headers.value('x-document-kind') == 'receipt'
+          ? 'receipt.create' : 'issue.create',
+      _hash(employeeToken), device, DateTime.now().toUtc().toIso8601String(),
+    ]);
+    if (actors.isEmpty) {
+      await _reply(request, HttpStatus.unauthorized,
+        {'error': 'A valid host employee session is required'});
+      return;
+    }
+    final kind = request.headers.value('x-document-kind') ?? '';
+    final permission = kind == 'receipt' ? 'receipt.create' : 'issue.create';
+    if (!{'receipt', 'issue'}.contains(kind) ||
+        (actors.first['allowed'] as int? ?? 0) != 1) {
+      await _reply(request, HttpStatus.forbidden,
+        {'error': '$permission permission required'});
+      return;
+    }
+    final key = request.headers.value('idempotency-key') ?? '';
+    if (key.length < 16 || key.length > 128) {
+      await _reply(request, HttpStatus.badRequest,
+        {'error': 'Idempotency-Key must contain 16 to 128 characters'});
+      return;
+    }
+    final body = await _readBody(request);
+    final partyUid = (body['party_sync_uid'] ?? '').toString().trim();
+    final rawLines = body['lines'];
+    if (partyUid.isEmpty || rawLines is! List || rawLines.isEmpty ||
+        rawLines.length > 200) {
+      await _reply(request, HttpStatus.badRequest,
+        {'error': 'A party identity and 1 to 200 document lines are required'});
+      return;
+    }
+    final partyTable = kind == 'receipt' ? 'suppliers' : 'customers';
+    final partyType = kind == 'receipt' ? 'supplier' : 'customer';
+    final actorId = actors.first['id'] as int;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final fingerprint = _hash(jsonEncode({'kind': kind, 'body': body}));
+    try {
+      final result = await db.transaction<Map<String, Object?>>((tx) async {
+        final replay = await tx.query('sync_request_idempotency',
+          where: 'device_id=? AND idempotency_key=?',
+          whereArgs: [device, key], limit: 1);
+        if (replay.isNotEmpty) {
+          final previous = replay.first;
+          if ((previous['actor_user_id'] as int?) != actorId ||
+              previous['request_fingerprint'] != fingerprint) {
+            return <String, Object?>{'_conflict': true};
+          }
+          return Map<String, Object?>.from(
+            jsonDecode(previous['response_json'] as String) as Map);
+        }
+        final parties = await tx.query(partyTable,
+          where: 'sync_uid=? AND is_active=1',
+          whereArgs: [partyUid], limit: 1);
+        if (parties.isEmpty) throw StateError('Party not found or inactive');
+        final party = parties.first;
+        final stamp = DateTime.now().microsecondsSinceEpoch;
+        int? locationId;
+        if (kind == 'receipt') {
+          final locations = await tx.query('stock_locations',
+            columns: ['id'], where: 'code=? AND is_active=1',
+            whereArgs: ['COMMERCIAL_MAIN'], limit: 1);
+          if (locations.isEmpty) throw StateError('Commercial stock location is not configured');
+          locationId = locations.first['id'] as int;
+        }
+        final documentId = await tx.insert('documents', {
+          'document_no': '${kind == 'receipt' ? 'RCV' : 'ISS'}-$stamp',
+          'kind': kind, 'document_type': 'standard', 'status': 'draft',
+          'party_type': partyType, 'party_id': party['id'],
+          'party_name_snapshot': party['name'],
+          'stock_location_id': locationId,
+          'created_by': actorId, 'created_at': now,
+        });
+        for (final raw in rawLines) {
+          if (raw is! Map) throw ArgumentError('Invalid document line');
+          final uid = (raw['product_sync_uid'] ?? '').toString().trim();
+          final unitName = (raw['unit_name'] ?? '').toString().trim();
+          final quantity = raw['quantity'];
+          final price = raw['unit_price_minor'] ?? 0;
+          if (uid.isEmpty || unitName.isEmpty || quantity is! num ||
+              !quantity.isFinite || quantity <= 0 || price is! int ||
+              price < 0 || (kind == 'receipt' && price <= 0)) {
+            throw ArgumentError('Invalid product, unit, quantity or price');
+          }
+          final products = await tx.query('products',
+            where: 'sync_uid=? AND is_active=1 AND approval_status=?',
+            whereArgs: [uid, 'approved'], limit: 1);
+          if (products.isEmpty) throw StateError('Approved product not found');
+          final product = products.first;
+          final units = await tx.query('product_units',
+            where: 'product_id=? AND unit_name=? AND is_active=1',
+            whereArgs: [product['id'], unitName], limit: 1);
+          if (units.isEmpty) throw StateError('Active product unit not found');
+          final unit = units.first;
+          final factor = (unit['factor_to_base'] as num).toDouble();
+          if (!factor.isFinite || factor <= 0) throw StateError('Invalid unit conversion factor');
+          final baseQuantity = quantity.toDouble() * factor;
+          final lineId = await tx.insert('document_lines', {
+            'document_id': documentId, 'product_id': product['id'],
+            'product_name_snapshot': product['name'],
+            'unit_name_snapshot': unitName,
+            'entered_quantity': quantity.toDouble(),
+            'factor_to_base_snapshot': factor,
+            'base_quantity': baseQuantity,
+            'unit_price_minor': kind == 'receipt'
+                ? price : ((unit['sale_price_minor'] as num?) ?? 0).round(),
+            'packaging_note': (raw['packaging_note'] ?? '').toString(),
+            'created_at': now,
+          });
+          if (kind == 'receipt') {
+            final rawSplits = raw['expiry_splits'];
+            final splits = rawSplits is List && rawSplits.isNotEmpty
+                ? rawSplits : [<String, Object?>{'quantity': quantity, 'expiry_date': null}];
+            var splitTotal = 0.0;
+            for (final splitRaw in splits) {
+              if (splitRaw is! Map) throw ArgumentError('Invalid expiry split');
+              final splitQty = splitRaw['quantity'];
+              final expiry = splitRaw['expiry_date'];
+              if (splitQty is! num || !splitQty.isFinite || splitQty <= 0 ||
+                  (expiry != null && (expiry is! String ||
+                    DateTime.tryParse(expiry) == null ||
+                    expiry.length != 10))) {
+                throw ArgumentError('Invalid expiry date or split quantity');
+              }
+              final splitBase = splitQty.toDouble() * factor;
+              splitTotal += splitBase;
+              await tx.insert('document_line_expiry_splits', {
+                'document_line_id': lineId, 'expiry_date': expiry,
+                'entered_quantity': splitQty.toDouble(),
+                'unit_name_snapshot': unitName,
+                'factor_to_base_snapshot': factor,
+                'quantity_base': splitBase, 'created_at': now,
+              });
+            }
+            if ((splitTotal - baseQuantity).abs() > 0.000001) {
+              throw ArgumentError('Expiry split quantities must equal the line quantity');
+            }
+          }
+        }
+        await tx.insert('audit_log', {
+          'entity_type': 'document', 'entity_id': documentId,
+          'action': 'remote_draft_created', 'actor_id': actorId,
+          'details': jsonEncode({'device_id': device, 'kind': kind,
+            'document_no': kind == 'receipt' ? 'RCV-$stamp' : 'ISS-$stamp'}),
+          'created_at': now,
+        });
+        final response = <String, Object?>{
+          'status': 'draft_created', 'document_id': documentId,
+          'document_no': kind == 'receipt' ? 'RCV-$stamp' : 'ISS-$stamp',
+        };
+        await tx.insert('sync_request_idempotency', {
+          'device_id': device, 'idempotency_key': key,
+          'actor_user_id': actorId, 'request_fingerprint': fingerprint,
+          'response_json': jsonEncode(response), 'created_at': now,
+        });
+        return response;
+      });
+      if (result['_conflict'] == true) {
+        await _reply(request, HttpStatus.conflict,
+          {'error': 'Idempotency key was already used for a different actor or request'});
+      } else {
+        await _reply(request, HttpStatus.ok, result);
+      }
+    } on ArgumentError catch (error) {
+      await _reply(request, HttpStatus.badRequest, {'error': error.message.toString()});
+    } on StateError catch (error) {
+      await _reply(request, HttpStatus.unprocessableEntity, {'error': error.message});
+    }
+  }
+
   Future<void> _handleRequest(HttpRequest request) async {
     try {
       if (request.method == 'GET' && request.uri.path == '/v1/health') {
@@ -717,6 +920,11 @@ class DeviceSyncService {
           where: 'token_hash=? AND device_id=?',
           whereArgs: [_hash(employeeAuthorization), deviceId]);
         await _reply(request, HttpStatus.ok, {'status': 'signed_out'});
+        return;
+      }
+      if (request.method == 'POST' && request.uri.path == '/v1/documents/drafts') {
+        final db = await WmsDatabase.instance.database;
+        await _remoteDocumentDraft(request, db);
         return;
       }
       if (request.method == 'GET' && request.uri.path == '/v1/runtime/bootstrap') {
