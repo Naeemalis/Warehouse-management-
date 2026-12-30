@@ -481,9 +481,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                           const SizedBox(height: 8),
                           Text(
                             tr(
-                              'كتالوج المنتجات متاح الآن للقراءة فقط من المضيف. عمليات الإضافة والتعديل والمخزون والفواتير والصندوق ستبقى مغلقة حتى تنفيذ صلاحياتها ومزامنتها واختبارها.',
-                              'The host product catalog is now available in read-only mode. Product changes, stock, invoices, and cashbox remain disabled until their authorization and synchronization are implemented and tested.',
-                              'Le catalogue de l’hôte est maintenant disponible en lecture seule. Les modifications, le stock, les factures et la caisse restent désactivés jusqu’à la mise en œuvre et aux tests de leurs autorisations et synchronisations.',
+                              'كتالوج المنتجات وأرصدة المخزون متاحة للقراءة من المضيف وفق صلاحيات الموظف. حركات المخزون والفواتير والصندوق ستبقى مغلقة حتى تنفيذ صلاحياتها واختبارها.',
+                              'The host product catalog and inventory balances are available for reading according to employee permissions. Stock movements, invoices, and cashbox remain disabled until their authorization and workflows are implemented and tested.',
+                              'Le catalogue et les soldes de stock de l’hôte sont consultables selon les autorisations de l’employé. Les mouvements, factures et caisse restent désactivés jusqu’à la mise en œuvre et aux tests de leurs autorisations et processus.',
                             ),
                             style: TextStyle(color: Theme.of(context).colorScheme.error),
                           ),
