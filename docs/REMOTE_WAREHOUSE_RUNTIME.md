@@ -91,3 +91,13 @@ Still not delivered:
 - No inventory screen consumes this endpoint yet.
 - No stock movement history, batch/expiry availability, stocktake commands, or document workflows are exposed by this endpoint.
 - The client remains catalog-only in its current UI until the remote screen/repository layer is completed and tested.
+
+## Progress update — first paired-device inventory view
+
+Added a read-only inventory tab to the paired-device workspace:
+- The tab calls only `fetchRemoteInventorySnapshot()`; it does not use `WmsDatabase`.
+- It displays host-backed available balances, base units, minimum stock, and below-minimum counts, with search and refresh.
+- The host enforces `stock.count` for every inventory snapshot request. A denied request remains denied even if the client UI is manually opened.
+- Product catalog and inventory balances are now the two remote read views exposed after employee login. Product writes remain governed by `products.manage`.
+
+This is still not the full WMS workspace. Document workflows, approvals, returns, supplier/customer accounts, cashbox, finance, reports, stocktake, manufacturing, HR, and administration still require their own host-backed repositories and command APIs. The installation gate continues to block the local `WarehouseHome` path on paired devices.
