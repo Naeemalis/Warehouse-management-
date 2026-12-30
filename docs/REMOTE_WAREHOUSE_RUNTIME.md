@@ -1,0 +1,61 @@
+# Remote Warehouse Runtime — Architecture Decision
+
+Branch: `feature/live-catalog-and-movement-sync`
+
+## Accepted behavior
+
+A paired client device is a full operational terminal. It must show the same WMS navigation and screens as the host. The authenticated employee's effective permissions govern every operation. The host owns the only authoritative warehouse database; a client must never create or query a local warehouse database.
+
+## Verified current state
+
+- `InstallationModeGate` renders `RemoteProductCatalogScreen` after host employee login. The rest of the client flow explicitly says stock, documents, and cashbox are unavailable.
+- `WarehouseHome` and the app's first-run setup currently depend directly on `WmsDatabase.instance`. Opening `WarehouseHome` on a client would route reads to the client's SQLite file and is therefore prohibited.
+- `DeviceSyncService` currently exposes host registration, device approval/status, employee login/session/logout, product catalog read, and remote product create/update/deactivate routes.
+- Product writes validate approved device token, employee session, active user, password snapshot, and `products.manage`; they use an idempotency key and a SQLite transaction.
+- `_requireHostBackedBusinessRepositories` deliberately blocks replica/catalog synchronization because full host-backed repositories do not exist. It must remain fail-closed until its replacement is complete.
+- The database layer includes operational domains beyond products: parties, documents/returns, payments/statements, stock locations/batches/movements, accounting, stocktake, opening stock, manufacturing, HR, market analytics, and supply chain.
+
+## Non-negotiable invariants
+
+1. Host SQLite is the sole source of truth for warehouse business data.
+2. Client UI must not instantiate, migrate, or query a local warehouse database.
+3. Every host request validates the approved device credential and a live employee session bound to that device.
+4. Every command checks its own permission on the host. Client-side visibility is presentation only, never authorization.
+5. Mutations use bounded, validated domain commands; no arbitrary SQL, table names, or generic database execution endpoint.
+6. Financial, stock, invoice, return, and audit effects are committed atomically on the host using existing domain rules.
+7. Mutations carry an idempotency key; retries with the same key and same actor/request return the original result, while key reuse with a different request is rejected.
+8. Client screens display host-backed loading, stale/offline, permission-denied, and operation-failure states explicitly.
+9. No screen is declared operational merely because it renders. Read and write paths must be tested against the host database.
+
+## Implementation sequence
+
+### Stage A — Runtime boundary and inventory
+- Keep the existing client gate closed to local warehouse navigation.
+- Introduce an authenticated remote transport/repository boundary that owns TLS pinning, device token, employee session, bounded payloads, response validation, and idempotency.
+- Inventory every screen's direct database calls and classify them as read, command, report, setup, or device administration.
+- Define permission keys and command contracts per domain from the existing access-control schema.
+
+### Stage B — Read-only operational domains
+Implement host-backed reads first, in dependency order:
+1. Session profile, company/currency settings, navigation permissions, and dashboard counters.
+2. Products, units, categories, suppliers/customers, and stock availability/movement.
+3. Documents, pending approvals, returns, and document details.
+4. Cashbox, financial summaries, statements, and reports.
+5. Stocktake, opening stock, manufacturing, HR, analytics, and supply-chain views.
+
+### Stage C — Mutations
+Implement allowlisted domain commands with host-side permission checks, transaction boundaries, idempotency, and audit attribution. Preserve existing approval/reversal/return and accounting rules; do not duplicate business logic in the client.
+
+### Stage D — Full client shell
+Provide a client-specific application composition that reuses the existing screen/navigation experience but injects remote repositories. Do not route a client through widgets that still call `WmsDatabase.instance` directly. Retain host-only controls (database lifecycle, backup ownership, user/role administration, device approval) according to their existing permissions.
+
+### Stage E — Verification and release
+- Unit-test authentication, permission resolution, validation, idempotency, and domain transactions.
+- Integration-test host/client reads and writes against one host database.
+- Verify that no client-side business database file is created or opened.
+- Test two clients, revoked devices, expired sessions, lost connections/retries, concurrent writes, and primary-admin availability.
+- Run formatter, analyzer, all tests, and supported platform builds before enabling each domain.
+
+## Current delivery status
+
+This document records the repository audit and accepted architecture only. It does not claim that full remote repositories, server endpoints, client screens, or integration tests have been implemented. The catalog-only client remains the safe current behavior until the domain services and client composition are delivered and verified.
