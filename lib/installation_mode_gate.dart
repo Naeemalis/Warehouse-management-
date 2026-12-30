@@ -145,19 +145,30 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
     try {
       final result = await DeviceSyncService.instance.checkClientStatus();
       Map<String,Object?>? restoredEmployee;
+      Map<String,Object?>? restoredBootstrap;
       final approved = result['status'] == 'approved';
       if (approved) {
         try {
           restoredEmployee =
               await DeviceSyncService.instance.restoreHostEmployeeSession();
+          // A restored session must load the same authoritative runtime
+          // profile, permissions, settings and counters as a fresh login.
+          restoredBootstrap =
+              await DeviceSyncService.instance.fetchRemoteRuntimeBootstrap();
         } catch (_) {
-          // A missing or expired employee session simply returns to sign-in.
+          // Missing/expired sessions return to sign-in. If the runtime
+          // bootstrap is temporarily unavailable, keep the session restored
+          // but do not display fabricated local/default counters.
+          if (restoredEmployee == null) {
+            restoredBootstrap = null;
+          }
         }
       }
       if (mounted) {
         setState(() {
           _clientIsApproved = approved;
           _hostEmployee = restoredEmployee;
+          _runtimeBootstrap = restoredBootstrap;
           _clientStatus = [
             result['status']?.toString() ?? 'unknown',
             result['device_role']?.toString() ?? '',
