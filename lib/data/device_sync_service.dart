@@ -1258,6 +1258,50 @@ class DeviceSyncService {
     return _mutateRemoteProduct('POST','/v1/products/$productSyncUid/deactivate',{});
   }
 
+  /// Reads the authenticated host runtime profile and operational counters.
+  /// This method is intentionally memory-only: it never opens WmsDatabase.
+  Future<Map<String,Object?>> fetchRemoteRuntimeBootstrap() async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final employeeToken =
+        await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        employeeToken == null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+    final uri = (await _localHostUri(host)).replace(
+      path: '/v1/runtime/bootstrap',
+    );
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      request.headers.set('x-employee-session', employeeToken);
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String,dynamic> ||
+          decoded['protocol'] != 1 ||
+          decoded['employee'] is! Map ||
+          decoded['permissions'] is! Map ||
+          decoded['settings'] is! Map ||
+          decoded['counters'] is! Map) {
+        if (response.statusCode == HttpStatus.unauthorized) {
+          await _storage.delete(key: 'wms_sync_employee_session_token');
+        }
+        final message = decoded is Map
+            ? decoded['error']?.toString()
+            : null;
+        throw StateError(message ?? 'Host runtime bootstrap failed');
+      }
+      return Map<String,Object?>.from(decoded);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// Pulls the approved product catalog from the authoritative host.
   /// Local integer IDs are never copied; stable sync_uid values map records.
   Future<int> syncCatalogFromHost() async {
