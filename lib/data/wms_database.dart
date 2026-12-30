@@ -59,7 +59,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 51,
+      version: 52,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -464,6 +464,13 @@ class WmsDatabase {
             await db.execute("ALTER TABLE sync_request_idempotency ADD COLUMN request_fingerprint TEXT NOT NULL DEFAULT ''");
           }
         }
+        if (oldVersion < 52) {
+          await db.insert('permissions', {
+            'permission_key': 'documents.view',
+            'label_ar': 'عرض المستندات وحركاتها',
+            'module': 'المستندات',
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
 
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
@@ -776,6 +783,7 @@ class WmsDatabase {
     const permissions = <Map<String,String>>[
       {'permission_key':'receipt.create','label_ar':'إنشاء التوريد','module':'التوريد'},
       {'permission_key':'issue.create','label_ar':'إنشاء الصرف','module':'الصرف'},
+      {'permission_key':'documents.view','label_ar':'عرض المستندات وحركاتها','module':'المستندات'},
       {'permission_key':'document.approve','label_ar':'اعتماد المستندات','module':'الاعتمادات'},
       {'permission_key':'returns.manage','label_ar':'إدارة المرتجعات','module':'المرتجعات'},
       {'permission_key':'supplier.view','label_ar':'عرض الموردين وكشوفهم','module':'الموردون'},
