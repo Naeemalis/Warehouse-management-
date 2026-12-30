@@ -129,3 +129,21 @@ The initial implementation attempt for `POST /v1/documents/drafts` and its clien
 Current supported paired-device document functionality remains read-only through `GET /v1/documents/snapshot` and `fetchRemoteDocumentsSnapshot()`. No remote receipt/issue draft creation, submission, approval, stock movement, cash posting, or accounting posting is currently available.
 
 The restoration commit is `0577e0673934c1295cfb6f2463d9719eac281db0`. Android and Windows CI for that commit are still running; do not consider the restoration validated until both complete successfully.
+
+
+## Progress update — host-backed customer and supplier lists (2026-12-30)
+
+Implemented on `feature/live-catalog-and-movement-sync`:
+- Added `GET /v1/parties/snapshot` for bounded, read-only customer or supplier lists.
+- The host validates the approved device credential and a live employee session bound to that device on every request.
+- The endpoint enforces `customer.view` or `supplier.view` server-side, honoring an explicit user override before the role permission; absent permission is denied.
+- The response exposes stable party sync identifiers and display fields only; local integer database IDs are not exposed.
+- Added a pinned-TLS client method and a paired-client screen with separate customer/supplier views and name/phone search.
+- The paired-client gate still does not open the local warehouse database.
+
+Not included in this delivery:
+- Creating, editing, disabling, merging, or deleting customers/suppliers.
+- Customer/supplier statements, payments, balances, and document-linked party operations.
+- A complete full-WMS navigation shell or cross-device integration acceptance.
+
+Validation remains pending until Android and Windows CI complete for the latest branch head. The UI and API are read-only for this stage.
