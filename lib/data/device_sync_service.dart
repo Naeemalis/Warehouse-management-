@@ -1517,6 +1517,48 @@ Future<Map<String,Object?>?> _documentWriter(
     }
   }
 
+  /// Creates a host-owned receipt/issue draft. This never writes a local DB.
+  /// The caller must retain and reuse the same idempotency key for retries.
+  Future<Map<String,Object?>> createRemoteDocumentDraft({
+    required Map<String,Object?> payload,
+    required String idempotencyKey,
+  }) async {
+    if(idempotencyKey.trim().length<16||idempotencyKey.length>128) {
+      throw ArgumentError('A 16-128 character idempotency key is required');
+    }
+    final host=await _storage.read(key:'wms_sync_host');
+    final deviceId=await _storage.read(key:'wms_sync_device_id');
+    final deviceToken=await _storage.read(key:'wms_sync_device_token');
+    final employeeToken=await _storage.read(key:'wms_sync_employee_session_token');
+    if(host==null||deviceId==null||deviceToken==null||employeeToken==null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+    final uri=(await _localHostUri(host)).replace(path:'/v1/documents/drafts');
+    final client=_newPinnedLocalClient(await _requiredClientFingerprint());
+    try {
+      final request=await client.postUrl(uri);
+      request.headers.contentType=ContentType.json;
+      request.headers.set('x-device-id',deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader,'Bearer $deviceToken');
+      request.headers.set('x-employee-session',employeeToken);
+      request.headers.set('idempotency-key',idempotencyKey);
+      request.write(jsonEncode(payload));
+      final response=await request.close();
+      final decoded=jsonDecode(await utf8.decoder.bind(response).join());
+      if(response.statusCode!=HttpStatus.ok||decoded is! Map<String,dynamic>||
+         decoded['status']!='created'||decoded['document_no'] is! String) {
+        if(response.statusCode==HttpStatus.unauthorized) {
+          await _storage.delete(key:'wms_sync_employee_session_token');
+        }
+        final message=decoded is Map?decoded['error']?.toString():null;
+        throw StateError(message??'Unable to create host document draft');
+      }
+      return Map<String,Object?>.from(decoded);
+    } finally {
+      client.close(force:true);
+    }
+  }
+
   Future<Map<String,Object?>> fetchRemoteInventorySnapshot() async {
     final host = await _storage.read(key: 'wms_sync_host');
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
