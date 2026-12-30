@@ -329,9 +329,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                         const SizedBox(height: 10),
                         Text(
                           tr(
-                            'يمكن اختيار لغة واجهة هذا الجهاز محلياً دون تغيير لغة بقية الأجهزة. إعدادات المنشأة وبياناتها تبقى موحدة على المضيف.',
-                            'The interface language may be selected locally on this device without changing other devices. Organization settings and business data remain centralized on the host.',
-                            'La langue de l’interface peut être choisie localement sur cet appareil sans modifier les autres appareils. Les paramètres et données de l’organisation restent centralisés sur l’hôte.',
+                            'يمكن استخدام حساب الموظف نفسه من أكثر من جهاز معتمد؛ لكل جهاز جلسة مستقلة، بينما تبقى هوية المستخدم والصلاحيات والبيانات على المضيف.',
+                            'The same employee account can be used on multiple approved devices. Each device has its own session, while employee identity, permissions, and business data remain on the host.',
+                            'Le même compte employé peut être utilisé sur plusieurs appareils approuvés. Chaque appareil possède sa propre session, tandis que l’identité, les autorisations et les données restent sur l’hôte.',
                           ),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
