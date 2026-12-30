@@ -560,9 +560,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                           const SizedBox(height: 8),
                           Text(
                             tr(
-                              'كتالوج المنتجات وأرصدة المخزون متاحة للقراءة من المضيف وفق صلاحيات الموظف. حركات المخزون والفواتير والصندوق ستبقى مغلقة حتى تنفيذ صلاحياتها واختبارها.',
-                              'The host product catalog and inventory balances are available for reading according to employee permissions. Stock movements, invoices, and cashbox remain disabled until their authorization and workflows are implemented and tested.',
-                              'Le catalogue et les soldes de stock de l’hôte sont consultables selon les autorisations de l’employé. Les mouvements, factures et caisse restent désactivés jusqu’à la mise en œuvre et aux tests de leurs autorisations et processus.',
+                              'المنتجات وأرصدة المخزون وسجل المستندات وقوائم العملاء والموردين تُقرأ من المضيف وفق صلاحيات الموظف. إنشاء المستندات والدفعات وكشوف الحساب والصندوق تبقى مغلقة حتى تنفيذها واختبارها.',
+                              'Products, inventory balances, document history, and customer/supplier lists are read from the host according to employee permissions. Document creation, payments, statements, and cashbox remain disabled until their authorization and workflows are implemented and tested.',
+                              'Les produits, les soldes de stock, l’historique des documents et les listes de clients/fournisseurs sont lus depuis l’hôte selon les autorisations de l’employé. La création de documents, les paiements, les relevés et la caisse restent désactivés jusqu’à leur mise en œuvre et leurs tests.',
                             ),
                             style: TextStyle(color: Theme.of(context).colorScheme.error),
                           ),
