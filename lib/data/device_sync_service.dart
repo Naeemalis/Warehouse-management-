@@ -719,6 +719,102 @@ class DeviceSyncService {
         await _reply(request, HttpStatus.ok, {'status': 'signed_out'});
         return;
       }
+      if (request.method == 'GET' && request.uri.path == '/v1/runtime/bootstrap') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final deviceToken = authorization.startsWith('Bearer ')
+            ? authorization.substring(7) : '';
+        final employeeToken = request.headers.value('x-employee-session') ?? '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=? AND status=?',
+          whereArgs: [deviceId, 'approved'], limit: 1);
+        if (devices.isEmpty || !_constantTimeEquals(
+          devices.first['token_hash'] as String, _hash(deviceToken),
+        )) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved paired device authentication required'});
+          return;
+        }
+        final sessions = await db.rawQuery("""
+          SELECT u.id,u.username,u.full_name,u.role_id,u.department_id,
+                 u.is_primary_admin,r.name AS role_name,s.expires_at
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          LEFT JOIN roles r ON r.id=u.role_id
+          WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?
+            AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [
+          _hash(employeeToken), deviceId,
+          DateTime.now().toUtc().toIso8601String(),
+        ]);
+        if (sessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
+        final employee = sessions.first;
+        final permissionRows = await db.rawQuery("""
+          SELECT p.permission_key,
+            CASE
+              WHEN up.is_allowed IS NOT NULL THEN up.is_allowed
+              WHEN rp.is_allowed IS NOT NULL THEN rp.is_allowed
+              ELSE 0
+            END AS is_allowed
+          FROM permissions p
+          LEFT JOIN user_permissions up
+            ON up.user_id=? AND up.permission_key=p.permission_key
+          LEFT JOIN role_permissions rp
+            ON rp.role_id=? AND rp.permission_key=p.permission_key
+          ORDER BY p.module,p.permission_key
+        """, [employee['id'], employee['role_id']]);
+        final settingsRows = await db.query('app_settings',
+          where: """setting_key IN (
+            'company_name','company_phone','company_email','company_country',
+            'company_city','company_area','company_address','company_website',
+            'company_registration','currency','currency_country',
+            'currency_minor_digits','language'
+          )""");
+        final settings = <String,String>{
+          for (final row in settingsRows)
+            row['setting_key'] as String: row['setting_value'] as String,
+        };
+        final countRows = await db.rawQuery("""
+          SELECT
+            (SELECT COUNT(*) FROM products
+              WHERE is_active=1 AND approval_status='approved') AS active_products,
+            (SELECT COUNT(*) FROM products
+              WHERE approval_status='pending') AS pending_products,
+            (SELECT COUNT(*) FROM documents
+              WHERE status='pending_approval') AS pending_documents,
+            (SELECT COUNT(*) FROM suppliers WHERE is_active=1) AS active_suppliers,
+            (SELECT COUNT(*) FROM customers WHERE is_active=1) AS active_customers,
+            (SELECT COUNT(*) FROM documents
+              WHERE status='approved') AS approved_documents
+        """);
+        await db.update('sync_devices', {
+          'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+        }, where: 'device_id=?', whereArgs: [deviceId]);
+        await _reply(request, HttpStatus.ok, {
+          'protocol': 1,
+          'generated_at': DateTime.now().toUtc().toIso8601String(),
+          'employee': {
+            'username': employee['username'],
+            'full_name': employee['full_name'],
+            'role_name': employee['role_name'],
+            'is_primary_admin': employee['is_primary_admin'] == 1,
+            'expires_at': employee['expires_at'],
+          },
+          'permissions': {
+            for (final row in permissionRows)
+              row['permission_key'] as String: row['is_allowed'] == 1,
+          },
+          'settings': settings,
+          'counters': countRows.first,
+        });
+        return;
+      }
       if (request.method == 'GET' && request.uri.path == '/v1/catalog/snapshot') {
         final deviceId = request.headers.value('x-device-id') ?? '';
         final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
