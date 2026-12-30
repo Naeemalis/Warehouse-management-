@@ -114,18 +114,10 @@ Added a dedicated `documents.view` permission and migrated existing databases to
 The client now has a pinned-TLS reader and a read-only Documents tab alongside Products and Inventory. Document creation, approval, returns, delivery, and all financial effects remain host-only until their dedicated command contracts and business-rule tests are implemented.
 
 
-## Progress update — host-only receipt/issue draft command
+## Status correction — receipt/issue draft command (2026-12-30)
 
-Implemented on 2026-12-30:
-- Added `POST /v1/documents/drafts` on the host. It currently accepts only standard receipt drafts for an active supplier and standard issue drafts for an active customer; returns, transfers, sales-specific accounting, and other document types are intentionally excluded.
-- The host verifies the approved device token, live employee session bound to that device, active user/password snapshot, and the specific `receipt.create` or `issue.create` permission. Primary-admin bypass follows the existing product-write policy.
-- Product references use the host's stable `products.sync_uid`; unit names are resolved against active host product units. Party names must resolve to exactly one active supplier/customer, avoiding reliance on client-local SQLite IDs.
-- Quantities, unit conversion factors, product snapshots, and issue prices are resolved/validated on the host. Receipt purchase prices are validated as positive integer minor units.
-- Receipt expiry splits are validated and stored on the host. The endpoint creates only a `draft` document and lines; it does not submit, approve, create stock movements/batches, change balances, or post cash/accounting entries.
-- Uses the existing per-device idempotency table and request fingerprint, and writes a host audit-log event in the same database transaction as the draft.
-- Added `DeviceSyncService.createRemoteDocumentDraft()` using the existing pinned-TLS client, device credentials, employee session, and caller-supplied idempotency key. It validates the response and never opens or writes a local warehouse database. No client screen is connected yet, so this is an API/client-service foundation rather than a usable paired-device workflow.
+The initial implementation attempt for `POST /v1/documents/drafts` and its client method was reverted after malformed code insertion. The current branch head does **not** contain this endpoint or `DeviceSyncService.createRemoteDocumentDraft()`. Earlier paragraphs describing that command as implemented are historical and must not be treated as available functionality.
 
-Known scope/validation limits:
-- Party selection currently uses an exact unique active name because supplier/customer tables do not yet have stable cross-device sync identifiers.
-- The first command deliberately excludes issue-to-department flows and any return/transfer/manufacturing document types.
-- Android and Windows CI for this commit must complete successfully before this endpoint is considered validated.
+Current supported paired-device document functionality remains read-only through `GET /v1/documents/snapshot` and `fetchRemoteDocumentsSnapshot()`. No remote receipt/issue draft creation, submission, approval, stock movement, cash posting, or accounting posting is currently available.
+
+The restoration commit is `0577e0673934c1295cfb6f2463d9719eac281db0`. Android and Windows CI for that commit are still running; do not consider the restoration validated until both complete successfully.
