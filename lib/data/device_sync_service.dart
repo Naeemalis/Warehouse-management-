@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'device_tls_fingerprint.dart';
 import 'password_security.dart';
+import 'remote_document_draft_validation.dart';
 import 'wms_database.dart';
 
 class DeviceSyncService {
@@ -622,21 +623,15 @@ class DeviceSyncService {
             'created_at': now,
           });
           if (kind == 'receipt') {
-            final rawSplits = raw['expiry_splits'];
-            final splits = rawSplits is List && rawSplits.isNotEmpty
-                ? rawSplits : [<String, Object?>{'quantity': quantity, 'expiry_date': null}];
+            final splits = normalizeRemoteExpirySplits(
+              rawSplits: raw['expiry_splits'],
+              quantity: quantity,
+            );
             var splitTotal = 0.0;
             for (final splitRaw in splits) {
-              if (splitRaw is! Map) throw ArgumentError('Invalid expiry split');
-              final splitQty = splitRaw['quantity'];
-              final expiry = splitRaw['expiry_date'];
-              if (splitQty is! num || !splitQty.isFinite || splitQty <= 0 ||
-                  (expiry != null && (expiry is! String ||
-                    DateTime.tryParse(expiry) == null ||
-                    expiry.length != 10))) {
-                throw ArgumentError('Invalid expiry date or split quantity');
-              }
-              final splitBase = splitQty.toDouble() * factor;
+              final splitQty = splitRaw['quantity'] as double;
+              final expiry = splitRaw['expiry_date'] as String?;
+              final splitBase = splitQty * factor;
               splitTotal += splitBase;
               await tx.insert('document_line_expiry_splits', {
                 'document_line_id': lineId, 'expiry_date': expiry,
