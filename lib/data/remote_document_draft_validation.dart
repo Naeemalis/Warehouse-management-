@@ -34,7 +34,7 @@ List<Map<String, Object?>> normalizeRemoteExpirySplits({
 }
 
 bool _isStrictDateOnly(Object value) {
-  if (value is! String || !RegExp(r'^\\d{4}-\\d{2}-\\d{2}$').hasMatch(value)) {
+  if (value is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
     return false;
   }
   final parsed = DateTime.tryParse(value);
