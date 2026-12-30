@@ -101,3 +101,14 @@ Added a read-only inventory tab to the paired-device workspace:
 - Product catalog and inventory balances are now the two remote read views exposed after employee login. Product writes remain governed by `products.manage`.
 
 This is still not the full WMS workspace. Document workflows, approvals, returns, supplier/customer accounts, cashbox, finance, reports, stocktake, manufacturing, HR, and administration still require their own host-backed repositories and command APIs. The installation gate continues to block the local `WarehouseHome` path on paired devices.
+
+## Progress update — read-only document history
+
+Added a dedicated `documents.view` permission and migrated existing databases to install it (database schema version 52). The paired-device host API `GET /v1/documents/snapshot` now:
+- Requires an approved paired-device credential and a live employee session bound to that device.
+- Enforces the explicit user permission override before the role permission; missing permission is denied.
+- Returns a bounded recent document list with line snapshots and approval history.
+- Does not expose host-local document, line, product, or actor integer IDs in the response.
+- Does not create, edit, submit, approve, cancel, or reverse documents.
+
+The client now has a pinned-TLS reader and a read-only Documents tab alongside Products and Inventory. Document creation, approval, returns, delivery, and all financial effects remain host-only until their dedicated command contracts and business-rule tests are implemented.
