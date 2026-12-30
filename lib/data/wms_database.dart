@@ -59,7 +59,7 @@ class WmsDatabase {
     final root = await databaseDirectoryPath();
     _database = await openDatabase(
       p.join(root, 'naeemsoft_wms.db'),
-      version: 52,
+      version: 53,
       onCreate: _createSchema,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -464,6 +464,10 @@ class WmsDatabase {
             await db.execute("ALTER TABLE sync_request_idempotency ADD COLUMN request_fingerprint TEXT NOT NULL DEFAULT ''");
           }
         }
+        if (oldVersion < 53) {
+          await _createPartySyncIdentitySchema(db);
+        }
+
         if (oldVersion < 52) {
           await db.insert('permissions', {
             'permission_key': 'documents.view',
@@ -717,6 +721,27 @@ class WmsDatabase {
     await createTransactionSyncSchema(db);
     await createProductCatalogSyncSchema(db);
     await createReplicaChangeLogSchema(db);
+    await _createPartySyncIdentitySchema(db);
+  }
+
+  Future<void> _createPartySyncIdentitySchema(DatabaseExecutor db) async {
+    for (final table in ['suppliers', 'customers']) {
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      if (!columns.any((row) => row['name'] == 'sync_uid')) {
+        await db.execute('ALTER TABLE $table ADD COLUMN sync_uid TEXT');
+      }
+      final prefix = table == 'suppliers' ? 'sup-' : 'cus-';
+      await db.execute("UPDATE $table SET sync_uid='$prefix' || lower(hex(randomblob(16))) WHERE sync_uid IS NULL OR trim(sync_uid)=''");
+      await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS ux_${table}_sync_uid ON $table(sync_uid)');
+      await db.execute('''
+        CREATE TRIGGER IF NOT EXISTS trg_${table}_sync_uid_insert
+        AFTER INSERT ON $table
+        WHEN NEW.sync_uid IS NULL OR trim(NEW.sync_uid)=''
+        BEGIN
+          UPDATE $table SET sync_uid='$prefix' || lower(hex(randomblob(16))) WHERE id=NEW.id;
+        END
+      ''');
+    }
   }
 
   Future<void> _createUserSessionSchema(DatabaseExecutor db) async {
