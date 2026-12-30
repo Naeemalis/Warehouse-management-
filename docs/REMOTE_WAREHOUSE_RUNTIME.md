@@ -123,7 +123,7 @@ Implemented on 2026-12-30:
 - Quantities, unit conversion factors, product snapshots, and issue prices are resolved/validated on the host. Receipt purchase prices are validated as positive integer minor units.
 - Receipt expiry splits are validated and stored on the host. The endpoint creates only a `draft` document and lines; it does not submit, approve, create stock movements/batches, change balances, or post cash/accounting entries.
 - Uses the existing per-device idempotency table and request fingerprint, and writes a host audit-log event in the same database transaction as the draft.
-- No client screen or client command method is connected yet. This endpoint is not yet exposed as a usable paired-device workflow.
+- Added `DeviceSyncService.createRemoteDocumentDraft()` using the existing pinned-TLS client, device credentials, employee session, and caller-supplied idempotency key. It validates the response and never opens or writes a local warehouse database. No client screen is connected yet, so this is an API/client-service foundation rather than a usable paired-device workflow.
 
 Known scope/validation limits:
 - Party selection currently uses an exact unique active name because supplier/customer tables do not yet have stable cross-device sync identifiers.
