@@ -6,6 +6,14 @@ Branch: `feature/live-catalog-and-movement-sync`
 
 A paired client device is a full operational terminal. It must show the same WMS navigation and screens as the host. The authenticated employee's effective permissions govern every operation. The host owns the only authoritative warehouse database; a client must never create or query a local warehouse database.
 
+## Employee identity across devices
+
+- Employee identity belongs to the host's central `users` table, not to a physical phone or computer.
+- The same active username/password may authenticate on any separately paired and approved device, including a second device used by the warehouse administrator.
+- Each successful device login receives its own random host-issued session. The session is bound to that device; it does not replace or invalidate the same employee's session on another device.
+- Device approval/revocation remains separate from employee identity. Revoking one device blocks that device without deleting the employee account or automatically revoking sessions on other approved devices.
+- Manual acceptance test: approve two distinct devices, sign in to both with the same employee account, confirm both sessions restore independently, then revoke one device and verify the other remains authenticated.
+
 ## Verified current state
 
 - `InstallationModeGate` renders `RemoteProductCatalogScreen` after host employee login. The rest of the client flow explicitly says stock, documents, and cashbox are unavailable.
