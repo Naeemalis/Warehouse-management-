@@ -955,7 +955,7 @@ class DeviceSyncService {
         final documents = await db.query('documents',
           columns: [
             'id','document_no','kind','document_type','status','party_type',
-            'party_name_snapshot','notes','reference_document_id','created_at',
+            'party_name_snapshot','notes','created_at',
             'submitted_at','approved_at','rejection_reason','delivery_status',
             'delivered_at','recipient_name','recipient_signature_note',
           ],
