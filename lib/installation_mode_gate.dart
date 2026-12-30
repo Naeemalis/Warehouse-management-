@@ -443,6 +443,7 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                                 child: Column(
                                   children: [
                                     TabBar(
+                                      isScrollable: true,
                                       tabs: [
                                         Tab(text: tr('المنتجات', 'Products', 'Produits')),
                                         Tab(text: tr('المخزون', 'Inventory', 'Stock')),
