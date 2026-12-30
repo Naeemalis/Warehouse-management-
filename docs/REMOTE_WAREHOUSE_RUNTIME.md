@@ -77,3 +77,17 @@ Not yet implemented:
 
 Validation:
 - GitHub Actions Android CI and Windows compatibility workflows were triggered by the commits. Their final conclusions must be checked before calling this stage validated.
+
+## Progress update — permission-checked inventory read
+
+Implemented after the runtime bootstrap:
+- Added host endpoint `GET /v1/inventory/snapshot`.
+- The endpoint requires an approved device credential and a valid employee session bound to that device.
+- The host enforces the existing `stock.count` permission using the same precedence as access control: explicit user override, then role permission, otherwise denied. Primary-admin status does not bypass an explicit permission decision.
+- The response contains only approved active products, stable `sync_uid` identities, product labels/base units, minimum stock, and current available quantity calculated from host stock movements and damaged-stock events.
+- Added `DeviceSyncService.fetchRemoteInventorySnapshot()` using the existing pinned-TLS transport. It validates the response and never opens or writes a client-side warehouse database.
+
+Still not delivered:
+- No inventory screen consumes this endpoint yet.
+- No stock movement history, batch/expiry availability, stocktake commands, or document workflows are exposed by this endpoint.
+- The client remains catalog-only in its current UI until the remote screen/repository layer is completed and tested.
