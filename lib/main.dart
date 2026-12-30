@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, exit;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -32,6 +32,7 @@ import 'access_admin_screen.dart';
 import 'data/master_data_import.dart';
 import 'data/master_data_transfer.dart';
 import 'domain/unit_conversion.dart';
+import 'windows_update_service.dart';
 
 
 /// Camera-based continuous barcode scanner.
@@ -565,6 +566,53 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
   void initState() {
     super.initState();
     locale = Locale(widget.initialLanguage);
+    if (Platform.isWindows) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkWindowsUpdates());
+    }
+  }
+
+  Future<void> _checkWindowsUpdates() async {
+    final release = await WindowsUpdateService.checkForUpdate();
+    if (!mounted || release == null) return;
+    final language = locale.languageCode;
+    final isArabic = language == 'ar';
+    final isFrench = language == 'fr';
+    final title = isArabic ? 'يتوفر تحديث جديد' : (isFrench ? 'Mise à jour disponible' : 'Update available');
+    final message = isArabic
+        ? 'الإصدار الحالي: ${WindowsUpdateService.currentVersion}\\nالإصدار الجديد: ${release.version}\\nهل تريد تنزيل التحديث وتثبيته الآن؟'
+        : (isFrench
+            ? 'Version actuelle : ${WindowsUpdateService.currentVersion}\\nNouvelle version : ${release.version}\\nTélécharger et installer maintenant ?'
+            : 'Current version: ${WindowsUpdateService.currentVersion}\\nNew version: ${release.version}\\nDownload and install now?');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(isArabic ? 'لاحقاً' : (isFrench ? 'Plus tard' : 'Later')),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              Navigator.of(dialogContext).pop();
+              try {
+                await WindowsUpdateService.downloadAndInstall(release);
+              } catch (error) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('${isArabic ? 'تعذر تثبيت التحديث' : (isFrench ? 'Échec de la mise à jour' : 'Update failed')}: $error')),
+                );
+              }
+            },
+            icon: const Icon(Icons.system_update_alt),
+            label: Text(isArabic ? 'تحديث الآن' : (isFrench ? 'Mettre à jour' : 'Update now')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _changeLanguage(String value) async {
