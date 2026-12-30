@@ -895,6 +895,123 @@ class DeviceSyncService {
         });
         return;
       }
+      if (request.method == 'GET' && request.uri.path == '/v1/documents/snapshot') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final deviceToken = authorization.startsWith('Bearer ')
+            ? authorization.substring(7) : '';
+        final employeeToken = request.headers.value('x-employee-session') ?? '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=? AND status=?',
+          whereArgs: [deviceId, 'approved'], limit: 1);
+        if (devices.isEmpty || !_constantTimeEquals(
+          devices.first['token_hash'] as String, _hash(deviceToken),
+        )) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved paired device authentication required'});
+          return;
+        }
+        final actors = await db.rawQuery("""
+          SELECT u.id,u.role_id
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?
+            AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [
+          _hash(employeeToken), deviceId,
+          DateTime.now().toUtc().toIso8601String(),
+        ]);
+        if (actors.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
+        final actor = actors.first;
+        final permissionRows = await db.rawQuery("""
+          SELECT CASE
+            WHEN up.is_allowed IS NOT NULL THEN up.is_allowed
+            WHEN rp.is_allowed IS NOT NULL THEN rp.is_allowed
+            ELSE 0
+          END AS allowed
+          FROM users u
+          LEFT JOIN user_permissions up
+            ON up.user_id=u.id AND up.permission_key='documents.view'
+          LEFT JOIN role_permissions rp
+            ON rp.role_id=u.role_id AND rp.permission_key='documents.view'
+          WHERE u.id=? AND u.is_active=1
+          LIMIT 1
+        """, [actor['id']]);
+        if (permissionRows.isEmpty ||
+            (permissionRows.first['allowed'] as int? ?? 0) != 1) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'documents.view permission required'});
+          return;
+        }
+        final requestedLimit =
+            int.tryParse(request.uri.queryParameters['limit'] ?? '') ?? 100;
+        final limit = requestedLimit.clamp(1, 200).toInt();
+        final documents = await db.query('documents',
+          columns: [
+            'id','document_no','kind','document_type','status','party_type',
+            'party_name_snapshot','notes','reference_document_id','created_at',
+            'submitted_at','approved_at','rejection_reason','delivery_status',
+            'delivered_at','recipient_name','recipient_signature_note',
+          ],
+          orderBy: 'created_at DESC,id DESC', limit: limit);
+        final ids = documents.map((row) => row['id'] as int).toList();
+        final linesByDocument = <int,List<Map<String,Object?>>>{};
+        final historyByDocument = <int,List<Map<String,Object?>>>{};
+        if (ids.isNotEmpty) {
+          final placeholders = List.filled(ids.length, '?').join(',');
+          final lines = await db.rawQuery("""
+            SELECT l.document_id,p.sync_uid AS product_sync_uid,
+              l.product_name_snapshot,l.unit_name_snapshot,l.entered_quantity,
+              l.factor_to_base_snapshot,l.base_quantity,l.unit_price_minor,
+              l.packaging_note
+            FROM document_lines l
+            JOIN products p ON p.id=l.product_id
+            WHERE l.document_id IN ($placeholders)
+            ORDER BY l.document_id,l.id
+          """, ids);
+          for (final line in lines) {
+            final documentId = line['document_id'] as int;
+            linesByDocument.putIfAbsent(documentId, () => []).add(
+              Map<String,Object?>.from(line)..remove('document_id'),
+            );
+          }
+          final history = await db.rawQuery("""
+            SELECT document_id,action,actor_name_snapshot,notes,created_at
+            FROM approval_history
+            WHERE document_id IN ($placeholders)
+            ORDER BY document_id,created_at,id
+          """, ids);
+          for (final event in history) {
+            final documentId = event['document_id'] as int;
+            historyByDocument.putIfAbsent(documentId, () => []).add(
+              Map<String,Object?>.from(event)..remove('document_id'),
+            );
+          }
+        }
+        final result = documents.map((document) {
+          final id = document['id'] as int;
+          final row = Map<String,Object?>.from(document)..remove('id');
+          row['lines'] = linesByDocument[id] ?? <Map<String,Object?>>[];
+          row['approval_history'] =
+              historyByDocument[id] ?? <Map<String,Object?>>[];
+          return row;
+        }).toList();
+        await db.update('sync_devices', {
+          'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+        }, where: 'device_id=?', whereArgs: [deviceId]);
+        await _reply(request, HttpStatus.ok, {
+          'protocol': 1,
+          'generated_at': DateTime.now().toUtc().toIso8601String(),
+          'documents': result,
+        });
+        return;
+      }
       if (request.method == 'GET' && request.uri.path == '/v1/inventory/snapshot') {
         final deviceId = request.headers.value('x-device-id') ?? '';
         final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
@@ -1255,6 +1372,51 @@ class DeviceSyncService {
 
   /// Reads live stock balances from the authoritative host. No local DB access.
   /// The host enforces the employee's stock.count permission on every request.
+  /// Reads recent warehouse documents from the host; never accesses local WMS data.
+  Future<Map<String,Object?>> fetchRemoteDocumentsSnapshot({int limit = 100}) async {
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final employeeToken =
+        await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        employeeToken == null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+    final uri = (await _localHostUri(host)).replace(
+      path: '/v1/documents/snapshot',
+      queryParameters: {'limit': limit.clamp(1, 200).toString()},
+    );
+    final client = _newPinnedLocalClient(await _requiredClientFingerprint());
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      request.headers.set('x-employee-session', employeeToken);
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String,dynamic> ||
+          decoded['protocol'] != 1 ||
+          decoded['documents'] is! List) {
+        if (response.statusCode == HttpStatus.unauthorized) {
+          await _storage.delete(key: 'wms_sync_employee_session_token');
+        }
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw StateError(message ?? 'Unable to read host documents');
+      }
+      return <String,Object?>{
+        'documents': (decoded['documents'] as List)
+            .whereType<Map>()
+            .map((row) => Map<String,Object?>.from(row))
+            .toList(),
+        'generated_at': decoded['generated_at']?.toString(),
+      };
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<Map<String,Object?>> fetchRemoteInventorySnapshot() async {
     final host = await _storage.read(key: 'wms_sync_host');
     final deviceId = await _storage.read(key: 'wms_sync_device_id');
