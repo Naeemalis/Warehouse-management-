@@ -112,3 +112,20 @@ Added a dedicated `documents.view` permission and migrated existing databases to
 - Does not create, edit, submit, approve, cancel, or reverse documents.
 
 The client now has a pinned-TLS reader and a read-only Documents tab alongside Products and Inventory. Document creation, approval, returns, delivery, and all financial effects remain host-only until their dedicated command contracts and business-rule tests are implemented.
+
+
+## Progress update — host-only receipt/issue draft command
+
+Implemented on 2026-12-30:
+- Added `POST /v1/documents/drafts` on the host. It currently accepts only standard receipt drafts for an active supplier and standard issue drafts for an active customer; returns, transfers, sales-specific accounting, and other document types are intentionally excluded.
+- The host verifies the approved device token, live employee session bound to that device, active user/password snapshot, and the specific `receipt.create` or `issue.create` permission. Primary-admin bypass follows the existing product-write policy.
+- Product references use the host's stable `products.sync_uid`; unit names are resolved against active host product units. Party names must resolve to exactly one active supplier/customer, avoiding reliance on client-local SQLite IDs.
+- Quantities, unit conversion factors, product snapshots, and issue prices are resolved/validated on the host. Receipt purchase prices are validated as positive integer minor units.
+- Receipt expiry splits are validated and stored on the host. The endpoint creates only a `draft` document and lines; it does not submit, approve, create stock movements/batches, change balances, or post cash/accounting entries.
+- Uses the existing per-device idempotency table and request fingerprint, and writes a host audit-log event in the same database transaction as the draft.
+- No client screen or client command method is connected yet. This endpoint is not yet exposed as a usable paired-device workflow.
+
+Known scope/validation limits:
+- Party selection currently uses an exact unique active name because supplier/customer tables do not yet have stable cross-device sync identifiers.
+- The first command deliberately excludes issue-to-department flows and any return/transfer/manufacturing document types.
+- Android and Windows CI for this commit must complete successfully before this endpoint is considered validated.
