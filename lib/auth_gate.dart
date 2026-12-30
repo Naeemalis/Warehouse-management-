@@ -130,7 +130,10 @@ class _AuthGateState extends State<AuthGate> {
     if (mounted) setState(() {
       user = null;
       hasUsers = true;
+      username.clear();
       password.clear();
+      confirmPassword.clear();
+      fullName.clear();
       error = null;
     });
   }
