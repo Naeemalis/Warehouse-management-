@@ -2769,11 +2769,25 @@ class DeviceSyncService {
         final sequence = raw['central_sequence'] as int;
         if (envelope.originDeviceId == deviceId) {
           await database.transaction((txn) async {
-            await const SyncTransactionInbox().receive(
+            final localReceipt = await const SyncTransactionInbox().receive(
               transaction: txn,
               envelope: envelope,
               payloadHash: raw['payload_hash'] as String,
             );
+            if (localReceipt['status'] == 'conflict') {
+              throw StateError('Origin-device transaction differs from its local outbox copy');
+            }
+            final existingLocal = await txn.query(
+              'sync_transaction_inbox',
+              columns: ['status','central_sequence'],
+              where: 'transaction_uid=?',
+              whereArgs: [envelope.transactionUid],
+              limit: 1,
+            );
+            if (existingLocal.single['status'] == 'accepted' &&
+                existingLocal.single['central_sequence'] != sequence) {
+              throw StateError('Host central sequence conflicts with local transaction receipt');
+            }
             await txn.update(
               'sync_transaction_inbox',
               {
