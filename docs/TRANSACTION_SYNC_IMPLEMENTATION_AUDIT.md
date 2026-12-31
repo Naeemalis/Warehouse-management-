@@ -1,50 +1,76 @@
-# Transaction-Based Device Synchronization — Implementation Audit
+# Android + Windows Offline Replication — Implementation Audit
 
-## Target
-- Repository: Naeemalis/Warehouse-management-
-- Branch: feature/wms-three-device-sync
-- Model: one shared warehouse, three concurrently operating Android devices, offline-first SQLite, one central authority, bidirectional transaction synchronization when a network path is available.
-- Transport: existing local HTTP gateway over hotspot, Wi-Fi/LAN, or internet; no VPN requirement.
+## Required product behavior
 
-## Verified current state
-- WMS database schema version is 30.
-- `device_sync_schema.dart` currently creates the `sync_devices` registry and the `devices.manage` permission.
-- `device_sync_service.dart` currently supports pairing, device approval/revocation, status checks, and transfer of verified SQLite backup archives.
-- Received backup archives are deliberately stored separately; they are not merged into the live database.
-- There is no transaction journal, transaction push/pull endpoint, acknowledgement cursor, or conflict-resolution workflow in the inspected device sync service.
+- One warehouse shared by Android and Windows installations of the existing NaeemSoft-WMS application.
+- Every installation owns a complete local SQLite database and can continue working offline.
+- Sales, receipts, issues, returns, cashbox operations, stock movements, master-data changes, and related records must synchronize between all approved devices.
+- Each operation retains its originating device, employee, timestamp, and immutable operation identity.
+- Synchronization is bidirectional and resumable; retries must never duplicate a business operation.
+- The transport uses the existing secured local gateway on port 8787 only. LAN, Wi-Fi, and phone hotspot are local transport paths. Internet/SIM requires a separately deployed secure relay and must not be represented as working without it.
+- Windows is a first-class peer, not a separate synchronization product or a special one-way backup client.
 
-## Why generic row replication is unsafe
-The business schema spans interdependent records. A posted receipt/issue/return can affect a document header, document lines, stock movements, batch allocations, approval history, audit history, party balances, cashbox/accounting entries, and related HR or operational records. Other modules have their own parent/child structures (stocktakes, opening stock, payroll, manufacturing, supply planning, and accounting journals).
+## Verified platform foundation
 
-Many existing tables use local `INTEGER PRIMARY KEY AUTOINCREMENT` identifiers and foreign keys. Two offline devices can independently create the same integer ID for unrelated entities. Copying rows or replaying table changes without a global identity and foreign-key remapping strategy can silently connect a child row to the wrong parent. Full-database merge is therefore prohibited.
+- `WmsDatabase.initializePlatformDatabase()` initializes `sqflite_common_ffi` on Windows.
+- `WmsDatabase.databaseDirectoryPath()` stores the Windows database under the current user's AppData in `NaeemSoft/WMS/database`.
+- `main.dart` calls platform database initialization before opening the database.
+- The inspected host-runtime branch uses schema version 53 and creates both transaction-sync protocol tables and replica-change-log tables.
+- The secured device service binds the host gateway to port 8787 and uses TLS certificate pinning for paired clients.
 
-## Required transaction protocol
-1. Every locally committed business operation must produce one immutable transaction envelope with a globally unique transaction UUID, origin device ID, local sequence, schema/protocol version, actor, creation timestamp, transaction type, and complete payload.
-2. The business mutation and its outbox envelope must be committed atomically in the same SQLite transaction. A failed business mutation must not leave an outbox event; a failed outbox insert must roll back the business mutation.
-3. A document operation is an atomic business package, not independent table-row events. The envelope must preserve header, lines, stock effects, batch allocations, approval/audit data, and financial side effects appropriate to that operation.
-4. The central device authenticates the origin, enforces idempotency by transaction UUID, validates schema and business invariants, and records an explicit accepted/conflict/rejected result with a reason.
-5. The central device assigns an ordered central sequence to accepted transactions and exposes pull pages/cursors. Each peer persists received transactions and acknowledgements so interrupted transfers can safely retry.
-6. Deletions require tombstones; retries require idempotent application; every transaction must have a durable status and diagnostic record.
-7. A peer must never replace its live database with another device's backup archive.
+## Verified synchronization functionality and limitations
 
-## Identity and migration prerequisite
-Before enabling business transaction replication, introduce a stable cross-device identity for synchronized entities and a safe mapping from each device's existing integer primary keys to those identities. Foreign-key references must resolve through the same mapping. This must be introduced with additive migrations and backfilled for existing rows without changing current business IDs or breaking installed databases.
+- Device pairing, approval/revocation, host-issued employee sessions, catalog/party/document/inventory snapshots, and selected remote product/document-draft operations exist in the inspected branch.
+- A generic SQLite row-change feed is installed using triggers for many tables, with selected authentication and protocol tables excluded.
+- A replica pull/apply/acknowledgement path exists.
+- Transaction protocol tables exist: entity identity mapping, outbox, inbox, peer cursors, tombstones, conflicts, command receipts, and authority-lease foundations.
+- The existence of these tables does **not** prove that all business operations are captured atomically into transaction envelopes or that all table relationships are safely replicated.
+- The inspected service still contains an explicit guard stating that complete host-backed business repositories are not implemented.
+- The existing generic row-replication path must not be treated as the final synchronization protocol for the whole business database.
 
-A practical compatibility approach is to add a globally unique `sync_uid` to eligible entities and maintain a mapping table keyed by (entity type, origin device, local ID). The final design must be validated against every synchronized table and its foreign keys before any replay endpoint is enabled. Do not assume every table is a business entity: local preferences, sessions, device secrets, and purely local UI state must not replicate.
+## Critical correctness risks to resolve before enabling unrestricted replication
 
-## Conflict policy
-Offline peers cannot know about another peer's unreceived issue or stock adjustment. The central authority must detect resulting negative-stock, stale-reference, duplicate-document, and financial-ledger conflicts when transactions arrive. It must not silently discard a transaction or report it as accepted when its effects were not applied. Conflicted operations remain visible and require a defined business resolution path.
+1. Existing business tables use local integer primary keys and interdependent foreign keys. Two offline devices can create unrelated rows with the same integer ID.
+2. Replaying individual row changes can apply child rows before parents or attach a child to an unrelated local parent.
+3. A document is one business operation: header, lines, stock movements, FIFO allocations, approvals, audit trail, party balance, and financial/cashbox effects must be committed and synchronized as one atomic package.
+4. Cashbox and inventory conflicts cannot be solved by last-write-wins. Conflicts such as two offline sales of the last unit must remain visible and enter an explicit reconciliation workflow.
+5. Acknowledgements must only advance after the receiving peer has durably applied the complete operation.
+6. Schema upgrades must run on both Android and Windows without replacing either device's live database or losing locally created work.
+7. Credentials, password hashes, device secrets, and local session state must never be copied through the ordinary business-data feed.
 
-## Safe implementation sequence
-- Phase A — schema inventory and identity mapping design, including all business tables and foreign keys.
-- Phase B — additive migration for device identity, transaction journal, outbox, inbox, acknowledgements, central sequence, tombstones, and conflict records.
-- Phase C — transaction capture for one bounded vertical slice (document workflow) with atomic outbox writes and tests.
-- Phase D — authenticated push/pull protocol with retries, idempotency, cursors, and central acceptance.
-- Phase E — expand capture to payments/cashbox/accounting, stocktake/opening stock, HR/payroll, and other modules in dependency order.
-- Phase F — three-device integration tests, including offline concurrency, duplicate delivery, interrupted upload, stale references, conflict recovery, and upgrade from existing version-30 databases.
+## Required implementation sequence
 
-## Non-regression requirements
-- Preserve the one-warehouse model and allow all three devices to work concurrently offline.
-- Do not change existing stock, invoice, HR, accounting, or reporting behavior as a side effect of introducing synchronization.
-- Do not merge backup archives into the live database.
-- Do not claim synchronization is complete until push, pull, idempotency, acknowledgement, conflict handling, and three-device integration tests pass.
+### Phase A — schema and identity inventory
+- Enumerate every synchronized business table, primary key, foreign key, parent/child dependency, and module ownership.
+- Define stable cross-device identities and additive backfill/mapping for existing records.
+- Explicitly classify local-only tables versus shared business tables.
+
+### Phase B — atomic operation capture
+- Introduce a transaction envelope with globally unique operation UID, origin device, local sequence, actor, timestamp, schema/protocol version, operation type, and complete payload.
+- Write the business mutation and outbox envelope in the same SQLite transaction.
+- Start with one complete document workflow and its stock/FIFO/audit/financial side effects; do not enable partial row replay as a substitute.
+
+### Phase C — authenticated push/pull
+- Add push, pull, durable acknowledgement, idempotency, retry, and cursor handling on port 8787.
+- Validate every received operation against current schema and business invariants.
+- Persist accepted, conflicted, and rejected outcomes with diagnostic details.
+
+### Phase D — module coverage
+- Extend operation capture in dependency order to payments/cashbox/accounting, returns/reversals, master data, stocktakes/opening stock, and remaining modules.
+- Keep employee authentication and device credentials host-issued and separate from business replication.
+
+### Phase E — Android + Windows integration tests
+- Run the same test suite against Android SQLite and Windows FFI SQLite.
+- Test three peers with concurrent offline sales/receipts/issues, duplicate delivery, interrupted transfers, restart recovery, stale references, schema upgrades, and conflict resolution.
+- Verify that every device converges to the same accepted business ledger without dropping or duplicating operations.
+
+## Release gate
+
+Do not label synchronization complete, generate a release build, or replace an existing user's database until:
+- all supported business operations are captured atomically;
+- identity and foreign-key mapping are verified;
+- push/pull/ack/idempotency/retry/conflict handling pass;
+- Android and Windows integration tests pass; and
+- the existing application workflows remain regression-free.
+
+This audit records the current implementation boundary. It does not claim that the full replication feature is already implemented.
