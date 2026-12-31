@@ -134,7 +134,19 @@ class SyncTransactionApplier {
         partyType == 'customer' ? 'customer_payments' : 'supplier_payments';
     final paymentId = await transaction.insert(paymentTable, paymentValues);
     final paymentUid = payload['payment_uid']?.toString() ?? '';
-    if (!RegExp(r'^[a-f0-9]{32}
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(paymentUid)) {
+      throw const FormatException('Invalid payment synchronization identity');
+    }
+    await const SyncEntityIdentityStore().ensureLocalIdentity(
+      transaction: transaction,
+      entityType: envelope.transactionType.replaceAll('.', '_'),
+      originDeviceId: envelope.originDeviceId,
+      localId: paymentId.toString(),
+      syncUid: paymentUid,
+      createdAt: envelope.createdAt,
+    );
+
+    final sequenceRows = await transaction.query(
       'sync_protocol_state',
       columns: ['state_value'],
       where: "state_key='central_sequence'",
