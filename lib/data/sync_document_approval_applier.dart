@@ -31,31 +31,34 @@ class SyncDocumentApprovalApplier {
       throw StateError('Unsupported stock document kind: ' + kind);
     }
     var adjustmentSourceKind = '';
-    if (kind == 'adjustment') {
+    Map<String, Object?>? referencedSourceDocument;
+    if (kind == 'adjustment' || kind == 'return_in' || kind == 'return_out') {
       final sourceId = doc['reference_document_id'] as int?;
-      if (sourceId == null) throw StateError('Stock reversal has no original document');
+      if (sourceId == null) throw StateError('Stock return/reversal has no original document');
       final sourceDocs = await transaction.query(
-        'documents', columns: ['kind'], where: 'id=?', whereArgs: [sourceId], limit: 1,
+        'documents',
+        columns: ['kind', 'status', 'stock_location_id'],
+        where: 'id=?',
+        whereArgs: [sourceId],
+        limit: 1,
       );
-      if (sourceDocs.isEmpty || !{'receipt', 'issue'}.contains(sourceDocs.single['kind'])) {
-        throw StateError('Stock reversal source must be an approved receipt or issue');
+      final expectedSourceKind = kind == 'return_in'
+          ? 'issue'
+          : kind == 'return_out'
+              ? 'receipt'
+              : null;
+      if (sourceDocs.isEmpty || sourceDocs.single['status'] != 'approved' ||
+          (expectedSourceKind != null && sourceDocs.single['kind'] != expectedSourceKind) ||
+          (kind == 'adjustment' && !{'receipt', 'issue'}.contains(sourceDocs.single['kind']))) {
+        throw StateError('Stock return/reversal source is missing, unapproved, or has the wrong kind');
       }
-      adjustmentSourceKind = sourceDocs.single['kind'].toString();
+      referencedSourceDocument = sourceDocs.single;
+      if (kind == 'adjustment') adjustmentSourceKind = sourceDocs.single['kind'].toString();
     }
-    final adjustmentSourceRows = kind == 'adjustment'
-        ? await transaction.query(
-            'documents',
-            columns: ['stock_location_id'],
-            where: 'id=?',
-            whereArgs: [doc['reference_document_id']],
-            limit: 1,
-          )
-        : const <Map<String, Object?>>[];
     final movementStockLocationId = kind == 'receipt'
         ? doc['stock_location_id']
-        : (kind == 'adjustment' && adjustmentSourceKind == 'receipt' &&
-                adjustmentSourceRows.isNotEmpty
-            ? adjustmentSourceRows.single['stock_location_id']
+        : (kind == 'adjustment' && adjustmentSourceKind == 'receipt'
+            ? referencedSourceDocument?['stock_location_id']
             : null);
     final approverName = payload['approved_by_username']?.toString() ?? '';
     final approvers = await transaction.query('users', columns: ['id'],
@@ -161,6 +164,16 @@ class SyncDocumentApprovalApplier {
         if (kind == 'return_in' || kind == 'return_out' || kind == 'adjustment') {
           final sourceLineId = line['reference_document_line_id'] as int?;
           if (sourceLineId == null) throw StateError('Return/reversal line has no original document line');
+          final sourceLineRows = await transaction.query(
+            'document_lines',
+            columns: ['product_id'],
+            where: 'id=? AND document_id=?',
+            whereArgs: [sourceLineId, doc['reference_document_id']],
+            limit: 1,
+          );
+          if (sourceLineRows.isEmpty || sourceLineRows.single['product_id'] != line['product_id']) {
+            throw StateError('Return/reversal line does not match the referenced original invoice line');
+          }
           final sourceDirection = kind == 'return_in'
               ? 'OUT'
               : kind == 'return_out'
