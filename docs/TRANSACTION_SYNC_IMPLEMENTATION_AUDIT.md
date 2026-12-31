@@ -122,3 +122,8 @@ This is not yet offline local document creation on a disconnected phone, and it 
 - Approval snapshots are generated after stock movements, FIFO allocations, and receipt batches have been created, but before the business transaction commits. Any snapshot/outbox failure rolls the entire approval back.
 - The origin device ID comes from the existing Ed25519 device identity in secure storage. Actor identity is recorded by username rather than exporting a device-local user integer.
 - These are durable local outbox records. The sender/pull receiver and remote aggregate applier are still not implemented; recording an operation does not yet make another device receive it.
+
+
+## Legacy identity bootstrap gate
+
+A local integer ID from an older database is not enough to prove that the same document row on another device is the same entity. If a legacy document has no identity mapping, the snapshot builder can create a first-seen local UID; two devices must not independently bootstrap separate copies of the same legacy document and assume those UIDs match. Before legacy document history is replicated, the host must establish canonical identities and distribute the mapping as part of the initial baseline. New transactions created independently on different devices receive distinct origin-scoped identities.
