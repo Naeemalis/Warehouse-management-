@@ -21,6 +21,7 @@ ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 UninstallDisplayName=NaeemSoft WMS
 CloseApplications=yes
+CloseApplicationsFilter=naeemsoft_wms.exe
 RestartApplications=no
 
 [Languages]
@@ -37,4 +38,4 @@ Name: "{group}\NaeemSoft WMS"; Filename: "{app}\naeemsoft_wms.exe"; WorkingDir: 
 Name: "{autodesktop}\NaeemSoft WMS"; Filename: "{app}\naeemsoft_wms.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\naeemsoft_wms.exe"; Description: "Launch NaeemSoft WMS"; Flags: nowait runascurrentuser
+Filename: "{app}\naeemsoft_wms.exe"; Description: "Launch NaeemSoft WMS"; Flags: nowait runasoriginaluser
