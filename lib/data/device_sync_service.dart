@@ -2892,6 +2892,24 @@ class DeviceSyncService {
     return {'applied': appliedCount, 'blocked': blockedCount};
   }
 
+  /// Runs one safe transaction synchronization pass: push local operations,
+  /// then pull/apply the host's accepted operations. Unsupported document
+  /// envelopes remain queued and do not get falsely acknowledged.
+  Future<Map<String, int>> synchronizeTransactionsNow({
+    int pushLimit = 50,
+    int pullLimit = 100,
+  }) async {
+    final outbound = await pushPendingTransactionsToHost(limit: pushLimit);
+    final inbound = await syncAcceptedTransactionsFromHost(limit: pullLimit);
+    return <String, int>{
+      'outbound_accepted': outbound['accepted'] ?? 0,
+      'outbound_waiting': outbound['waiting'] ?? 0,
+      'outbound_conflicts': outbound['conflicts'] ?? 0,
+      'inbound_applied': inbound['applied'] ?? 0,
+      'inbound_blocked': inbound['blocked'] ?? 0,
+    };
+  }
+
   /// Reads the host's append-only business change feed. The caller must
   /// apply every returned change successfully before acknowledging its cursor.
   Future<Map<String,Object?>> fetchReplicaChanges({
