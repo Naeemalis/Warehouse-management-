@@ -608,6 +608,137 @@ void main() {
     expect(stableUids, containsAll([movementUid, batchUid, allocationUid]));
   });
 
+  test('replicates receipt stock reversal before marking the original invoice cancelled', () async {
+    const productUid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const unitUid = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const originalUid = 'cccccccccccccccccccccccccccccccc';
+    const originalLineUid = 'dddddddddddddddddddddddddddddddd';
+    const batchUid = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    await database.insert('products', {'id': 30, 'sync_uid': productUid, 'is_active': 1});
+    await database.insert('product_units', {'id': 40, 'sync_uid': unitUid, 'product_id': 30, 'is_active': 1});
+    final originalDraft = await envelope(type: 'document.draft_created', payload: {
+      'document_uid': originalUid, 'document_no': 'RC-CANCEL-1',
+      'kind': 'receipt', 'document_type': 'standard', 'status': 'draft',
+      'party_type': 'supplier', 'party_sync_uid': supplierUid,
+      'party_name_snapshot': 'Supplier', 'notes': null,
+      'reference_document_uid': null, 'stock_location_code': 'COMMERCIAL_MAIN',
+      'created_by_username': 'alice', 'created_at': '2026-12-31T10:00:00.000Z',
+      'delivery_status': 'not_ready',
+      'lines': [{
+        'line_uid': originalLineUid, 'product_sync_uid': productUid,
+        'product_name_snapshot': 'Rice', 'product_unit_sync_uid': unitUid,
+        'unit_name_snapshot': 'bag', 'entered_quantity': 3,
+        'factor_to_base_snapshot': 1, 'base_quantity': 3,
+        'unit_price_minor': 100, 'packaging_note': null,
+        'reference_document_line_uid': null,
+        'created_at': '2026-12-31T10:00:00.000Z', 'expiry_splits': [],
+      }], 'stock_movements': [],
+    });
+    await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: originalDraft, authenticatedActorId: actorId,
+    ));
+    final submitted = await envelope(type: 'document.submitted',
+      transactionUid: '11111111111111111111111111111111', payload: {
+        'document_uid': originalUid, 'status': 'pending_approval',
+        'submitted_at': '2026-12-31T10:01:00.000Z', 'approval_history': [{
+          'history_uid': '12121212121212121212121212121212',
+          'action': 'submitted', 'actor_username': 'alice',
+          'actor_name_snapshot': 'Alice', 'notes': null,
+          'created_at': '2026-12-31T10:01:00.000Z',
+        }],
+      });
+    await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: submitted, authenticatedActorId: actorId,
+    ));
+    final approved = await envelope(type: 'document.approved',
+      transactionUid: '13131313131313131313131313131313', payload: {
+        'document_uid': originalUid, 'status': 'approved',
+        'approved_by_username': 'alice', 'approved_at': '2026-12-31T10:02:00.000Z',
+        'delivery_status': 'not_ready', 'stock_movements': [{
+          'movement_uid': '14141414141414141414141414141414',
+          'document_line_uid': originalLineUid, 'product_sync_uid': productUid,
+          'direction': 'IN', 'quantity_base': 3, 'created_by': 'alice',
+          'created_at': '2026-12-31T10:02:00.000Z', 'allocations': [{
+            'allocation_uid': '15151515151515151515151515151515',
+            'batch_uid': batchUid, 'batch_product_sync_uid': productUid,
+            'receipt_document_uid': originalUid,
+            'receipt_document_line_uid': originalLineUid,
+            'batch_expiry_date': null, 'batch_received_quantity_base': 3,
+            'batch_received_quantity': 3, 'batch_unit_name_snapshot': 'bag',
+            'batch_factor_to_base_snapshot': 1, 'batch_created_at': '2026-12-31T10:02:00.000Z',
+            'quantity_base': 3, 'entered_quantity': 3,
+            'unit_name_snapshot': 'bag', 'factor_to_base_snapshot': 1,
+          }],
+        }],
+        'approval_history': [
+          {'history_uid': '12121212121212121212121212121212', 'action': 'submitted', 'actor_username': 'alice', 'actor_name_snapshot': 'Alice', 'notes': null, 'created_at': '2026-12-31T10:01:00.000Z'},
+          {'history_uid': '16161616161616161616161616161616', 'action': 'approved', 'actor_username': 'alice', 'actor_name_snapshot': 'Alice', 'notes': null, 'created_at': '2026-12-31T10:02:00.000Z'},
+        ],
+      });
+    await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: approved, authenticatedActorId: actorId,
+    ));
+    const reversalUid = '17171717171717171717171717171717';
+    const reversalLineUid = '18181818181818181818181818181818';
+    final reversal = await envelope(type: 'document.reversal_created',
+      transactionUid: '19191919191919191919191919191919', payload: {
+        'document_uid': reversalUid, 'document_no': 'REV-RC-CANCEL-1',
+        'kind': 'adjustment', 'document_type': 'standard', 'status': 'approved',
+        'party_type': 'supplier', 'party_sync_uid': supplierUid,
+        'party_name_snapshot': 'Supplier', 'notes': 'Cancellation reversal',
+        'reference_document_uid': originalUid, 'stock_location_code': 'COMMERCIAL_MAIN',
+        'created_by_username': 'alice', 'created_at': '2026-12-31T10:03:00.000Z',
+        'delivery_status': 'not_ready', 'approved_by_username': 'alice',
+        'approved_at': '2026-12-31T10:03:00.000Z',
+        'lines': [{
+          'line_uid': reversalLineUid, 'product_sync_uid': productUid,
+          'product_name_snapshot': 'Rice', 'product_unit_sync_uid': unitUid,
+          'unit_name_snapshot': 'bag', 'entered_quantity': 3,
+          'factor_to_base_snapshot': 1, 'base_quantity': 3,
+          'unit_price_minor': 100, 'packaging_note': 'Cancellation reversal',
+          'reference_document_line_uid': originalLineUid,
+          'created_at': '2026-12-31T10:03:00.000Z', 'expiry_splits': [],
+        }],
+        'stock_movements': [{
+          'movement_uid': '20202020202020202020202020202020',
+          'document_line_uid': reversalLineUid, 'product_sync_uid': productUid,
+          'direction': 'OUT', 'quantity_base': 3, 'created_by': 'alice',
+          'created_at': '2026-12-31T10:03:00.000Z', 'allocations': [{
+            'allocation_uid': '21212121212121212121212121212121',
+            'batch_uid': batchUid, 'batch_product_sync_uid': productUid,
+            'receipt_document_uid': originalUid,
+            'receipt_document_line_uid': originalLineUid,
+            'batch_expiry_date': null, 'batch_received_quantity_base': 3,
+            'batch_received_quantity': 3, 'batch_unit_name_snapshot': 'bag',
+            'batch_factor_to_base_snapshot': 1, 'batch_created_at': '2026-12-31T10:02:00.000Z',
+            'quantity_base': 3, 'entered_quantity': 3,
+            'unit_name_snapshot': 'bag', 'factor_to_base_snapshot': 1,
+          }],
+        }], 'approval_history': [],
+      });
+    final reversalResult = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: reversal, authenticatedActorId: actorId,
+    ));
+    expect(reversalResult['applied'], true);
+    final cancelled = await envelope(type: 'document.cancelled',
+      transactionUid: '22222222222222222222222222222222', payload: {
+        'document_uid': originalUid, 'status': 'cancelled',
+        'rejection_reason': 'Cancelled by user',
+        'approval_history': [
+          {'history_uid': '12121212121212121212121212121212', 'action': 'submitted', 'actor_username': 'alice', 'actor_name_snapshot': 'Alice', 'notes': null, 'created_at': '2026-12-31T10:01:00.000Z'},
+          {'history_uid': '16161616161616161616161616161616', 'action': 'approved', 'actor_username': 'alice', 'actor_name_snapshot': 'Alice', 'notes': null, 'created_at': '2026-12-31T10:02:00.000Z'},
+          {'history_uid': '23232323232323232323232323232323', 'action': 'cancelled', 'actor_username': 'alice', 'actor_name_snapshot': 'Alice', 'notes': 'Cancelled by user', 'created_at': '2026-12-31T10:04:00.000Z'},
+        ],
+      });
+    final cancelResult = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: cancelled, authenticatedActorId: actorId,
+    ));
+    expect(cancelResult['applied'], true);
+    final original = await database.query('documents', where: 'id=1', limit: 1);
+    expect(original.single['status'], 'cancelled');
+    expect(await database.query('stock_movements'), hasLength(2));
+  });
+
   test('missing product rolls back the entire document draft and leaves inbox received', () async {
     const documentUid = 'cccccccccccccccccccccccccccccccc';
     const lineUid = 'dddddddddddddddddddddddddddddddd';
