@@ -16,11 +16,12 @@ Repository: `Naeemalis/Warehouse-management-`
 - Added authenticated `POST /v1/transactions/push` on the existing TLS listener at port 8787. It validates the approved device token, active host employee session, origin-device match, actor username, schema version, and an explicit operation-type allowlist.
 - The host durably stores a received envelope in `sync_transaction_inbox` with a payload hash. Duplicate delivery with the same UID and hash is idempotent; reusing a UID with different content returns a conflict.
 - Added a host/peer business applier for `payment.customer_recorded` and `payment.supplier_recorded`. It resolves the party by stable `sync_uid`, validates the active actor, inserts the payment and stable payment identity, relies on the existing cashbox trigger for cash methods only, and marks the inbox row accepted with the host-assigned central sequence in the same SQLite transaction. Missing parties remain received and are not posted.
+- Added host and peer application for `document.draft_created`: it resolves supplier/customer, creator, stock location, product, unit, and referenced document-line dependencies by stable identities, then inserts the draft header, lines, and expiry splits with identity mappings in the same transaction. Missing product/unit/reference dependencies throw and roll back the entire draft, leaving the inbox row `received`. Draft application does not post stock movements.
 - The sender marks its local outbox row accepted only when the host returns `applied: true` and a central sequence. Other allowed document events remain in-flight/received pending their document business applier.
-- Added `GET /v1/transactions/changes` and `POST /v1/transactions/ack` with authenticated per-device cursors. The client pull path applies accepted customer/supplier payment envelopes locally and acknowledges only after the local transaction commits. Origin-device echoes are recorded as already committed rather than replaying the same payment.
+- Added `GET /v1/transactions/changes` and `POST /v1/transactions/ack` with authenticated per-device cursors. The client pull path applies accepted customer/supplier payment and document-draft envelopes locally and acknowledges only after the local transaction commits. Origin-device echoes are recorded as already committed rather than replaying the same operation. Missing document dependencies keep the cursor unacknowledged.
 - The host publishes its own locally recorded customer/supplier payments into the central feed without replaying their existing business insert or cashbox trigger.
 - Added client `pushPendingTransactionsToHost`, `syncAcceptedTransactionsFromHost`, and `synchronizeTransactionsNow` service methods, plus outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 can mean `received` or `accepted`: only an `accepted` response with `applied: true` and a central sequence marks the local outbox accepted. Unapplied document envelopes remain in-flight.
-- Important: customer/supplier payment operations now travel through host receipt, host application, central publication, peer pull, and local application. Document envelopes are only received; the host does not yet apply their document/stock/FIFO effects. The device connection screen's existing sync button is now wired to `synchronizeTransactionsNow()` and reports accepted/waiting/conflict/applied/blocked counts. This is a user-triggered sync pass only; no automatic lifecycle/background scheduler has been added.
+- Important: customer/supplier payment operations and document draft creation now travel through host receipt, host application, central publication, peer pull, and local application. Document approval/rejection/delivery/cancellation envelopes are still not applied as business operations; in particular, stock movements and FIFO allocations are not posted by the new document-draft applier. The device connection screen's existing sync button is wired to `synchronizeTransactionsNow()` and reports accepted/waiting/conflict/applied/blocked counts. This is a user-triggered sync pass only; no automatic lifecycle/background scheduler has been added.
 
 ## Non-negotiable safety constraints
 
@@ -49,7 +50,8 @@ Repository: `Naeemalis/Warehouse-management-`
 
 - Implemented authenticated HTTPS envelope receipt on the existing fixed port 8787. Durable receipt is distinct from application.
 - Implemented host application for customer/supplier payments, including atomic cashbox trigger effects and central sequence assignment.
-- Still required: document business-operation application, robust dependency delivery for party/product/unit identities, support for non-payment operations in the peer feed, and UI/lifecycle integration for automatic synchronization.
+- Implemented host/peer application for portable document drafts only; approval, rejection, delivery, reversal, cancellation, and stock/FIFO posting remain required.
+- Still required: robust dependency delivery for party/product/unit identities, support for all remaining non-payment operations in the peer feed, and UI/lifecycle integration for automatic synchronization.
 - Authenticate the enrolled device and host employee session.
 - Validate envelope schema, origin identity, transaction UID, sequence, payload hash, actor identity, and supported operation type.
 - Store the incoming envelope idempotently in the host inbox.
@@ -59,7 +61,7 @@ Repository: `Naeemalis/Warehouse-management-`
 ### Phase C — peer distribution
 
 - Implemented accepted-payment feed retrieval and authenticated per-device acknowledgement on port 8787.
-- Implemented client pull/apply for customer/supplier payments with host-assigned sequence preservation and retry-safe cursor advancement.
+- Implemented client pull/apply for customer/supplier payments and portable document drafts with host-assigned sequence preservation and retry-safe cursor advancement.
 - Still required: document envelope application, broader master-data dependency replication, and distribution/application for all other business operations.
 - Acknowledge only after successful local application; preserve conflicts for explicit resolution.
 
@@ -85,6 +87,7 @@ The feature must remain disabled for general use until Phases A–D are implemen
 - Added host/peer customer/supplier payment application and tests for cashbox exactly-once behavior, non-cash behavior, duplicate application, missing-party dependency handling, and host-sequence preservation.
 - Latest transport implementation commit: `aacbe2a90b16aa6ef5a45614db672a77c7c2516e` (preceded by inbox/outbox support `3bc60d081075e210dc2cd3a21a2290bca3eefc07` and tests `67b99392e5ee523221756030bf363a1e2ab1cf37`).
 - Latest host payment applier commit: `56fe8b342935403a4fb73206bea4b71b82c7d214`; service integration commit: `5fe3fd88f3bfe5a68eb1e50d4cc0f491dcf69979`; applier tests: `a70aaf81f1c5e5fe6ddc94dee1e328cbe5220a59` and `cef645252d489f6cdc0e546c8f239d4536cec557`.
+- Latest document-draft application commits: `2b635299b753c8ec4be1b426a311745b825fae82` (draft applier), `409a9e40d67690dbf923262c658a2022067f0ff0` (host/peer dispatch), `ed2d8279e7ea9e8c653e0daa4bdb64a881b5d12e` and `f209a50e89f3968d19dfff8d066b1c6c29a608c5` (dependency rollback and cursor safety), `4e1e215b949f5b2f5568dda1d328d8c47db23cc1` (draft application tests). CI is queued; these tests are not yet confirmed passing.
 - Latest service orchestration commit: `d21cf56690511a88721fe6d4041b008ddda0fa73`; latest outbox ordering fix: `27efb22e362e8aff3724cec667be70ab32993d3f`; latest stable payment identity/applier repair: `3acbdf7eb26cac9e5a46958165ff5e6ef0e66a2f`; payment test fixture updates: `41d6d24c67da39ebf80ecdc0faa9416de0087f9b` and `19398e46978ef30479f7c9d40fff1ebcd9415762`.
 - Wired the device connection screen's manual sync button to `synchronizeTransactionsNow()` and changed its result text to report accepted, waiting, conflict, applied, and blocked counts without claiming full warehouse synchronization. UI commits: `9411fe674aa106e2188a8be86088cb51a901fdf2` and `6edbe1f6ff4d98e80afd8fed4d92ae5f64016492`.
 - The latest UI commit has no reported GitHub Actions run or commit status yet. Earlier Android/Windows jobs (`53031986317`, `53031986326`) remain queued; no green build is verified.
