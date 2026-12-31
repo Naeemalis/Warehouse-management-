@@ -305,12 +305,20 @@ class DocumentTransactionSnapshotBuilder {
     String type,
     String originDeviceId,
     int localId,
-  ) => identities.ensureLocalIdentity(
-    transaction: transaction,
-    entityType: type,
-    originDeviceId: originDeviceId,
-    localId: localId.toString(),
-  );
+  ) async {
+    final existing = await identities.findUniqueLocalIdentity(
+      database: transaction,
+      entityType: type,
+      localId: localId.toString(),
+    );
+    if (existing != null) return existing;
+    return identities.ensureLocalIdentity(
+      transaction: transaction,
+      entityType: type,
+      originDeviceId: originDeviceId,
+      localId: localId.toString(),
+    );
+  }
 
   Future<String?> _username(DatabaseExecutor transaction, Object? userId) async {
     if (userId is! int) return null;
