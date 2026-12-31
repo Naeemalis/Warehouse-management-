@@ -748,6 +748,7 @@ class DeviceSyncService {
           envelope.transactionType != 'document.draft_created' &&
           envelope.transactionType != 'document.submitted' &&
           envelope.transactionType != 'document.rejected' &&
+          envelope.transactionType != 'document.approved' &&
           envelope.transactionType != 'document.delivered') {
         continue;
       }
@@ -1662,6 +1663,7 @@ class DeviceSyncService {
             envelope.transactionType == 'document.draft_created' ||
             envelope.transactionType == 'document.submitted' ||
             envelope.transactionType == 'document.rejected' ||
+            envelope.transactionType == 'document.approved' ||
             envelope.transactionType == 'document.delivered') {
           try {
             outcome = await db.transaction((txn) =>
@@ -2778,6 +2780,7 @@ class DeviceSyncService {
             envelope.transactionType != 'document.draft_created' &&
             envelope.transactionType != 'document.submitted' &&
             envelope.transactionType != 'document.rejected' &&
+            envelope.transactionType != 'document.approved' &&
             envelope.transactionType != 'document.delivered') {
           blockedCount++;
           break;
