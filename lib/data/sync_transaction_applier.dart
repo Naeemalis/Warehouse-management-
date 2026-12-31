@@ -69,6 +69,21 @@ class SyncTransactionApplier {
         envelope: envelope,
         payload: payload,
       );
+    } else if (envelope.transactionType == 'document.reversal_created') {
+      final reversalDraft = await _applyDocumentDraft(
+        transaction: transaction,
+        envelope: envelope,
+        payload: payload,
+      );
+      if (reversalDraft['applied'] != true) {
+        businessResult = reversalDraft;
+      } else {
+        businessResult = await _applyDocumentApproval(
+          transaction: transaction,
+          envelope: envelope,
+          payload: payload,
+        );
+      }
     } else if (envelope.transactionType == 'document.approved') {
       businessResult = await _applyDocumentApproval(
         transaction: transaction,
@@ -77,7 +92,8 @@ class SyncTransactionApplier {
       );
     } else if (envelope.transactionType == 'document.submitted' ||
         envelope.transactionType == 'document.rejected' ||
-        envelope.transactionType == 'document.delivered') {
+        envelope.transactionType == 'document.delivered' ||
+        envelope.transactionType == 'document.cancelled') {
       businessResult = await _applyDocumentLifecycle(
         transaction: transaction,
         envelope: envelope,
@@ -280,7 +296,9 @@ class SyncTransactionApplier {
         documentNo.isEmpty ||
         documentNo.length > 120 ||
         !{'receipt','issue','transfer','return_in','return_out','adjustment'}.contains(kind) ||
-        payload['status'] != 'draft') {
+        (envelope.transactionType == 'document.draft_created' && payload['status'] != 'draft') ||
+        (envelope.transactionType == 'document.reversal_created' &&
+            (kind != 'adjustment' || payload['status'] != 'approved'))) {
       throw const FormatException('Invalid portable document draft');
     }
 
@@ -381,8 +399,10 @@ class SyncTransactionApplier {
       throw const FormatException('Document draft must contain at least one line');
     }
     final rawMovements = payload['stock_movements'];
-    if (rawMovements is! List || rawMovements.isNotEmpty) {
-      throw const FormatException('A draft document cannot contain posted stock movements');
+    if (rawMovements is! List ||
+        (envelope.transactionType == 'document.draft_created' && rawMovements.isNotEmpty) ||
+        (envelope.transactionType == 'document.reversal_created' && rawMovements.isEmpty)) {
+      throw const FormatException('Document movement collection does not match its operation type');
     }
 
     final now = payload['created_at']?.toString() ??
@@ -562,7 +582,7 @@ class SyncTransactionApplier {
 }
 ).hasMatch(documentUid) ||
         documentNo.isEmpty ||
-        !{'receipt', 'issue', 'return_in', 'return_out'}.contains(kind) ||
+        !{'receipt', 'issue', 'return_in', 'return_out', 'adjustment'}.contains(kind) ||
         payload['status'] != 'approved' ||
         approvedAt.isEmpty ||
         approvedByUsername.isEmpty) {
@@ -2316,8 +2336,8 @@ class SyncTransactionApplier {
     }
 
     final history = payload['approval_history'];
-    if (history is! List || history.isEmpty) {
-      throw const FormatException('Approved document has no approval history');
+    if (history is! List || (history.isEmpty && kind != 'adjustment')) {
+      throw const FormatException('Approved document has no required approval history');
     }
     for (final rawHistory in history) {
       if (rawHistory is! Map) throw const FormatException('Invalid approval history item');
@@ -3005,6 +3025,31 @@ class SyncTransactionApplier {
       }
       await transaction.update('documents', {
         'status': 'rejected',
+        'rejection_reason': reason,
+      }, where: 'id=?', whereArgs: [documentId]);
+      await _applyApprovalHistorySnapshot(
+        transaction: transaction,
+        envelope: envelope,
+        documentId: documentId,
+        payload: payload,
+      );
+    } else if (type == 'document.cancelled') {
+      if (document['status'] != 'approved' || payload['status'] != 'cancelled') {
+        throw StateError('Only an approved document can be cancelled');
+      }
+      final reversalRows = await transaction.query(
+        'documents',
+        columns: ['id'],
+        where: "reference_document_id=? AND kind='adjustment' AND status='approved'",
+        whereArgs: [documentId],
+        limit: 1,
+      );
+      if (reversalRows.isEmpty) {
+        throw StateError('Approved stock reversal must be applied before invoice cancellation');
+      }
+      final reason = payload['rejection_reason']?.toString() ?? 'Cancelled';
+      await transaction.update('documents', {
+        'status': 'cancelled',
         'rejection_reason': reason,
       }, where: 'id=?', whereArgs: [documentId]);
       await _applyApprovalHistorySnapshot(
