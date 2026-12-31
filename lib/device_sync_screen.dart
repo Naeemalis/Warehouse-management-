@@ -301,9 +301,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onPressed: busy ? null : _syncAllDataNow,
             icon: const Icon(Icons.sync_alt),
             label: Text(tr(
-              'مزامنة بيانات المستودع من الهاتف الرئيسي',
-              'Sync warehouse data from the main phone',
-              'Synchroniser les données depuis le téléphone principal',
+              'مزامنة حركات المستودع بين الأجهزة',
+              'Synchronize warehouse transactions',
+              'Synchroniser les opérations de l’entrepôt',
             )),
           ),
         ],
