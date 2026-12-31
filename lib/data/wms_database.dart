@@ -1889,6 +1889,7 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
     required int userId,
     String? reason,
   }) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db=await database;
     await db.transaction((txn) async {
       final docs=await txn.query('documents',where:'id=?',whereArgs:[documentId],limit:1);
@@ -1994,6 +1995,20 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
         'actor_id':userId,'details':'Stock reversal document #$reversalId created',
         'created_at':now,
       });
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: reversalId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.reversal_created',
+        actorUserId: userId,
+      );
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.cancelled',
+        actorUserId: userId,
+      );
     });
   }
 }
