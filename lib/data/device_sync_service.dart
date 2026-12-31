@@ -9,6 +9,7 @@ import 'device_tls_fingerprint.dart';
 import 'password_security.dart';
 import 'remote_document_draft_validation.dart';
 import 'document_transaction_snapshot.dart';
+import 'device_identity.dart';
 import 'sync_transaction_envelope.dart';
 import 'sync_transaction_applier.dart';
 import 'wms_database.dart';
@@ -727,6 +728,95 @@ class DeviceSyncService {
       await _reply(request, HttpStatus.badRequest, {'error': error.message.toString()});
     } on StateError catch (error) {
       await _reply(request, HttpStatus.unprocessableEntity, {'error': error.message});
+    }
+  }
+
+  /// Publishes locally committed host payments without replaying their
+  /// business mutation. The source payment and its cashbox trigger already
+  /// exist on this database; only the inbox receipt and central sequence are
+  /// created here so peers can consume the operation exactly once.
+  Future<void> _publishHostLocalPayments(Database database) async {
+    final hostDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
+    final pending = await const SyncTransactionOutbox().pending(
+      database: database,
+      originDeviceId: hostDeviceId,
+      limit: 200,
+    );
+    for (final envelope in pending) {
+      if (envelope.transactionType != 'payment.customer_recorded' &&
+          envelope.transactionType != 'payment.supplier_recorded') {
+        continue;
+      }
+      await database.transaction((txn) async {
+        final receipt = await const SyncTransactionInbox().receive(
+          transaction: txn,
+          envelope: envelope,
+          payloadHash: _hash(envelope.encode()),
+        );
+        if (receipt['status'] == 'conflict') {
+          await const SyncTransactionOutbox().markConflict(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+            reason: 'Host-local transaction UID conflicts with inbox content',
+          );
+          return;
+        }
+        final inboxRows = await txn.query(
+          'sync_transaction_inbox',
+          where: 'transaction_uid=?',
+          whereArgs: [envelope.transactionUid],
+          limit: 1,
+        );
+        final inboxRow = inboxRows.single;
+        final centralSequence = inboxRow['central_sequence'] as int?;
+        if (inboxRow['status'] == 'accepted' && centralSequence != null) {
+          await const SyncTransactionOutbox().markAccepted(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+            centralSequence: centralSequence,
+          );
+          return;
+        }
+        final sequenceRows = await txn.query(
+          'sync_protocol_state',
+          columns: ['state_value'],
+          where: "state_key='central_sequence'",
+          limit: 1,
+        );
+        if (sequenceRows.isEmpty) {
+          throw StateError('Host central transaction sequence is not initialized');
+        }
+        final current =
+            int.tryParse(sequenceRows.single['state_value']?.toString() ?? '');
+        if (current == null || current < 0) {
+          throw StateError('Host central transaction sequence is invalid');
+        }
+        final next = current + 1;
+        await txn.update(
+          'sync_protocol_state',
+          {'state_value': next.toString()},
+          where: "state_key='central_sequence'",
+        );
+        await txn.update(
+          'sync_transaction_inbox',
+          {
+            'status': 'accepted',
+            'central_sequence': next,
+            'result_json': jsonEncode({
+              'origin': 'host_local_business_operation',
+              'already_applied_locally': true,
+            }),
+            'processed_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          where: "transaction_uid=? AND status='received'",
+          whereArgs: [envelope.transactionUid],
+        );
+        await const SyncTransactionOutbox().markAccepted(
+          transaction: txn,
+          transactionUid: envelope.transactionUid,
+          centralSequence: next,
+        );
+      });
     }
   }
 
@@ -1623,6 +1713,7 @@ class DeviceSyncService {
             {'error': 'Invalid transaction feed cursor or limit'});
           return;
         }
+        await _publishHostLocalPayments(db);
         final rows = await db.query(
           'sync_transaction_inbox',
           columns: ['transaction_uid','central_sequence','payload_hash','payload_json'],
@@ -2662,6 +2753,38 @@ class DeviceSyncService {
           blockedCount++;
           break;
         }
+        final sequence = raw['central_sequence'] as int;
+        if (envelope.originDeviceId == deviceId) {
+          await database.transaction((txn) async {
+            await const SyncTransactionInbox().receive(
+              transaction: txn,
+              envelope: envelope,
+              payloadHash: raw['payload_hash'] as String,
+            );
+            await txn.update(
+              'sync_transaction_inbox',
+              {
+                'status': 'accepted',
+                'central_sequence': sequence,
+                'result_json': jsonEncode({
+                  'origin': 'same_device_already_committed',
+                }),
+                'processed_at': DateTime.now().toUtc().toIso8601String(),
+              },
+              where: 'transaction_uid=? AND status=?',
+              whereArgs: [envelope.transactionUid, 'received'],
+            );
+            await txn.rawUpdate(
+              "UPDATE sync_protocol_state SET state_value=? "
+              "WHERE state_key='central_sequence' "
+              "AND CAST(state_value AS INTEGER)<?",
+              [sequence.toString(), sequence],
+            );
+          });
+          appliedCount++;
+          lastAppliedSequence = sequence;
+          continue;
+        }
         final actors = await database.query(
           'users',
           columns: ['id'],
@@ -2673,7 +2796,6 @@ class DeviceSyncService {
           blockedCount++;
           break;
         }
-        final sequence = raw['central_sequence'] as int;
         final result = await database.transaction((txn) async {
           await const SyncTransactionInbox().receive(
             transaction: txn,
