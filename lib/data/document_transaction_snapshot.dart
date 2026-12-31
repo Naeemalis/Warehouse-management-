@@ -200,21 +200,6 @@ class DocumentTransactionSnapshotBuilder {
         final batchUid = await _uid(
           transaction, 'stock_batch', originDeviceId, batchId,
         );
-        final batchLocationId = batch['stock_location_id'] as int?;
-        String? batchLocationCode;
-        if (batchLocationId != null) {
-          final batchLocations = await transaction.query(
-            'stock_locations',
-            columns: ['code'],
-            where: 'id=?',
-            whereArgs: [batchLocationId],
-            limit: 1,
-          );
-          if (batchLocations.isEmpty || batchLocations.single['code'] == null) {
-            throw StateError('Stock batch location has no stable business code');
-          }
-          batchLocationCode = batchLocations.single['code'] as String;
-        }
         final receiptDocumentUid = await _uid(
           transaction, 'document', originDeviceId,
           batch['receipt_document_id'] as int,
@@ -247,7 +232,6 @@ class DocumentTransactionSnapshotBuilder {
           'batch_unit_name_snapshot': batch['unit_name_snapshot'],
           'batch_factor_to_base_snapshot': batch['factor_to_base_snapshot'],
           'batch_created_at': batch['created_at'],
-          'batch_stock_location_code': batchLocationCode,
           'quantity_base': allocation['quantity_base'],
           'entered_quantity': allocation['entered_quantity'],
           'unit_name_snapshot': allocation['unit_name_snapshot'],
