@@ -2681,9 +2681,10 @@ class DeviceSyncService {
         } else if (decoded['status'] == 'received' &&
             decoded['applied'] == false) {
           // Keep in-flight: a 202 receipt is not an application acknowledgement.
+          // Continue so independent later operations can make progress while
+          // this envelope waits for its missing business applier/dependency.
           waiting++;
-          // Do not send later local sequence numbers ahead of an unapplied operation.
-          break;
+          continue;
         } else {
           throw StateError('Host returned an invalid transaction receipt');
         }
