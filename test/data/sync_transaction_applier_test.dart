@@ -221,6 +221,7 @@ void main() {
     final value = await envelope(
       type: 'payment.supplier_recorded',
       payload: {
+        'payment_uid': '44444444444444444444444444444444',
         'party_type': 'supplier',
         'party_sync_uid': supplierUid,
         'amount_minor': 8400,
