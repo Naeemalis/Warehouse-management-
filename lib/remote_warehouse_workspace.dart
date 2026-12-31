@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'remote_documents_screen.dart';
 import 'remote_inventory_status_screen.dart';
 import 'remote_parties_screen.dart';
+import 'remote_sales_screen.dart';
 import 'remote_product_catalog_screen.dart';
 
 /// Full navigation shell for a paired device.
@@ -36,6 +37,8 @@ class RemoteWarehouseWorkspace extends StatelessWidget {
         tr('المخزون', 'Inventory', 'Stock'), 'inventory'),
       _RemoteModule(Icons.receipt_long_outlined,
         tr('المستندات', 'Documents', 'Documents'), 'documents'),
+      _RemoteModule(Icons.point_of_sale_outlined,
+        tr('المبيعات', 'Sales', 'Ventes'), 'sales'),
       _RemoteModule(Icons.people_outline,
         tr('العملاء', 'Customers', 'Clients'), 'customers'),
       _RemoteModule(Icons.local_shipping_outlined,
@@ -88,6 +91,8 @@ class RemoteWarehouseWorkspace extends StatelessWidget {
                     return RemoteInventoryStatusScreen(language: language);
                   case 'documents':
                     return RemoteDocumentsScreen(language: language);
+                  case 'sales':
+                    return RemoteSalesScreen(language: language);
                   case 'customers':
                   case 'suppliers':
                     return RemotePartiesScreen(language: language);
