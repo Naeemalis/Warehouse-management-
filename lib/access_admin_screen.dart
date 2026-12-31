@@ -107,6 +107,13 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
     "تم إلغاء اعتماد الجهاز.": {'en': "Device approval revoked.", 'fr': "Approbation de l’appareil révoquée."},
     "تعذر تحديث حالة الجهاز: ": {'en': "Could not update device status: ", 'fr': "Impossible de mettre à jour l’état de l’appareil : "},
     "تحديث قائمة الأجهزة": {'en': "Refresh device list", 'fr': "Actualiser la liste des appareils"},
+    "جلسات الموظفين على الأجهزة": {'en': "Employee sessions on devices", 'fr': "Sessions des employés sur les appareils"},
+    "لا توجد جلسات دخول نشطة لهذا المستخدم.": {'en': "This user has no active sign-in sessions.", 'fr': "Cet utilisateur n’a aucune session active."},
+    "جلسة نشطة": {'en': "Active session", 'fr': "Session active"},
+    "الجهاز": {'en': "Device", 'fr': "Appareil"},
+    "آخر تسجيل دخول": {'en': "Signed in at", 'fr': "Connecté le"},
+    "آخر ظهور للجهاز": {'en': "Device last seen", 'fr': "Dernière activité de l’appareil"},
+    "المضيف": {'en': "Host", 'fr': "Hôte"},
   };
   String tr(String value) => _translations[value]?[widget.language] ?? value;
 
@@ -117,6 +124,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
   List<Map<String,Object?>> roles = [];
   List<Map<String,Object?>> permissions = [];
   List<Map<String,Object?>> devices = [];
+  List<Map<String,Object?>> activeEmployeeSessions = [];
   final deviceSync = DeviceSyncService.instance;
   bool loading = true;
   bool isPrimaryAdmin = false;
@@ -143,6 +151,21 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
       db.isPrimaryAdminUser(widget.currentUserId),
       deviceSync.registeredDevices(),
     ]);
+    final now = DateTime.now().toUtc().toIso8601String();
+    final database = await db.database;
+    final sessions = await database.rawQuery('''
+      SELECT s.user_id, s.device_id, s.created_at, s.expires_at,
+        d.device_label, d.device_role, d.status AS device_status,
+        d.last_seen_at
+      FROM sync_employee_sessions s
+      JOIN sync_devices d ON d.device_id = s.device_id
+      JOIN users u ON u.id = s.user_id
+      WHERE s.expires_at > ?
+        AND d.status = 'approved'
+        AND u.is_active = 1
+        AND s.password_hash_snapshot = u.password_hash
+      ORDER BY s.created_at DESC
+    ''', [now]);
     if (!mounted) return;
     setState(() {
       users = values[0] as List<Map<String,Object?>>;
@@ -152,6 +175,7 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
       company.text = values[4] as String;
       isPrimaryAdmin = values[5] as bool;
       devices = values[6] as List<Map<String,Object?>>;
+      activeEmployeeSessions = sessions;
       loading = false;
     });
   }
@@ -521,6 +545,54 @@ class _AccessAdminScreenState extends State<AccessAdminScreen>
           title: Text(u['full_name'].toString()),
           subtitle: Text('${u['username']} · ${u['department_name'] ?? tr('بدون قسم')} · ${u['role_name'] ?? tr('بدون دور')}'),
           children: [
+            Builder(builder: (context) {
+              final sessions = activeEmployeeSessions
+                  .where((session) => session['user_id'] == u['id'])
+                  .toList();
+              return Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.devices_other_outlined),
+                    title: Text(tr('جلسات الموظفين على الأجهزة')),
+                    subtitle: Text(
+                      '${sessions.length} · ${tr('جلسة نشطة')}',
+                    ),
+                  ),
+                  if (sessions.isEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 16, end: 16, bottom: 12,
+                      ),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          tr('لا توجد جلسات دخول نشطة لهذا المستخدم.'),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ),
+                  ...sessions.map((session) {
+                    final role = session['device_role']?.toString() ?? '';
+                    final deviceLabel =
+                        session['device_label']?.toString().trim() ?? '';
+                    return ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.smartphone),
+                      title: Text(
+                        deviceLabel.isEmpty ? tr('الجهاز') : deviceLabel,
+                      ),
+                      subtitle: Text(
+                        '${tr('جلسة نشطة')} · '
+                        '${role == 'inventory' ? tr('مخزون') : (role == 'cashier' ? tr('كاشير') : tr('المضيف'))}\n'
+                        '${tr('آخر تسجيل دخول')}: ${session['created_at'] ?? '—'}\n'
+                        '${tr('آخر ظهور للجهاز')}: ${session['last_seen_at'] ?? '—'}',
+                      ),
+                      isThreeLine: true,
+                    );
+                  }),
+                ],
+              );
+            }),
             if (isPrimaryAdmin) ...[
               ListTile(
                 leading: const Icon(Icons.password),
