@@ -319,7 +319,9 @@ class SyncTransactionApplier {
     final partyType = payload['party_type']?.toString();
     final partyUid = payload['party_sync_uid']?.toString();
     int? partyId;
-    if (partyType != null || partyUid != null) {
+    if (partyType == 'warehouse' && (partyUid == null || partyUid.isEmpty)) {
+      partyId = null;
+    } else if (partyType != null || partyUid != null) {
       if (!{'customer','supplier'}.contains(partyType) ||
           partyUid == null || partyUid.isEmpty) {
         throw const FormatException('Unsupported or incomplete document party reference');
