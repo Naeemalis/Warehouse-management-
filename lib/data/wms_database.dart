@@ -1062,6 +1062,7 @@ class WmsDatabase {
 
   // Only pending documents can be approved. Posting and status transition are atomic.
   Future<void> approveDocument({required int documentId, required int approverId}) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final docs = await txn.query('documents', where: 'id = ?', whereArgs: [documentId], limit: 1);
@@ -1253,6 +1254,13 @@ class WmsDatabase {
           'status':'completed','completed_at':now,
         }, where:'output_document_id=?', whereArgs:[documentId]);
       }
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.approved',
+        actorUserId: approverId,
+      );
     });
   }
 
@@ -1501,6 +1509,7 @@ extension WmsCatalogOperations on WmsDatabase {
     if (documentType != 'standard' && documentType != 'sale') throw ArgumentError('Unsupported document type');
     if (documentType == 'sale' && (kind != 'issue' || partyType != 'customer')) throw ArgumentError('Sales documents must be customer issues');
     if (lines.isEmpty) throw ArgumentError('Document must contain at least one line');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     return db.transaction((txn) async {
       final now = DateTime.now().toIso8601String();
@@ -1580,11 +1589,19 @@ extension WmsCatalogOperations on WmsDatabase {
           if((sumBase-baseQty).abs()>0.000001) throw ArgumentError('Expiry split quantities must equal the received line quantity');
         }
       }
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: docId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.draft_created',
+        actorUserId: createdBy,
+      );
       return docId;
     });
   }
 
   Future<void> submitDocument({required int documentId, required int userId}) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final rows = await txn.query('documents', where: 'id=?', whereArgs: [documentId], limit: 1);
@@ -1605,6 +1622,13 @@ extension WmsCatalogOperations on WmsDatabase {
         'document_id':documentId, 'action':'submitted', 'actor_id':userId,
         'actor_name_snapshot':'User #$userId', 'created_at':now,
       });
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.submitted',
+        actorUserId: userId,
+      );
     });
   }
 
@@ -1616,6 +1640,7 @@ extension WmsCatalogOperations on WmsDatabase {
 
   Future<void> rejectDocument({required int documentId, required int userId, required String reason}) async {
     if (reason.trim().isEmpty) throw ArgumentError('Rejection reason is required');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final rows = await txn.query('documents', where:'id=?', whereArgs:[documentId], limit:1);
@@ -1629,6 +1654,13 @@ extension WmsCatalogOperations on WmsDatabase {
         'document_id':documentId, 'action':'rejected', 'actor_id':userId,
         'actor_name_snapshot':'User #$userId', 'notes':reason.trim(), 'created_at':now,
       });
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.rejected',
+        actorUserId: userId,
+      );
     });
   }
 }
