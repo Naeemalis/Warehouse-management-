@@ -27,8 +27,20 @@ class SyncDocumentApprovalApplier {
     final doc = docs.single;
     if (doc['status'] != 'pending_approval') throw StateError('Only pending documents can be approved');
     final kind = doc['kind']?.toString() ?? '';
-    if (!{'receipt', 'issue', 'return_in', 'return_out'}.contains(kind)) {
+    if (!{'receipt', 'issue', 'return_in', 'return_out', 'adjustment'}.contains(kind)) {
       throw StateError('Unsupported stock document kind: ' + kind);
+    }
+    var adjustmentSourceKind = '';
+    if (kind == 'adjustment') {
+      final sourceId = doc['reference_document_id'] as int?;
+      if (sourceId == null) throw StateError('Stock reversal has no original document');
+      final sourceDocs = await transaction.query(
+        'documents', columns: ['kind'], where: 'id=?', whereArgs: [sourceId], limit: 1,
+      );
+      if (sourceDocs.isEmpty || !{'receipt', 'issue'}.contains(sourceDocs.single['kind'])) {
+        throw StateError('Stock reversal source must be an approved receipt or issue');
+      }
+      adjustmentSourceKind = sourceDocs.single['kind'].toString();
     }
     final approverName = payload['approved_by_username']?.toString() ?? '';
     final approvers = await transaction.query('users', columns: ['id'],
@@ -49,7 +61,9 @@ class SyncDocumentApprovalApplier {
       if (lineUid == null) throw StateError('Document line has no stable identity');
       lineByUid[lineUid] = line;
     }
-    final expectedDirection = (kind == 'receipt' || kind == 'return_in') ? 'IN' : 'OUT';
+    final expectedDirection = kind == 'adjustment'
+        ? (adjustmentSourceKind == 'issue' ? 'IN' : 'OUT')
+        : ((kind == 'receipt' || kind == 'return_in') ? 'IN' : 'OUT');
     final seenLines = <String>{};
     for (final rawMovement in rawMovements) {
       if (rawMovement is! Map) throw const FormatException('Invalid stock movement');
@@ -129,10 +143,14 @@ class SyncDocumentApprovalApplier {
         final entered = _positive(allocation['entered_quantity'], 'FIFO entered quantity');
         final factor = _positive(allocation['factor_to_base_snapshot'], 'FIFO factor');
         if ((entered * factor - qty).abs() > 0.000001) throw StateError('FIFO quantity conversion mismatch');
-        if (kind == 'return_in' || kind == 'return_out') {
+        if (kind == 'return_in' || kind == 'return_out' || kind == 'adjustment') {
           final sourceLineId = line['reference_document_line_id'] as int?;
-          if (sourceLineId == null) throw StateError('Return line has no original document line');
-          final sourceDirection = kind == 'return_in' ? 'OUT' : 'IN';
+          if (sourceLineId == null) throw StateError('Return/reversal line has no original document line');
+          final sourceDirection = kind == 'return_in'
+              ? 'OUT'
+              : kind == 'return_out'
+                  ? 'IN'
+                  : (adjustmentSourceKind == 'issue' ? 'OUT' : 'IN');
           final sourceRows = await transaction.rawQuery("""
             SELECT COALESCE(SUM(a.quantity_base),0) AS source_qty
             FROM stock_movement_allocations a
@@ -143,18 +161,19 @@ class SyncDocumentApprovalApplier {
           if (sourceQuantity <= 0.000001) {
             throw StateError('Return FIFO batch is not part of the original document line');
           }
-          if (kind == 'return_in') {
+          if (kind == 'return_in' || (kind == 'adjustment' && adjustmentSourceKind == 'issue')) {
             final returnedRows = await transaction.rawQuery("""
               SELECT COALESCE(SUM(a.quantity_base),0) AS returned_qty
               FROM stock_movement_allocations a
               JOIN stock_movements m ON m.id=a.stock_movement_id
               JOIN documents d ON d.id=m.document_id
               JOIN document_lines rl ON rl.id=m.document_line_id
-              WHERE d.kind='return_in' AND rl.reference_document_line_id=? AND a.batch_id=?
-            """, [sourceLineId, batchId]);
+              WHERE d.kind IN ('return_in','adjustment')
+                AND d.reference_document_id=? AND rl.reference_document_line_id=? AND a.batch_id=?
+            """, [doc['reference_document_id'], sourceLineId, batchId]);
             final returned = (returnedRows.single['returned_qty'] as num).toDouble();
             if (qty > sourceQuantity - returned + 0.000001) {
-              throw StateError('Return quantity exceeds the original sold batch quantity');
+              throw StateError('Return/reversal quantity exceeds the original sold batch quantity');
             }
           }
         }
