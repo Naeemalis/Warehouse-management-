@@ -17,6 +17,8 @@ Repository: `Naeemalis/Warehouse-management-`
 - The host durably stores a received envelope in `sync_transaction_inbox` with a payload hash. Duplicate delivery with the same UID and hash is idempotent; reusing a UID with different content returns a conflict.
 - Added a host business applier for `payment.customer_recorded` and `payment.supplier_recorded`. It resolves the party by stable `sync_uid`, validates the active authenticated actor, inserts the payment, relies on the existing cashbox trigger for cash methods only, and marks the inbox row accepted with a central sequence in the same SQLite transaction. Missing parties remain received and are not posted.
 - The sender marks its local outbox row accepted only when the host returns `applied: true` and a central sequence. Other allowed document events remain in-flight/received pending their document business applier.
+- Added `GET /v1/transactions/changes` and `POST /v1/transactions/ack` with authenticated per-device cursors. The client pull path applies accepted customer/supplier payment envelopes locally and acknowledges only after the local transaction commits. Origin-device echoes are recorded as already committed rather than replaying the same payment.
+- The host publishes its own locally recorded customer/supplier payments into the central feed without replaying their existing business insert or cashbox trigger.
 - Added client `pushPendingTransactionsToHost` and outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 can mean `received` or `accepted`: only an `accepted` response with `applied: true` and a central sequence marks the local outbox accepted. Unapplied document envelopes remain in-flight.
 - Important: the payment applier posts customer/supplier payments and cashbox effects on the host. Document envelopes are only received; the host does not yet apply their stock/FIFO/document effects or publish an outbound central feed for peers.
 
@@ -56,10 +58,10 @@ Repository: `Naeemalis/Warehouse-management-`
 
 ### Phase C — peer distribution
 
-- Still required: publish only successfully applied operations in an append-only central feed.
-- Pull operations using a per-device cursor.
-- Apply each operation transactionally using stable UID-to-local-ID mappings and foreign-key dependency ordering.
-- Acknowledge only after successful application; preserve conflicts for explicit resolution.
+- Implemented accepted-payment feed retrieval and authenticated per-device acknowledgement on port 8787.
+- Implemented client pull/apply for customer/supplier payments with host-assigned sequence preservation and retry-safe cursor advancement.
+- Still required: document envelope application, broader master-data dependency replication, and distribution/application for all other business operations.
+- Acknowledge only after successful local application; preserve conflicts for explicit resolution.
 
 ### Phase D — validation
 
