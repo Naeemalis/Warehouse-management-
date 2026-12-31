@@ -12,7 +12,11 @@ Repository: `Naeemalis/Warehouse-management-`
 - `createRemoteDocumentDraft` sends a draft to the host. It is a separate remote workflow; local repository draft creation is also captured to the outbox.
 - `syncReplicaFromHost` and `acknowledgeReplicaChanges` both call `_requireHostBackedBusinessRepositories`, which currently throws. The client replica pull is therefore deliberately disabled.
 - The host exposes `GET /v1/replica/changes` and `POST /v1/replica/ack`. These endpoints are not a transaction-envelope push/apply protocol.
-- `transaction_sync_schema.dart` creates inbox/outbox/identity/cursor/conflict tables, but schema presence alone does not implement transaction acceptance or business application.
+- `transaction_sync_schema.dart` creates inbox/outbox/identity/cursor/conflict tables.
+- Added authenticated `POST /v1/transactions/push` on the existing TLS listener at port 8787. It validates the approved device token, active host employee session, origin-device match, actor username, schema version, and an explicit operation-type allowlist.
+- The host durably stores a received envelope in `sync_transaction_inbox` with a payload hash. Duplicate delivery with the same UID and hash is idempotent; reusing a UID with different content returns a conflict.
+- Added client `pushPendingTransactionsToHost` and outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 means only `received`; the local outbox is intentionally NOT marked accepted, and no central sequence is issued.
+- Important: this inbox endpoint does not yet apply business operations, publish the central feed, or make stock/cashbox changes on the host.
 
 ## Non-negotiable safety constraints
 
@@ -35,11 +39,12 @@ Repository: `Naeemalis/Warehouse-management-`
 - Added after the original audit: customer and supplier payment capture. Each payment now receives a stable synchronization identity and a portable payload containing the party UID, amount, payment date/method, reference, notes, and actor. The outbox insert occurs in the same SQLite transaction as the payment and audit row. Cash payments continue to generate their cashbox row through the existing SQLite trigger on the receiving database; this has not yet been verified end-to-end.
 - Added delivery confirmation capture: the delivered document aggregate is enqueued atomically with the delivery status update.
 - Added cancellation capture: the stock-reversal document and the cancelled source document are both enqueued in the same transaction that records the reversal and cancellation.
-- Still missing: independent cashbox movements/operating expenses, payroll and other HR financial events, accounting journals/opening balances, stocktake/opening-stock workflows, and other module operations. These new local captures do not implement host acceptance or peer application.
+- Still missing: independent cashbox movements/operating expenses, payroll and other HR financial events, accounting journals/opening balances, stocktake/opening-stock workflows, and other module operations. These new local captures do not implement host acceptance or peer application. The host inbox transport accepts only the currently allowlisted document lifecycle and customer/supplier payment envelopes; other transaction types are rejected until their codecs and appliers exist.
 
 ### Phase B — host acceptance
 
-- Add an authenticated HTTPS push endpoint on the existing fixed port 8787.
+- Implemented authenticated HTTPS envelope receipt on the existing fixed port 8787. Durable receipt is distinct from application.
+- Still required: business-operation application inside the host transaction, central sequence assignment after successful application, and stable identity/dependency resolution.
 - Authenticate the enrolled device and host employee session.
 - Validate envelope schema, origin identity, transaction UID, sequence, payload hash, actor identity, and supported operation type.
 - Store the incoming envelope idempotently in the host inbox.
@@ -48,7 +53,7 @@ Repository: `Naeemalis/Warehouse-management-`
 
 ### Phase C — peer distribution
 
-- Publish accepted operations in an append-only central feed.
+- Still required: publish only successfully applied operations in an append-only central feed.
 - Pull operations using a per-device cursor.
 - Apply each operation transactionally using stable UID-to-local-ID mappings and foreign-key dependency ordering.
 - Acknowledge only after successful application; preserve conflicts for explicit resolution.
@@ -71,4 +76,6 @@ The feature must remain disabled for general use until Phases A–D are implemen
 - Local document lifecycle capture was confirmed by reviewing the actual repository diff in `lib/data/wms_database.dart`; the earlier statement that only the host remote-draft path was captured was incomplete and has been corrected here.
 - Added `test/data/sync_transaction_outbox_test.dart` to exercise atomic business-write/outbox rollback, per-device sequence progression, pending retrieval, and one-time acceptance.
 - Latest verified code commits in this continuation: `40b8502c29eb145c0de80eeb13061b607360d1c3` (customer/supplier payment capture), `cdc347193e94cef693fd38688fa5c6262947bd76` (delivery capture), and `6b7baf36dbf9c90fffd78d14441f811df751744b` (cancellation and reversal capture).
-- GitHub Actions runs were created for the code commits above. The latest observed runs were still `queued`: Android `53030199259` and Windows `53030199251` for the cancellation commit; Windows `53030290264` for the following documentation commit. No passing CI result, APK, or Windows build artifact is claimed.
+- Added durable host inbox receipt, retryable in-flight outbox tracking, and tests for idempotent duplicate receipt, payload substitution conflict, and the distinction between received and applied.
+- Latest transport implementation commit: `aacbe2a90b16aa6ef5a45614db672a77c7c2516e` (preceded by inbox/outbox support `3bc60d081075e210dc2cd3a21a2290bca3eefc07` and tests `67b99392e5ee523221756030bf363a1e2ab1cf37`).
+- - GitHub Actions runs were created for the code commits above. The latest observed runs were still `queued`: Android `53030199259` and Windows `53030199251` for the cancellation commit; Windows `53030290264` for the following documentation commit. No passing CI result, APK, or Windows build artifact is claimed.
