@@ -175,6 +175,7 @@ void main() {
               created_at TEXT NOT NULL
             )
           ''');
+          await db.execute('CREATE TABLE app_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
           await db.execute('''
             CREATE TRIGGER customer_cash_insert
             AFTER INSERT ON customer_payments
@@ -265,6 +266,52 @@ void main() {
     ));
     return value;
   }
+
+  test('applies manual operating expense movement exactly once', () async {
+    final value = await envelope(
+      type: 'cashbox.movement_recorded',
+      payload: {
+        'movement_uid': 'abababababababababababababababab',
+        'transaction_type': 'operating_expense',
+        'amount_minor': 4500, 'direction': 'OUT',
+        'description': 'Warehouse electricity',
+        'created_by_username': 'alice',
+        'created_at': '2026-12-31T10:00:00.000Z',
+      },
+    );
+    final applied = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: value, authenticatedActorId: actorId,
+    ));
+    final retry = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: value, authenticatedActorId: actorId,
+    ));
+    expect(applied['applied'], true);
+    expect(retry['duplicate'], true);
+    final rows = await database.query('cashbox_transactions');
+    expect(rows, hasLength(1));
+    expect(rows.single['transaction_type'], 'operating_expense');
+    expect(rows.single['amount_minor'], 4500);
+    expect(rows.single['created_by'], actorId);
+  });
+
+  test('replicates cashbox opening balance setting', () async {
+    final value = await envelope(
+      type: 'cashbox.opening_balance_set',
+      transactionUid: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+      payload: {
+        'amount_minor': 125000,
+        'changed_by_username': 'alice',
+        'changed_at': '2026-12-31T10:05:00.000Z',
+      },
+    );
+    final result = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: value, authenticatedActorId: actorId,
+    ));
+    expect(result['applied'], true);
+    final rows = await database.query('app_settings',
+      where: 'setting_key=?', whereArgs: ['cashbox_opening_balance_minor']);
+    expect(rows.single['setting_value'], '125000');
+  });
 
   test('applies cash customer payment once with one cashbox receipt', () async {
     final value = await envelope(
