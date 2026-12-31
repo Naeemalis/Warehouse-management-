@@ -749,7 +749,9 @@ class DeviceSyncService {
           envelope.transactionType != 'document.submitted' &&
           envelope.transactionType != 'document.rejected' &&
           envelope.transactionType != 'document.approved' &&
-          envelope.transactionType != 'document.delivered') {
+          envelope.transactionType != 'document.delivered' &&
+          envelope.transactionType != 'document.reversal_created' &&
+          envelope.transactionType != 'document.cancelled') {
         continue;
       }
       await database.transaction((txn) async {
@@ -1664,7 +1666,9 @@ class DeviceSyncService {
             envelope.transactionType == 'document.submitted' ||
             envelope.transactionType == 'document.rejected' ||
             envelope.transactionType == 'document.approved' ||
-            envelope.transactionType == 'document.delivered') {
+            envelope.transactionType == 'document.delivered' ||
+            envelope.transactionType == 'document.reversal_created' ||
+            envelope.transactionType == 'document.cancelled') {
           try {
             outcome = await db.transaction((txn) =>
                 const SyncTransactionApplier().apply(
@@ -2781,7 +2785,9 @@ class DeviceSyncService {
             envelope.transactionType != 'document.submitted' &&
             envelope.transactionType != 'document.rejected' &&
             envelope.transactionType != 'document.approved' &&
-            envelope.transactionType != 'document.delivered') {
+            envelope.transactionType != 'document.delivered' &&
+            envelope.transactionType != 'document.reversal_created' &&
+            envelope.transactionType != 'document.cancelled') {
           blockedCount++;
           break;
         }
