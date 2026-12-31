@@ -751,7 +751,9 @@ class DeviceSyncService {
           envelope.transactionType != 'document.approved' &&
           envelope.transactionType != 'document.delivered' &&
           envelope.transactionType != 'document.reversal_created' &&
-          envelope.transactionType != 'document.cancelled') {
+          envelope.transactionType != 'document.cancelled' &&
+          envelope.transactionType != 'cashbox.movement_recorded' &&
+          envelope.transactionType != 'cashbox.opening_balance_set') {
         continue;
       }
       await database.transaction((txn) async {
@@ -1625,6 +1627,8 @@ class DeviceSyncService {
           'document.delivered',
           'document.reversal_created',
           'document.cancelled',
+          'cashbox.movement_recorded',
+          'cashbox.opening_balance_set',
           'payment.customer_recorded',
           'payment.supplier_recorded',
         };
@@ -1668,7 +1672,9 @@ class DeviceSyncService {
             envelope.transactionType == 'document.approved' ||
             envelope.transactionType == 'document.delivered' ||
             envelope.transactionType == 'document.reversal_created' ||
-            envelope.transactionType == 'document.cancelled') {
+            envelope.transactionType == 'document.cancelled' ||
+            envelope.transactionType == 'cashbox.movement_recorded' ||
+            envelope.transactionType == 'cashbox.opening_balance_set') {
           try {
             outcome = await db.transaction((txn) =>
                 const SyncTransactionApplier().apply(
@@ -2787,7 +2793,9 @@ class DeviceSyncService {
             envelope.transactionType != 'document.approved' &&
             envelope.transactionType != 'document.delivered' &&
             envelope.transactionType != 'document.reversal_created' &&
-            envelope.transactionType != 'document.cancelled') {
+            envelope.transactionType != 'document.cancelled' &&
+          envelope.transactionType != 'cashbox.movement_recorded' &&
+          envelope.transactionType != 'cashbox.opening_balance_set') {
           blockedCount++;
           break;
         }
