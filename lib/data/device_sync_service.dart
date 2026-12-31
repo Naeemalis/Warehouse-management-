@@ -95,9 +95,24 @@ class DeviceSyncService {
   Future<Uri> _localHostUri(String savedHost) async {
     final uri = Uri.tryParse(savedHost);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
-        uri.port != port || uri.userInfo.isNotEmpty ||
-        uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
-      throw StateError('Host must be a valid https:// endpoint on port $port. HTTP is disabled.');
+        uri.userInfo.isNotEmpty || uri.query.isNotEmpty ||
+        uri.fragment.isNotEmpty) {
+      throw StateError('Host must be a valid trusted https:// endpoint. HTTP is disabled.');
+    }
+
+    // Older paired-device builds could persist the host's previous listener
+    // port (49094). The current host service uses the fixed protocol port.
+    // Preserve the host address and device credentials; migrate only this
+    // known legacy port, and keep all other unexpected ports fail-closed.
+    if (uri.port == 49094) {
+      final migrated = uri.replace(port: port);
+      await _storage.write(key: 'wms_sync_host', value: migrated.toString());
+      return migrated;
+    }
+    if (uri.port != port) {
+      throw StateError(
+        'The saved host endpoint uses an unsupported port. Scan the current host QR code.',
+      );
     }
     return uri;
   }
