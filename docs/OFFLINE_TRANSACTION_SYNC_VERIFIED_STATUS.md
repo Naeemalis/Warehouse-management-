@@ -98,3 +98,27 @@ The feature must remain disabled for general use until Phases A–D are implemen
 - Latest approval/FIFO implementation commits: `4b4c00080ec6f76e2de5925b8d8b691f88db76a6` (approval applier), `d34b68ee0395c9af87400c8bdec0d0b0bfd7a3c8` (applier dispatch), `c1992d689e2585ebca3ee05b361558d59730c037` (host/peer approval routing), `a11de249fea981735eb4595ee6ebef01a6363fa8` (stock location preservation), `a0dbecf7b1d26d55ecf3b4c6eb0fba7c353aac3e` and `2d40b748c76f2e8e538de3d27eb13329b6a5ff9e` (FIFO return/product validation), and `f866453f79e80d7c248578e55205222f659a0b37` / `208d6fe83bd6c4fac5342beecc324a1d1bdc3417` (receipt approval integration test and stock-location fixture). These remain unverified until CI completes.
 - Latest reversal/cancellation commits: `2168f17f893eccaaec6b993aca5d40f959cd34d3` (adjustment reversal stock/FIFO rules), `b4f6244da462748a493b060a41e5523a1ce5dc33` (portable reversal document creation and posting dispatch), `407aa1f0f32f8be0109c70a9abbbd120eb3b61f1` (cancellation applier gated on reversal), `918778a5c60c29246505b6a2cc3b5a177a124af3` (cancellation dispatch), `4c6502ebe406ea5e794539899d52b6b202f6d33e` (host/peer reversal/cancellation routing), and `bb691c5ae680bd7610900ccb1c77ff5037af8062` (receipt reversal/cancellation SQLite test). These paths are not yet validated by a completed CI run or physical devices.
 - Opening-stock sync commits: `843038b41eea1aca9621a93fae3c8e7b7bd788bc` (public transaction-scoped document outbox bridge), `367b0d1c505cc7c99e6d17ef58841a24804ba747` (opening inventory now emits draft and approval events with commercial location), `d44f5371f46237d7d2e49d6dcee5b1d96de783e1` (warehouse-owned document apply), and `87fb067153e5906f09fe68a3e6f1872223db0599` (warehouse receipt test coverage). CI and real-device verification remain pending.
+
+## Manufacturing synchronization gap — verified on current head
+
+The manufacturing module is **not synchronized as a business aggregate** on this branch.
+
+Verified from `lib/data/manufacturing_schema.dart`:
+- Manufacturing BOMs and BOM lines are stored in `manufacturing_boms` and `manufacturing_bom_lines`.
+- Orders, material links, assigned workers, additional costs, and losses are stored in `manufacturing_orders`, `manufacturing_order_materials`, `manufacturing_order_workers`, `manufacturing_order_costs`, and `manufacturing_order_losses`.
+- Creating an order creates a production issue document, but the manufacturing order/BOM/material-link records themselves are not represented in the transaction envelope/outbox contract.
+- Completing an order may create a production return and a manufacturing output receipt. Those document events can travel through the generic document stream, but that alone does not recreate or advance the related manufacturing order state on another device.
+- The current generic approval applier updates document, stock movement, batch, allocation, and approval-history rows. It does not update manufacturing order status or synchronize BOM/order/team/cost/loss records.
+
+Therefore, do not claim that manufacturing is synchronized merely because its linked stock documents synchronize.
+
+### Required manufacturing implementation
+
+1. Define stable synchronization identities for BOM, BOM line, manufacturing order, order material, worker assignment, cost, and loss records. Never export their local integer foreign keys as portable references.
+2. Capture BOM create/update and manufacturing-order creation atomically with their outbox events.
+3. Include the production issue/return/output document UIDs in the order aggregate and resolve them through the identity store.
+4. Apply manufacturing aggregates dependency-first on host and peers, preserving order status transitions and actor/audit data.
+5. Add integration tests for a complete production cycle: BOM → order → material issue approval → unused-material return (if any) → output receipt approval → completed order. Assert both stock/FIFO and manufacturing-order state on two independent SQLite databases.
+6. Do not mark a remote order completed until the output receipt and all required stock allocations have applied successfully.
+
+This is a verified gap assessment, not an implementation claim. The feature remains unreleased pending successful Android/Windows CI and multi-device validation.
