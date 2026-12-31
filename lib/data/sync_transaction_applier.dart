@@ -294,7 +294,7 @@ class SyncTransactionApplier {
       throw const FormatException('Invalid manual cashbox movement envelope');
     }
     final users = await transaction.query('users', columns: ['id'],
-      where: 'username=? COLLATE NOCASE AND is_active=1',
+      where: 'username COLLATE NOCASE=? AND is_active=1',
       whereArgs: [username], limit: 1);
     if (users.isEmpty) return {'applied': false, 'reason': 'Cashbox movement actor is unavailable'};
     const identities = SyncEntityIdentityStore();
@@ -339,7 +339,7 @@ class SyncTransactionApplier {
       throw const FormatException('Invalid cashbox opening balance envelope');
     }
     final users = await transaction.query('users', columns: ['id'],
-      where: 'username=? COLLATE NOCASE AND is_active=1',
+      where: 'username COLLATE NOCASE=? AND is_active=1',
       whereArgs: [username], limit: 1);
     if (users.isEmpty) return {'applied': false, 'reason': 'Opening balance actor is unavailable'};
     await transaction.insert('app_settings', {
