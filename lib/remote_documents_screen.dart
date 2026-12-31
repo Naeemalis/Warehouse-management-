@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
 import 'data/device_sync_service.dart';
 
-/// Read-only document history from the authoritative host.
+/// Host-backed document history and receipt/issue draft entry.
+/// All business reads and draft writes go to the authoritative host.
 class RemoteDocumentsScreen extends StatefulWidget {
   const RemoteDocumentsScreen({super.key, required this.language});
   final String language;
@@ -12,6 +14,7 @@ class RemoteDocumentsScreen extends StatefulWidget {
 
 class _RemoteDocumentsScreenState extends State<RemoteDocumentsScreen> {
   bool _loading = false;
+  bool _creating = false;
   String? _error;
   String? _generatedAt;
   List<Map<String, Object?>> _documents = [];
@@ -60,6 +63,223 @@ class _RemoteDocumentsScreenState extends State<RemoteDocumentsScreen> {
     return n == n.roundToDouble() ? n.toStringAsFixed(0) : n.toStringAsFixed(3);
   }
 
+  String _idempotencyKey(String kind) =>
+      '$kind-${DateTime.now().microsecondsSinceEpoch.toRadixString(16).padLeft(24, '0')}';
+
+  Future<void> _createDraft(String kind) async {
+    if (_creating || _loading) return;
+    setState(() => _creating = true);
+    try {
+      final results = await Future.wait([
+        DeviceSyncService.instance.fetchRemoteProductCatalog(),
+        DeviceSyncService.instance.fetchRemotePartiesSnapshot(
+          kind: kind == 'receipt' ? 'supplier' : 'customer',
+          limit: 500,
+        ),
+      ]);
+      if (!mounted) return;
+      final catalog = results[0];
+      final partySnapshot = results[1];
+      final products = (catalog['products'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => Map<String,Object?>.from(row))
+          .toList();
+      final units = (catalog['units'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => Map<String,Object?>.from(row))
+          .toList();
+      final parties = (partySnapshot['parties'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => Map<String,Object?>.from(row))
+          .toList();
+      if (products.isEmpty || parties.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(
+            'لا توجد منتجات أو أطراف نشطة في بيانات المضيف.',
+            'The host has no active products or matching parties.',
+            'Aucun produit actif ou partenaire correspondant sur l’hôte.',
+          )),
+        ));
+        return;
+      }
+
+      String? partyUid = parties.first['sync_uid']?.toString();
+      String? productUid = products.first['sync_uid']?.toString();
+      String? unitName;
+      final quantityController = TextEditingController(text: '1');
+      final priceController = TextEditingController(text: '1');
+      final expiryController = TextEditingController();
+      List<Map<String,Object?>> unitsFor(String? uid) => units
+          .where((row) => row['product_sync_uid'] == uid && row['is_active'] != 0)
+          .toList();
+      unitName = unitsFor(productUid).isEmpty
+          ? null
+          : unitsFor(productUid).first['unit_name']?.toString();
+
+      final payload = await showDialog<Map<String,Object?>>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final availableUnits = unitsFor(productUid);
+            if (unitName != null &&
+                !availableUnits.any((row) => row['unit_name'] == unitName)) {
+              unitName = availableUnits.isEmpty
+                  ? null
+                  : availableUnits.first['unit_name']?.toString();
+            }
+            return AlertDialog(
+              title: Text(kind == 'receipt'
+                  ? tr('مسودة سند توريد', 'Receipt draft', 'Brouillon de réception')
+                  : tr('مسودة سند صرف', 'Issue draft', 'Brouillon de sortie')),
+              content: SizedBox(
+                width: 440,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        value: partyUid,
+                        isExpanded: true,
+                        decoration: InputDecoration(labelText: kind == 'receipt'
+                            ? tr('المورد', 'Supplier', 'Fournisseur')
+                            : tr('العميل', 'Customer', 'Client')),
+                        items: parties.map((row) => DropdownMenuItem(
+                          value: row['sync_uid']?.toString(),
+                          child: Text(row['name']?.toString() ?? ''),
+                        )).toList(),
+                        onChanged: (value) => setDialogState(() => partyUid = value),
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        value: productUid,
+                        isExpanded: true,
+                        decoration: InputDecoration(labelText: tr('المنتج', 'Product', 'Produit')),
+                        items: products.map((row) => DropdownMenuItem(
+                          value: row['sync_uid']?.toString(),
+                          child: Text(row['name']?.toString() ?? ''),
+                        )).toList(),
+                        onChanged: (value) => setDialogState(() {
+                          productUid = value;
+                          final nextUnits = unitsFor(value);
+                          unitName = nextUnits.isEmpty
+                              ? null
+                              : nextUnits.first['unit_name']?.toString();
+                        }),
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        value: unitName,
+                        isExpanded: true,
+                        decoration: InputDecoration(labelText: tr('الوحدة', 'Unit', 'Unité')),
+                        items: availableUnits.map((row) => DropdownMenuItem(
+                          value: row['unit_name']?.toString(),
+                          child: Text(row['unit_name']?.toString() ?? ''),
+                        )).toList(),
+                        onChanged: availableUnits.isEmpty
+                            ? null
+                            : (value) => setDialogState(() => unitName = value),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: quantityController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(labelText: tr('الكمية', 'Quantity', 'Quantité')),
+                      ),
+                      if (kind == 'receipt') ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: priceController,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: tr('سعر الشراء بالوحدة الصغرى', 'Purchase price in minor units', 'Prix d’achat en unité mineure'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: expiryController,
+                          decoration: InputDecoration(
+                            labelText: tr('تاريخ الصلاحية (اختياري)', 'Expiry date (optional)', 'Date d’expiration (facultatif)'),
+                            hintText: 'YYYY-MM-DD',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Text(tr(
+                        'سيحفظ المضيف المستند كمسودة. لن يتغير رصيد المخزون أو الصندوق قبل الاعتماد.',
+                        'The host saves this as a draft. Stock and cash balances do not change until approval.',
+                        'L’hôte enregistre un brouillon. Le stock et la caisse ne changent pas avant approbation.',
+                      ), style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text(tr('إلغاء', 'Cancel', 'Annuler')),
+                ),
+                FilledButton(
+                  onPressed: partyUid == null || productUid == null || unitName == null
+                      ? null
+                      : () {
+                          final quantity = double.tryParse(quantityController.text.trim());
+                          final price = int.tryParse(priceController.text.trim());
+                          final expiry = expiryController.text.trim();
+                          if (quantity == null || !quantity.isFinite || quantity <= 0) return;
+                          if (kind == 'receipt' && (price == null || price <= 0)) return;
+                          if (kind == 'receipt' && expiry.isNotEmpty &&
+                              !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(expiry)) return;
+                          Navigator.pop(dialogContext, <String,Object?>{
+                            'party_sync_uid': partyUid,
+                            'lines': [
+                              <String,Object?>{
+                                'product_sync_uid': productUid,
+                                'unit_name': unitName,
+                                'quantity': quantity,
+                                'unit_price_minor': kind == 'receipt' ? price : 0,
+                                if (kind == 'receipt' && expiry.isNotEmpty)
+                                  'expiry_splits': [
+                                    <String,Object?>{
+                                      'quantity': quantity,
+                                      'expiry_date': expiry,
+                                    },
+                                  ],
+                              },
+                            ],
+                          });
+                        },
+                  child: Text(tr('حفظ المسودة', 'Save draft', 'Enregistrer le brouillon')),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      quantityController.dispose();
+      priceController.dispose();
+      expiryController.dispose();
+      if (payload == null || !mounted) return;
+      final saved = await DeviceSyncService.instance.createRemoteDocumentDraft(
+        kind: kind,
+        payload: payload,
+        idempotencyKey: _idempotencyKey(kind),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${tr('تم حفظ المسودة', 'Draft saved', 'Brouillon enregistré')}: ${saved['document_no']}'),
+      ));
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -73,19 +293,29 @@ class _RemoteDocumentsScreenState extends State<RemoteDocumentsScreen> {
       Row(children: [
         Expanded(child: Text(tr('المستندات وحركاتها', 'Documents and history', 'Documents et historique'),
           style: Theme.of(context).textTheme.titleMedium)),
-        IconButton(onPressed: _loading ? null : _load,
+        IconButton(onPressed: _loading || _creating ? null : _load,
           tooltip: tr('تحديث', 'Refresh', 'Actualiser'),
           icon: const Icon(Icons.refresh)),
+        IconButton(
+          onPressed: _loading || _creating ? null : () => _createDraft('receipt'),
+          tooltip: tr('سند توريد جديد', 'New receipt', 'Nouvelle réception'),
+          icon: const Icon(Icons.add_box_outlined),
+        ),
+        IconButton(
+          onPressed: _loading || _creating ? null : () => _createDraft('issue'),
+          tooltip: tr('سند صرف جديد', 'New issue', 'Nouvelle sortie'),
+          icon: const Icon(Icons.outbox_outlined),
+        ),
       ]),
       Text(tr(
-        'سجل قراءة من المضيف فقط. إنشاء المستندات واعتمادها غير متاحين من هذه الشاشة.',
-        'Read-only host history. Creating or approving documents is not available here.',
-        'Historique en lecture seule depuis l’hôte. La création et l’approbation ne sont pas disponibles ici.',
+        'سجل المستندات من المضيف. إنشاء مسودات التوريد والصرف متاح؛ الاعتماد وترحيل المخزون يظلان على المضيف وفق الصلاحيات.',
+        'Document history from the host. Receipt and issue drafts can be created; approval and stock posting remain host-controlled.',
+        'Historique des documents depuis l’hôte. Les brouillons de réception et de sortie sont possibles ; l’approbation et le mouvement de stock restent contrôlés par l’hôte.',
       ), style: Theme.of(context).textTheme.bodySmall),
       if (_generatedAt != null) Text(
         '${tr('آخر تحديث', 'Host snapshot', 'Instantané')}: $_generatedAt',
         style: Theme.of(context).textTheme.bodySmall),
-      if (_loading) const LinearProgressIndicator(),
+      if (_loading || _creating) const LinearProgressIndicator(),
       if (_error != null) Padding(
         padding: const EdgeInsets.all(8),
         child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
