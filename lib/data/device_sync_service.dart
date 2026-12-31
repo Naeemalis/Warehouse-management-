@@ -503,6 +503,9 @@ class DeviceSyncService {
         {'error': 'Approved paired device authentication required'});
       return;
     }
+    final requestedKind = request.headers.value('x-document-kind') ?? '';
+    final permissionKey = requestedKind == 'receipt'
+        ? 'receipt.create' : 'issue.create';
     final actors = await db.rawQuery("""
       SELECT u.id,u.role_id,u.is_primary_admin,
         CASE WHEN u.is_primary_admin=1 THEN 1
@@ -518,10 +521,8 @@ class DeviceSyncService {
         AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
       LIMIT 1
     """, [
-      request.headers.value('x-document-kind') == 'receipt'
-          ? 'receipt.create' : 'issue.create',
-      request.headers.value('x-document-kind') == 'receipt'
-          ? 'receipt.create' : 'issue.create',
+      permissionKey,
+      permissionKey,
       _hash(employeeToken), device, DateTime.now().toUtc().toIso8601String(),
     ]);
     if (actors.isEmpty) {
@@ -529,9 +530,9 @@ class DeviceSyncService {
         {'error': 'A valid host employee session is required'});
       return;
     }
-    final kind = request.headers.value('x-document-kind') ?? '';
-    final permission = kind == 'receipt' ? 'receipt.create' : 'issue.create';
-    if (!{'receipt', 'issue'}.contains(kind) ||
+    final kind = requestedKind;
+    final permission = permissionKey;
+    if (!{'receipt', 'issue', 'sale'}.contains(kind) ||
         (actors.first['allowed'] as int? ?? 0) != 1) {
       await _reply(request, HttpStatus.forbidden,
         {'error': '$permission permission required'});
@@ -554,6 +555,8 @@ class DeviceSyncService {
     }
     final partyTable = kind == 'receipt' ? 'suppliers' : 'customers';
     final partyType = kind == 'receipt' ? 'supplier' : 'customer';
+    final documentKind = kind == 'receipt' ? 'receipt' : 'issue';
+    final documentType = kind == 'sale' ? 'sale' : 'standard';
     final actorId = actors.first['id'] as int;
     final now = DateTime.now().toUtc().toIso8601String();
     final fingerprint = _hash(jsonEncode({'kind': kind, 'body': body}));
@@ -586,8 +589,8 @@ class DeviceSyncService {
           locationId = locations.first['id'] as int;
         }
         final documentId = await tx.insert('documents', {
-          'document_no': '${kind == 'receipt' ? 'RCV' : 'ISS'}-$stamp',
-          'kind': kind, 'document_type': 'standard', 'status': 'draft',
+          'document_no': '${kind == 'receipt' ? 'RCV' : (kind == 'sale' ? 'SAL' : 'ISS')}-$stamp',
+          'kind': documentKind, 'document_type': documentType, 'status': 'draft',
           'party_type': partyType, 'party_id': party['id'],
           'party_name_snapshot': party['name'],
           'stock_location_id': locationId,
@@ -657,12 +660,12 @@ class DeviceSyncService {
           'entity_type': 'document', 'entity_id': documentId,
           'action': 'remote_draft_created', 'actor_id': actorId,
           'details': jsonEncode({'device_id': device, 'kind': kind,
-            'document_no': kind == 'receipt' ? 'RCV-$stamp' : 'ISS-$stamp'}),
+            'document_no': kind == 'receipt' ? 'RCV-$stamp' : (kind == 'sale' ? 'SAL-$stamp' : 'ISS-$stamp')}),
           'created_at': now,
         });
         final response = <String, Object?>{
           'status': 'draft_created', 'document_id': documentId,
-          'document_no': kind == 'receipt' ? 'RCV-$stamp' : 'ISS-$stamp',
+          'document_no': kind == 'receipt' ? 'RCV-$stamp' : (kind == 'sale' ? 'SAL-$stamp' : 'ISS-$stamp'),
         };
         await tx.insert('sync_request_idempotency', {
           'device_id': device, 'idempotency_key': key,
@@ -1678,8 +1681,8 @@ class DeviceSyncService {
     required Map<String,Object?> payload,
     required String idempotencyKey,
   }) async {
-    if (kind != 'receipt' && kind != 'issue') {
-      throw ArgumentError('Only receipt and issue drafts are supported');
+    if (!{'receipt', 'issue', 'sale'}.contains(kind)) {
+      throw ArgumentError('Only receipt, issue and sale drafts are supported');
     }
     if (idempotencyKey.length < 16 || idempotencyKey.length > 128) {
       throw ArgumentError('Idempotency key must contain 16 to 128 characters');
