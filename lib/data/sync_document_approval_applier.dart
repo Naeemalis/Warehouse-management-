@@ -69,6 +69,7 @@ class SyncDocumentApprovalApplier {
         'document_id': documentId, 'document_line_id': line['id'],
         'product_id': line['product_id'], 'direction': expectedDirection,
         'quantity_base': quantity, 'created_by': approverId,
+        'stock_location_id': kind == 'receipt' ? doc['stock_location_id'] : null,
         'created_at': movement['created_at']?.toString() ?? envelope.createdAt.toUtc().toIso8601String(),
       });
       await ids.ensureLocalIdentity(transaction: transaction, entityType: 'stock_movement',
@@ -100,6 +101,7 @@ class SyncDocumentApprovalApplier {
           batchId = await transaction.insert('stock_batches', {
             'product_id': line['product_id'], 'receipt_document_id': documentId,
             'receipt_document_line_id': int.parse(receiptLineLocal),
+            'stock_location_id': doc['stock_location_id'],
             'expiry_date': allocation['batch_expiry_date'],
             'received_quantity_base': _positive(allocation['batch_received_quantity_base'], 'batch base quantity'),
             'received_quantity': _positive(allocation['batch_received_quantity'], 'batch quantity'),
