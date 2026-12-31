@@ -107,6 +107,7 @@ void main() {
               direction TEXT NOT NULL,
               quantity_base REAL NOT NULL,
               created_by INTEGER,
+              stock_location_id INTEGER,
               created_at TEXT NOT NULL
             )
           ''');
@@ -116,6 +117,7 @@ void main() {
               product_id INTEGER NOT NULL,
               receipt_document_id INTEGER NOT NULL,
               receipt_document_line_id INTEGER NOT NULL,
+              stock_location_id INTEGER,
               expiry_date TEXT,
               received_quantity_base REAL NOT NULL,
               received_quantity REAL NOT NULL,
