@@ -5,10 +5,6 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'data/daily_backup_service.dart';
 import 'data/device_sync_service.dart';
 import 'data/wms_database.dart';
-import 'remote_product_catalog_screen.dart';
-import 'remote_inventory_status_screen.dart';
-import 'remote_documents_screen.dart';
-import 'remote_parties_screen.dart';
 import 'remote_warehouse_workspace.dart';
 
 /// Keeps a fresh installation from creating a local business database before
