@@ -519,7 +519,7 @@ void main() {
     final draft = await envelope(type: 'document.draft_created', payload: {
       'document_uid': documentUid, 'document_no': 'RC-APPROVE-1',
       'kind': 'receipt', 'document_type': 'standard', 'status': 'draft',
-      'party_type': 'supplier', 'party_sync_uid': supplierUid,
+      'party_type': 'warehouse', 'party_sync_uid': null,
       'party_name_snapshot': 'Supplier', 'notes': null,
       'reference_document_uid': null, 'stock_location_code': null,
       'created_by_username': 'alice', 'created_at': '2026-12-31T10:00:00.000Z',
