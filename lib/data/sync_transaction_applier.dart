@@ -409,10 +409,7 @@ class SyncTransactionApplier {
         limit: 1,
       );
       if (products.isEmpty) {
-        return <String, Object?>{
-          'applied': false,
-          'reason': 'A referenced product has not arrived on the receiving device',
-        };
+        throw StateError('A referenced product has not arrived on the receiving device');
       }
       final productId = products.single['id'] as int;
       final units = await transaction.query(
@@ -423,10 +420,7 @@ class SyncTransactionApplier {
         limit: 1,
       );
       if (units.isEmpty) {
-        return <String, Object?>{
-          'applied': false,
-          'reason': 'A referenced product unit has not arrived on the receiving device',
-        };
+        throw StateError('A referenced product unit has not arrived on the receiving device');
       }
 
       int? sourceLineId;
@@ -438,10 +432,7 @@ class SyncTransactionApplier {
           syncUid: sourceLineUid,
         );
         if (sourceLocalId == null) {
-          return <String, Object?>{
-            'applied': false,
-            'reason': 'Referenced original document line has not arrived yet',
-          };
+          throw StateError('Referenced original document line has not arrived yet');
         }
         sourceLineId = int.tryParse(sourceLocalId);
         if (sourceLineId == null) {
