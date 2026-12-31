@@ -1581,6 +1581,148 @@ class DeviceSyncService {
         });
         return;
       }
+      if (request.method == 'GET' &&
+          request.uri.path == '/v1/transactions/changes') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization =
+            request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ')
+            ? authorization.substring(7)
+            : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (devices.isEmpty || devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(
+              devices.first['token_hash'] as String, _hash(bearer))) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved device authentication required'});
+          return;
+        }
+        final employeeToken =
+            request.headers.value('x-employee-session') ?? '';
+        final sessions = await db.rawQuery("""
+          SELECT s.token_hash FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?
+            AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [_hash(employeeToken), deviceId,
+          DateTime.now().toUtc().toIso8601String()]);
+        if (sessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
+        final after = int.tryParse(request.uri.queryParameters['after'] ?? '');
+        final requestedLimit =
+            int.tryParse(request.uri.queryParameters['limit'] ?? '') ?? 100;
+        if (after == null || after < 0 ||
+            requestedLimit < 1 || requestedLimit > 200) {
+          await _reply(request, HttpStatus.badRequest,
+            {'error': 'Invalid transaction feed cursor or limit'});
+          return;
+        }
+        final rows = await db.query(
+          'sync_transaction_inbox',
+          columns: ['transaction_uid','central_sequence','payload_hash','payload_json'],
+          where: "status='accepted' AND central_sequence>?",
+          whereArgs: [after],
+          orderBy: 'central_sequence ASC',
+          limit: requestedLimit,
+        );
+        final next = rows.isEmpty
+            ? after
+            : rows.last['central_sequence'] as int;
+        final more = await db.rawQuery(
+          "SELECT 1 FROM sync_transaction_inbox "
+          "WHERE status='accepted' AND central_sequence>? LIMIT 1",
+          [next],
+        );
+        await _reply(request, HttpStatus.ok, {
+          'protocol': 1,
+          'changes': rows.map((row) => <String, Object?>{
+            'transaction_uid': row['transaction_uid'],
+            'central_sequence': row['central_sequence'],
+            'payload_hash': row['payload_hash'],
+            'envelope': jsonDecode(row['payload_json'] as String),
+          }).toList(),
+          'next_sequence': next,
+          'has_more': more.isNotEmpty,
+        });
+        return;
+      }
+      if (request.method == 'POST' &&
+          request.uri.path == '/v1/transactions/ack') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization =
+            request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ')
+            ? authorization.substring(7)
+            : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (devices.isEmpty || devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(
+              devices.first['token_hash'] as String, _hash(bearer))) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved device authentication required'});
+          return;
+        }
+        final employeeToken =
+            request.headers.value('x-employee-session') ?? '';
+        final sessions = await db.rawQuery("""
+          SELECT s.token_hash FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?
+            AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [_hash(employeeToken), deviceId,
+          DateTime.now().toUtc().toIso8601String()]);
+        if (sessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
+        final body = await _readBody(request);
+        final sequence = body['sequence'];
+        if (sequence is! int || sequence < 0) {
+          await _reply(request, HttpStatus.badRequest,
+            {'error': 'Invalid transaction acknowledgement sequence'});
+          return;
+        }
+        final maxRows = await db.rawQuery(
+          "SELECT COALESCE(MAX(central_sequence),0) AS maximum "
+          "FROM sync_transaction_inbox WHERE status='accepted'");
+        final maximum = maxRows.single['maximum'] as int;
+        if (sequence > maximum) {
+          await _reply(request, HttpStatus.conflict,
+            {'error': 'Cannot acknowledge transactions not yet published'});
+          return;
+        }
+        final existing = await db.query('sync_peer_cursors',
+          where: 'peer_device_id=?', whereArgs: [deviceId], limit: 1);
+        final previous = existing.isEmpty
+            ? 0
+            : existing.single['last_acknowledged_central_sequence'] as int;
+        if (sequence < previous) {
+          await _reply(request, HttpStatus.conflict,
+            {'error': 'Transaction acknowledgement cannot move backwards'});
+          return;
+        }
+        await db.insert('sync_peer_cursors', {
+          'peer_device_id': deviceId,
+          'last_pulled_central_sequence': sequence,
+          'last_acknowledged_central_sequence': sequence,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await _reply(request, HttpStatus.ok, {
+          'status': 'acknowledged',
+          'sequence': sequence,
+        });
+        return;
+      }
       if (request.method == 'GET' && request.uri.path == '/v1/replica/changes') {
         final deviceId = request.headers.value('x-device-id') ?? '';
         final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
@@ -2443,6 +2585,158 @@ class DeviceSyncService {
       }
     }
     return {'accepted': accepted, 'waiting': waiting, 'conflicts': conflicts};
+  }
+
+  /// Pulls and applies accepted host payment transactions locally.
+  /// The host cursor is acknowledged only after the local SQLite transaction
+  /// commits, so interrupted pulls are safe to retry idempotently.
+  Future<Map<String, int>> syncAcceptedTransactionsFromHost({
+    int limit = 100,
+  }) async {
+    if (limit < 1 || limit > 200) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200');
+    }
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final employeeToken =
+        await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        employeeToken == null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+
+    final database = await WmsDatabase.instance.database;
+    const cursorKey = 'warehouse-host';
+    final cursorRows = await database.query(
+      'sync_peer_cursors',
+      where: 'peer_device_id=?',
+      whereArgs: [cursorKey],
+      limit: 1,
+    );
+    final after = cursorRows.isEmpty
+        ? 0
+        : cursorRows.single['last_acknowledged_central_sequence'] as int;
+    final uri = (await _localHostUri(host)).replace(
+      path: '/v1/transactions/changes',
+      queryParameters: {
+        'after': after.toString(),
+        'limit': limit.toString(),
+      },
+    );
+    final client =
+        _newPinnedLocalClient(await _requiredClientFingerprint());
+    var appliedCount = 0;
+    var blockedCount = 0;
+    var lastAppliedSequence = after;
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      request.headers.set('x-employee-session', employeeToken);
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String, dynamic> ||
+          decoded['protocol'] != 1 ||
+          decoded['changes'] is! List) {
+        if (response.statusCode == HttpStatus.unauthorized) {
+          await _storage.delete(key: 'wms_sync_employee_session_token');
+        }
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw StateError(message ?? 'Host transaction feed request failed');
+      }
+
+      for (final raw in decoded['changes'] as List) {
+        if (raw is! Map ||
+            raw['envelope'] is! Map ||
+            raw['central_sequence'] is! int ||
+            raw['payload_hash'] is! String) {
+          throw const FormatException('Host transaction feed contains an invalid item');
+        }
+        final envelope = SyncTransactionEnvelope.decode(
+          jsonEncode(raw['envelope']),
+        );
+        if (envelope.transactionType != 'payment.customer_recorded' &&
+            envelope.transactionType != 'payment.supplier_recorded') {
+          blockedCount++;
+          break;
+        }
+        final actors = await database.query(
+          'users',
+          columns: ['id'],
+          where: 'username=? AND is_active=1',
+          whereArgs: [envelope.actorId],
+          limit: 1,
+        );
+        if (actors.isEmpty) {
+          blockedCount++;
+          break;
+        }
+        final sequence = raw['central_sequence'] as int;
+        final result = await database.transaction((txn) async {
+          await const SyncTransactionInbox().receive(
+            transaction: txn,
+            envelope: envelope,
+            payloadHash: raw['payload_hash'] as String,
+          );
+          return const SyncTransactionApplier().apply(
+            transaction: txn,
+            envelope: envelope,
+            authenticatedActorId: actors.single['id'] as int,
+            centralSequence: sequence,
+          );
+        });
+        if (result['applied'] != true) {
+          blockedCount++;
+          break;
+        }
+        appliedCount++;
+        lastAppliedSequence = sequence;
+      }
+
+      if (lastAppliedSequence > after) {
+        final ackUri = (await _localHostUri(host)).replace(
+          path: '/v1/transactions/ack',
+        );
+        final ackClient =
+            _newPinnedLocalClient(await _requiredClientFingerprint());
+        try {
+          final ack = await ackClient.postUrl(ackUri);
+          ack.headers.contentType = ContentType.json;
+          ack.headers.set('x-device-id', deviceId);
+          ack.headers.set(
+            HttpHeaders.authorizationHeader,
+            'Bearer $deviceToken',
+          );
+          ack.headers.set('x-employee-session', employeeToken);
+          ack.write(jsonEncode({'sequence': lastAppliedSequence}));
+          final ackResponse = await ack.close();
+          final ackBody = jsonDecode(
+            await utf8.decoder.bind(ackResponse).join(),
+          );
+          if (ackResponse.statusCode != HttpStatus.ok ||
+              ackBody is! Map<String, dynamic> ||
+              ackBody['status'] != 'acknowledged' ||
+              ackBody['sequence'] != lastAppliedSequence) {
+            final message =
+                ackBody is Map ? ackBody['error']?.toString() : null;
+            throw StateError(message ?? 'Host transaction acknowledgement failed');
+          }
+        } finally {
+          ackClient.close(force: true);
+        }
+        await database.insert('sync_peer_cursors', {
+          'peer_device_id': cursorKey,
+          'last_pulled_central_sequence': lastAppliedSequence,
+          'last_acknowledged_central_sequence': lastAppliedSequence,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    } finally {
+      client.close(force: true);
+    }
+    return {'applied': appliedCount, 'blocked': blockedCount};
   }
 
   /// Reads the host's append-only business change feed. The caller must
