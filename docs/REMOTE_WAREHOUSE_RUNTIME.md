@@ -178,3 +178,21 @@ Limitations:
 - This delivery is read-only. Creating, editing, approving, reversing/cancelling sales invoices, recording customer payments, and updating cashbox/accounting are not enabled on paired devices.
 - The screen currently consumes the bounded recent document snapshot (up to 200 records), then filters sales invoices on the client. A dedicated host-side sales query with its own permission and pagination is still required for complete sales history and scalable filtering.
 - Do not describe sales operations as fully available until the host command APIs, permission checks, idempotency, stock/cash/accounting atomicity, and integration tests are implemented.
+
+
+## Progress update — paired-device sales draft creation (2026-12-31)
+
+Implemented on `feature/live-catalog-and-movement-sync`:
+- The paired-device Sales screen now loads sales history, approved product/unit catalog, and active customers from host APIs.
+- Added creation of a single-line sales invoice draft from the paired device.
+- The host resolves the customer and product by stable sync UID, validates the active customer, approved product, active unit, and positive quantity, and takes the sale price from the host's active product-unit price. The client cannot submit an arbitrary sale price.
+- The host stores the document as `kind='issue'`, `document_type='sale'`, `status='draft'`, with an `SAL-` document number. It does not post stock, cash, receivables, or accounting at draft creation.
+- The command requires the existing host-side `issue.create` permission, approved device credential, and live employee session; it uses the existing idempotency table and audit log.
+- No client-side WMS database is opened or written.
+
+Not yet implemented:
+- Multi-line cart, editing/submitting a draft, host-side approval/rejection commands, customer payment, cashbox posting, returns/reversals, and accounting integration are not enabled on the paired device.
+- The host approval workflow must be verified for sales invoices before exposing approval from the client. Do not infer that draft creation posts a sale.
+
+Validation:
+- Android and Windows CI were triggered for the implementation commit. Their results must be checked before this stage is considered build-validated.
