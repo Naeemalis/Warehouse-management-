@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import 'sync_transaction_envelope.dart';
 import 'sync_entity_identity_store.dart';
 import 'sync_document_lifecycle_applier.dart';
+import 'sync_document_approval_applier.dart';
 
 /// Applies the first fully supported portable operations on the host.
 /// Each business insert, cashbox trigger, inbox state transition, and central
@@ -74,6 +75,11 @@ class SyncTransactionApplier {
         envelope.transactionType == 'document.rejected' ||
         envelope.transactionType == 'document.delivered') {
       businessResult = await const SyncDocumentLifecycleApplier().apply(
+        transaction: transaction,
+        envelope: envelope,
+      );
+    } else if (envelope.transactionType == 'document.approved') {
+      businessResult = await const SyncDocumentApprovalApplier().apply(
         transaction: transaction,
         envelope: envelope,
       );
