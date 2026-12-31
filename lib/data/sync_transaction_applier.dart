@@ -2307,9 +2307,10 @@ class SyncTransactionApplier {
           if (direction == 'OUT' && allocationQuantity > available + 0.000001) {
             throw StateError('FIFO batch has insufficient remaining quantity');
           }
-          if (direction == 'IN' && kind == 'return_in' &&
+          if (direction == 'IN' &&
+              (kind == 'return_in' || kind == 'adjustment') &&
               allocationQuantity > (received - available) + 0.000001) {
-            throw StateError('Returned quantity exceeds the original batch consumption');
+            throw StateError('Returned/reversed quantity exceeds the original batch consumption');
           }
         }
         final allocationId = await transaction.insert('stock_movement_allocations', {
