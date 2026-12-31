@@ -150,6 +150,7 @@ void main() {
     final value = await envelope(
       type: 'payment.customer_recorded',
       payload: {
+        'payment_uid': '11111111111111111111111111111111',
         'party_type': 'customer',
         'party_sync_uid': customerUid,
         'amount_minor': 12500,
@@ -184,6 +185,7 @@ void main() {
     final value = await envelope(
       type: 'payment.supplier_recorded',
       payload: {
+        'payment_uid': '22222222222222222222222222222222',
         'party_type': 'supplier',
         'party_sync_uid': supplierUid,
         'amount_minor': 8400,
@@ -233,6 +235,7 @@ void main() {
     final value = await envelope(
       type: 'payment.customer_recorded',
       payload: {
+        'payment_uid': '33333333333333333333333333333333',
         'party_type': 'customer',
         'party_sync_uid': 'cus-missing-party',
         'amount_minor': 1000,
