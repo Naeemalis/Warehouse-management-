@@ -476,6 +476,11 @@ class WmsDatabase {
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
         }
 
+        // Reconcile replica triggers after every migration. Tables introduced
+        // after schema v47 otherwise have no change-capture triggers.
+        // Baseline seeding is guarded per table and is therefore idempotent.
+        await createReplicaChangeLogSchema(db);
+
       },
       onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); },
     );
