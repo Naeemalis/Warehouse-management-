@@ -406,7 +406,7 @@ class SyncTransactionApplier {
       'stock_location_id': stockLocationId,
       'created_by': users.single['id'],
       'created_at': now,
-      'submitted_at': null,
+      'submitted_at': isReversal ? payload['submitted_at']?.toString() : null,
       'approved_by': null,
       'approved_at': null,
       'rejection_reason': null,
