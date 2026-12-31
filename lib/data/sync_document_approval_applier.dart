@@ -119,6 +119,35 @@ class SyncDocumentApprovalApplier {
         final entered = _positive(allocation['entered_quantity'], 'FIFO entered quantity');
         final factor = _positive(allocation['factor_to_base_snapshot'], 'FIFO factor');
         if ((entered * factor - qty).abs() > 0.000001) throw StateError('FIFO quantity conversion mismatch');
+        if (kind == 'return_in' || kind == 'return_out') {
+          final sourceLineId = line['reference_document_line_id'] as int?;
+          if (sourceLineId == null) throw StateError('Return line has no original document line');
+          final sourceDirection = kind == 'return_in' ? 'OUT' : 'IN';
+          final sourceRows = await transaction.rawQuery("""
+            SELECT COALESCE(SUM(a.quantity_base),0) AS source_qty
+            FROM stock_movement_allocations a
+            JOIN stock_movements m ON m.id=a.stock_movement_id
+            WHERE m.document_line_id=? AND m.direction=? AND a.batch_id=?
+          """, [sourceLineId, sourceDirection, batchId]);
+          final sourceQuantity = (sourceRows.single['source_qty'] as num).toDouble();
+          if (sourceQuantity <= 0.000001) {
+            throw StateError('Return FIFO batch is not part of the original document line');
+          }
+          if (kind == 'return_in') {
+            final returnedRows = await transaction.rawQuery("""
+              SELECT COALESCE(SUM(a.quantity_base),0) AS returned_qty
+              FROM stock_movement_allocations a
+              JOIN stock_movements m ON m.id=a.stock_movement_id
+              JOIN documents d ON d.id=m.document_id
+              JOIN document_lines rl ON rl.id=m.document_line_id
+              WHERE d.kind='return_in' AND rl.reference_document_line_id=? AND a.batch_id=?
+            """, [sourceLineId, batchId]);
+            final returned = (returnedRows.single['returned_qty'] as num).toDouble();
+            if (qty > sourceQuantity - returned + 0.000001) {
+              throw StateError('Return quantity exceeds the original sold batch quantity');
+            }
+          }
+        }
         if (expectedDirection == 'OUT') {
           final available = await transaction.rawQuery("""
             SELECT b.received_quantity_base-COALESCE((SELECT SUM(CASE
