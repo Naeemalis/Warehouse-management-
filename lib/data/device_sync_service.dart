@@ -1654,7 +1654,8 @@ class DeviceSyncService {
 
         Map<String, Object?> outcome = Map<String, Object?>.from(receipt);
         if (envelope.transactionType == 'payment.customer_recorded' ||
-            envelope.transactionType == 'payment.supplier_recorded') {
+            envelope.transactionType == 'payment.supplier_recorded' ||
+            envelope.transactionType == 'document.draft_created') {
           try {
             outcome = await db.transaction((txn) =>
                 const SyncTransactionApplier().apply(
@@ -2766,7 +2767,8 @@ class DeviceSyncService {
           jsonEncode(raw['envelope']),
         );
         if (envelope.transactionType != 'payment.customer_recorded' &&
-            envelope.transactionType != 'payment.supplier_recorded') {
+            envelope.transactionType != 'payment.supplier_recorded' &&
+            envelope.transactionType != 'document.draft_created') {
           blockedCount++;
           break;
         }
