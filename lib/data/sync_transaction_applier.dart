@@ -621,7 +621,13 @@ class SyncTransactionApplier {
       where: 'document_id=?',
       whereArgs: [documentId],
     );
-    if (lines.isEmpty) throw StateError('Approved document has no lines');
+    if (lines.isEmpty || rawMovements.length != lines.length) {
+      throw StateError('Approved document must contain exactly one stock movement per line');
+    }
+    final lineById = <int, Map<String, Object?>>{
+      for (final line in lines) line['id'] as int: line,
+    };
+    final appliedLineIds = <int>{};
 
     for (final rawMovement in rawMovements) {
       if (rawMovement is! Map) throw const FormatException('Invalid stock movement snapshot');
@@ -1537,6 +1543,12 @@ class SyncTransactionApplier {
         limit: 1,
       );
       if (lineRows.isEmpty) throw StateError('Stock movement line/product relation is invalid');
+      final sourceLine = lineById[lineId];
+      if (sourceLine == null ||
+          (sourceLine['base_quantity'] as num).toDouble() != quantity ||
+          !appliedLineIds.add(lineId)) {
+        throw StateError('Stock movement quantity or line identity does not match the approved document');
+      }
 
       final creatorName = movement['created_by']?.toString() ?? approvedByUsername;
       final creators = await transaction.query(
@@ -2202,8 +2214,9 @@ class SyncTransactionApplier {
           );
           final batchUnit = allocation['batch_unit_name_snapshot']?.toString() ?? '';
           if (batchUnit.isEmpty ||
-              (receivedBase - allocationQuantity).abs() > 0.000001) {
-            throw StateError('Receipt batch quantity does not match its allocation');
+              (receivedBase - allocationQuantity).abs() > 0.000001 ||
+              allocation['batch_stock_location_code']?.toString() != locationCode) {
+            throw StateError('Receipt batch quantity or location does not match its document allocation');
           }
           final batchIdValue = await transaction.insert('stock_batches', {
             'product_id': productId,
