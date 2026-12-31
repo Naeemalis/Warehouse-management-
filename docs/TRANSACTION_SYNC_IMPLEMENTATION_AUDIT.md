@@ -86,3 +86,18 @@ This audit records the current implementation boundary. It does not claim that t
 ## Current implementation status
 
 This is a tested-by-design foundation, not a completed synchronization rollout. The outbox is not yet called by the document, payment, stocktake, return, reversal, and cashbox workflows. No push endpoint or cross-peer apply pipeline has been enabled by this change. Those integrations remain release-blocking until stable identities and foreign-key remapping are implemented for each operation aggregate and verified on Android and Windows.
+
+
+## Additional identity-mapping work on this branch
+
+- Added `SyncEntityIdentityStore` for the existing `sync_entity_identity` table.
+- It creates/reuses stable UIDs for the tuple (entity type, origin device, local ID), resolves local IDs by stable UID, and binds host-issued central IDs without silent rebinding or same-entity collisions.
+- Mutations require the caller's SQLite transaction; the store does not change business tables or local primary keys.
+- Added SQLite FFI tests for idempotent identity creation, immutable mapping, UID lookup, and central-ID collision/rebinding rejection.
+- These helpers are not yet wired into document, line, stock, cashbox, payment, or accounting repositories. Existing rows have not been backfilled by this change.
+
+## CI coverage
+
+- Added this feature branch to Android push CI and the current PR base branch to Android pull-request CI.
+- Added this feature branch to Windows compatibility push CI and the current PR base branch to Windows pull-request CI.
+- A workflow being configured is not a passing build. Record only completed GitHub Actions results as validation evidence.
