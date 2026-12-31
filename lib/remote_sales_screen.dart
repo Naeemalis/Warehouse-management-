@@ -18,6 +18,10 @@ class _RemoteSalesScreenState extends State<RemoteSalesScreen> {
   String? _generatedAt;
   String _query = '';
   List<Map<String, Object?>> _sales = [];
+  List<Map<String, Object?>> _customers = [];
+  List<Map<String, Object?>> _products = [];
+  List<Map<String, Object?>> _units = [];
+  bool _creating = false;
 
   String tr(String ar, String en, String fr) =>
       widget.language == 'ar' ? ar : (widget.language == 'fr' ? fr : en);
@@ -45,8 +49,14 @@ class _RemoteSalesScreenState extends State<RemoteSalesScreen> {
       _error = null;
     });
     try {
-      final result =
-          await DeviceSyncService.instance.fetchRemoteDocumentsSnapshot(limit: 200);
+      final results = await Future.wait([
+        DeviceSyncService.instance.fetchRemoteDocumentsSnapshot(limit: 200),
+        DeviceSyncService.instance.fetchRemoteProductCatalog(),
+        DeviceSyncService.instance.fetchRemotePartiesSnapshot(kind: 'customer'),
+      ]);
+      final result = results[0];
+      final catalog = results[1];
+      final parties = results[2];
       final documents = (result['documents'] as List? ?? const [])
           .whereType<Map>()
           .map((row) => Map<String, Object?>.from(row))
@@ -55,12 +65,130 @@ class _RemoteSalesScreenState extends State<RemoteSalesScreen> {
       if (!mounted) return;
       setState(() {
         _sales = documents;
+        _products = List<Map<String, Object?>>.from(catalog['products'] as List);
+        _units = List<Map<String, Object?>>.from(catalog['units'] as List);
+        _customers = List<Map<String, Object?>>.from(parties['parties'] as List);
         _generatedAt = result['generated_at']?.toString();
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+
+  Future<void> _createSaleDraft() async {
+    if (_creating) return;
+    if (_customers.isEmpty || _products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(tr('لا توجد بيانات عملاء أو منتجات من المضيف.',
+          'No customers or products are available from the host.',
+          'Aucun client ou produit disponible depuis l’hôte.')),
+      ));
+      return;
+    }
+    String? customer = _customers.first['sync_uid']?.toString();
+    String? product = _products.first['sync_uid']?.toString();
+    String? unit;
+    final qty = TextEditingController(text: '1');
+    final payload = await showDialog<Map<String,Object?>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final availableUnits = _units.where(
+            (x) => x['product_sync_uid'] == product).toList();
+          unit ??= availableUnits.isEmpty ? null :
+              availableUnits.first['unit_name']?.toString();
+          return AlertDialog(
+            title: Text(tr('مسودة فاتورة بيع','Sales invoice draft','Brouillon de vente')),
+            content: SizedBox(width: 420, child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: customer, isExpanded: true,
+                  decoration: InputDecoration(labelText: tr('العميل','Customer','Client')),
+                  items: _customers.map((x) => DropdownMenuItem(
+                    value: x['sync_uid']?.toString(),
+                    child: Text(x['name']?.toString() ?? ''),
+                  )).toList(),
+                  onChanged: (v) => setDialogState(() => customer = v),
+                ),
+                DropdownButtonFormField<String>(
+                  value: product, isExpanded: true,
+                  decoration: InputDecoration(labelText: tr('المنتج','Product','Produit')),
+                  items: _products.map((x) => DropdownMenuItem(
+                    value: x['sync_uid']?.toString(),
+                    child: Text(x['name']?.toString() ?? ''),
+                  )).toList(),
+                  onChanged: (v) => setDialogState(() {
+                    product = v;
+                    final units = _units.where((x) => x['product_sync_uid'] == v).toList();
+                    unit = units.isEmpty ? null : units.first['unit_name']?.toString();
+                  }),
+                ),
+                DropdownButtonFormField<String>(
+                  value: unit, isExpanded: true,
+                  decoration: InputDecoration(labelText: tr('الوحدة','Unit','Unité')),
+                  items: availableUnits.map((x) => DropdownMenuItem(
+                    value: x['unit_name']?.toString(),
+                    child: Text(x['unit_name']?.toString() ?? ''),
+                  )).toList(),
+                  onChanged: availableUnits.isEmpty ? null :
+                    (v) => setDialogState(() => unit = v),
+                ),
+                TextField(controller: qty,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: tr('الكمية','Quantity','Quantité'))),
+                const SizedBox(height: 8),
+                Text(tr('يحدد المضيف سعر الوحدة. تحفظ الفاتورة كمسودة ولا تخصم المخزون قبل الاعتماد.',
+                  'The host sets the unit price. The invoice remains a draft and does not reduce stock before approval.',
+                  'L’hôte définit le prix unitaire. La facture reste un brouillon sans sortie de stock avant approbation.')),
+              ],
+            )),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                child: Text(tr('إلغاء','Cancel','Annuler'))),
+              FilledButton(
+                onPressed: customer == null || product == null || unit == null
+                    ? null : () {
+                  final value = double.tryParse(qty.text.trim());
+                  if (value == null || !value.isFinite || value <= 0) return;
+                  Navigator.pop(dialogContext, <String,Object?>{
+                    'party_sync_uid': customer,
+                    'lines': [{
+                      'product_sync_uid': product,
+                      'unit_name': unit,
+                      'quantity': value,
+                      'unit_price_minor': 0,
+                    }],
+                  });
+                },
+                child: Text(tr('حفظ المسودة','Save draft','Enregistrer le brouillon')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    qty.dispose();
+    if (payload == null || !mounted) return;
+    setState(() => _creating = true);
+    try {
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final saved = await DeviceSyncService.instance.createRemoteDocumentDraft(
+        kind: 'sale', payload: payload,
+        idempotencyKey: 'sale-${stamp}-${stamp.toString().length}',
+      );
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${tr('تم حفظ المسودة','Draft saved','Brouillon enregistré')}: ${saved['document_no']}'),
+      ));
+      await _load();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _creating = false);
     }
   }
 
@@ -94,6 +222,11 @@ class _RemoteSalesScreenState extends State<RemoteSalesScreen> {
             tooltip: tr('تحديث من المضيف', 'Refresh from host', 'Actualiser depuis l’hôte'),
             icon: const Icon(Icons.refresh),
           ),
+          IconButton(
+            onPressed: _loading || _creating ? null : _createSaleDraft,
+            tooltip: tr('فاتورة بيع جديدة', 'New sales invoice', 'Nouvelle vente'),
+            icon: const Icon(Icons.add_shopping_cart),
+          ),
         ]),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -111,9 +244,9 @@ class _RemoteSalesScreenState extends State<RemoteSalesScreen> {
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
           child: Text(
             tr(
-              'سجل فواتير البيع المعتمدة والمسودات من المضيف. هذه الشاشة للعرض فقط؛ إنشاء الفاتورة واعتمادها غير متاحين بعد على الجهاز التابع.',
-              'Sales invoice history from the host. This view is read-only; creating and approving sales invoices is not yet enabled on paired devices.',
-              'Historique des ventes depuis l’hôte. Cette vue est en lecture seule ; la création et l’approbation ne sont pas encore disponibles sur les appareils associés.',
+              'سجل فواتير البيع من المضيف. يمكنك إنشاء مسودة بيع؛ الاعتماد وترحيل المخزون والحسابات يخضع لصلاحيات المضيف.',
+              'Sales history from the host. You can create a sales draft; approval and stock/accounting posting remain governed by host permissions.',
+              'Historique des ventes depuis l’hôte. Vous pouvez créer un brouillon ; l’approbation et la comptabilisation restent soumises aux droits de l’hôte.',
             ),
             style: Theme.of(context).textTheme.bodySmall,
           ),
