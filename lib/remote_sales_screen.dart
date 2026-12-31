@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'data/device_sync_service.dart';
 
-/// Read-only sales invoices sourced exclusively from the authoritative host.
+/// Sales invoice history and draft creation, sourced exclusively from the host.
 class RemoteSalesScreen extends StatefulWidget {
   const RemoteSalesScreen({super.key, required this.language});
 
