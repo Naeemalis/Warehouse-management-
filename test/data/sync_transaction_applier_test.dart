@@ -89,6 +89,17 @@ void main() {
             END
           ''');
           await db.execute('''
+            CREATE TABLE sync_entity_identity (
+              entity_type TEXT NOT NULL,
+              origin_device_id TEXT NOT NULL,
+              local_id TEXT NOT NULL,
+              sync_uid TEXT NOT NULL UNIQUE,
+              central_id TEXT,
+              created_at TEXT NOT NULL,
+              PRIMARY KEY(entity_type,origin_device_id,local_id)
+            )
+          ''');
+          await db.execute('''
             CREATE TABLE sync_protocol_state (
               state_key TEXT PRIMARY KEY,
               state_value TEXT NOT NULL
