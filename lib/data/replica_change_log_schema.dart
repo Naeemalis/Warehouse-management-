@@ -157,6 +157,10 @@ Future<void> createReplicaChangeLogSchema(DatabaseExecutor db) async {
       FROM (
         SELECT * FROM $tableSql
       ) AS baseline
+      WHERE NOT EXISTS (
+        SELECT 1 FROM sync_replica_change_log
+        WHERE table_name='$table'
+      )
     ''');
     await db.execute('''
       CREATE TRIGGER IF NOT EXISTS ${quote('${triggerBase}_delete')}
