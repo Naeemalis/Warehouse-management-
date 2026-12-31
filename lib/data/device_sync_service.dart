@@ -748,6 +748,19 @@ class DeviceSyncService {
         continue;
       }
       await database.transaction((txn) async {
+        final currentOutboxRows = await txn.query(
+          'sync_transaction_outbox',
+          columns: ['status'],
+          where: 'transaction_uid=?',
+          whereArgs: [envelope.transactionUid],
+          limit: 1,
+        );
+        if (currentOutboxRows.isEmpty ||
+            currentOutboxRows.single['status'] == 'accepted' ||
+            currentOutboxRows.single['status'] == 'conflict' ||
+            currentOutboxRows.single['status'] == 'rejected') {
+          return;
+        }
         final receipt = await const SyncTransactionInbox().receive(
           transaction: txn,
           envelope: envelope,
