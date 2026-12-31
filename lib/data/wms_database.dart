@@ -910,6 +910,21 @@ class WmsDatabase {
     );
   }
 
+  /// Public transaction-scoped bridge for feature extensions that post a
+  /// document aggregate outside this library file.
+  Future<void> enqueueDocumentSnapshotForSync({
+    required DatabaseExecutor transaction,
+    required int documentId,
+    required String originDeviceId,
+    required String transactionType,
+    required int actorUserId,
+  }) => _enqueueDocumentSnapshot(
+    transaction: transaction,
+    documentId: documentId,
+    originDeviceId: originDeviceId,
+    transactionType: transactionType,
+    actorUserId: actorUserId,
+  );
   /// Captures a customer/supplier payment as a portable business operation.
   /// The outbox insert shares the payment's SQLite transaction, so a committed
   /// payment cannot be lost from the synchronization queue after a crash.
