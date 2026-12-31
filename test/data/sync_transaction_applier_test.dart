@@ -30,6 +30,63 @@ void main() {
           await db.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL, is_active INTEGER NOT NULL)');
           await db.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY, sync_uid TEXT NOT NULL UNIQUE)');
           await db.execute('CREATE TABLE suppliers (id INTEGER PRIMARY KEY, sync_uid TEXT NOT NULL UNIQUE)');
+          await db.execute('CREATE TABLE products (id INTEGER PRIMARY KEY, sync_uid TEXT NOT NULL UNIQUE, is_active INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE product_units (id INTEGER PRIMARY KEY, sync_uid TEXT NOT NULL UNIQUE, product_id INTEGER NOT NULL, is_active INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE stock_locations (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, is_active INTEGER NOT NULL)');
+          await db.execute('''
+            CREATE TABLE documents (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              document_no TEXT NOT NULL UNIQUE,
+              kind TEXT NOT NULL,
+              document_type TEXT NOT NULL,
+              status TEXT NOT NULL,
+              party_type TEXT,
+              party_id INTEGER,
+              party_name_snapshot TEXT,
+              notes TEXT,
+              reference_document_id INTEGER,
+              stock_location_id INTEGER,
+              created_by INTEGER,
+              created_at TEXT NOT NULL,
+              submitted_at TEXT,
+              approved_by INTEGER,
+              approved_at TEXT,
+              rejection_reason TEXT,
+              delivery_status TEXT NOT NULL,
+              delivered_by INTEGER,
+              delivered_at TEXT,
+              recipient_name TEXT,
+              recipient_signature_note TEXT
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE document_lines (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              document_id INTEGER NOT NULL,
+              product_id INTEGER NOT NULL,
+              product_name_snapshot TEXT NOT NULL,
+              unit_name_snapshot TEXT NOT NULL,
+              entered_quantity REAL NOT NULL,
+              factor_to_base_snapshot REAL NOT NULL,
+              base_quantity REAL NOT NULL,
+              unit_price_minor INTEGER NOT NULL,
+              packaging_note TEXT,
+              created_at TEXT NOT NULL,
+              reference_document_line_id INTEGER
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE document_line_expiry_splits (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              document_line_id INTEGER NOT NULL,
+              expiry_date TEXT,
+              entered_quantity REAL NOT NULL,
+              unit_name_snapshot TEXT NOT NULL,
+              factor_to_base_snapshot REAL NOT NULL,
+              quantity_base REAL NOT NULL,
+              created_at TEXT NOT NULL
+            )
+          ''');
           await db.execute('''
             CREATE TABLE customer_payments (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -128,6 +185,7 @@ void main() {
     });
     await database.insert('customers', {'id': 10, 'sync_uid': customerUid});
     await database.insert('suppliers', {'id': 20, 'sync_uid': supplierUid});
+    await database.insert('stock_locations', {'id': 1, 'code': 'COMMERCIAL_MAIN', 'is_active': 1});
     await database.insert('sync_protocol_state', {
       'state_key': 'central_sequence', 'state_value': '0',
     });
@@ -241,6 +299,133 @@ void main() {
     expect(applied['central_sequence'], 17);
     final state = await database.query('sync_protocol_state');
     expect(state.single['state_value'], '17');
+  });
+
+
+  test('applies a portable receipt draft with stable document, line and split identities', () async {
+    const productUid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const unitUid = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const documentUid = 'cccccccccccccccccccccccccccccccc';
+    const lineUid = 'dddddddddddddddddddddddddddddddd';
+    const splitUid = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    await database.insert('products', {'id': 30, 'sync_uid': productUid, 'is_active': 1});
+    await database.insert('product_units', {
+      'id': 40, 'sync_uid': unitUid, 'product_id': 30, 'is_active': 1,
+    });
+    final value = await envelope(
+      type: 'document.draft_created',
+      payload: {
+        'document_uid': documentUid,
+        'document_no': 'RC-REMOTE-1',
+        'kind': 'receipt',
+        'document_type': 'standard',
+        'status': 'draft',
+        'party_type': 'supplier',
+        'party_sync_uid': supplierUid,
+        'party_name_snapshot': 'Supplier',
+        'notes': 'Remote draft',
+        'reference_document_uid': null,
+        'stock_location_code': 'COMMERCIAL_MAIN',
+        'created_by_username': 'alice',
+        'created_at': '2026-12-31T10:00:00.000Z',
+        'delivery_status': 'not_ready',
+        'lines': [
+          {
+            'line_uid': lineUid,
+            'product_sync_uid': productUid,
+            'product_name_snapshot': 'Rice',
+            'product_unit_sync_uid': unitUid,
+            'unit_name_snapshot': 'bag',
+            'entered_quantity': 2,
+            'factor_to_base_snapshot': 1,
+            'base_quantity': 2,
+            'unit_price_minor': 12500,
+            'packaging_note': null,
+            'reference_document_line_uid': null,
+            'created_at': '2026-12-31T10:00:00.000Z',
+            'expiry_splits': [
+              {
+                'split_uid': splitUid,
+                'expiry_date': '2027-12-31',
+                'entered_quantity': 2,
+                'unit_name_snapshot': 'bag',
+                'factor_to_base_snapshot': 1,
+                'quantity_base': 2,
+                'created_at': '2026-12-31T10:00:00.000Z',
+              },
+            ],
+          },
+        ],
+        'stock_movements': [],
+      },
+    );
+
+    final result = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: value, authenticatedActorId: actorId,
+    ));
+
+    expect(result['status'], 'accepted');
+    expect(result['applied'], true);
+    expect(await database.rawQuery('SELECT * FROM documents'), hasLength(1));
+    expect(await database.rawQuery('SELECT * FROM document_lines'), hasLength(1));
+    expect(await database.rawQuery('SELECT * FROM document_line_expiry_splits'), hasLength(1));
+    final identityRows = await database.query('sync_entity_identity');
+    expect(identityRows.map((row) => row['sync_uid']).toSet(),
+      containsAll([documentUid, lineUid, splitUid]));
+    expect(await database.rawQuery('SELECT * FROM stock_movements'), isEmpty);
+  });
+
+  test('missing product rolls back the entire document draft and leaves inbox received', () async {
+    const documentUid = 'cccccccccccccccccccccccccccccccc';
+    const lineUid = 'dddddddddddddddddddddddddddddddd';
+    final value = await envelope(
+      type: 'document.draft_created',
+      payload: {
+        'document_uid': documentUid,
+        'document_no': 'RC-MISSING-PRODUCT',
+        'kind': 'receipt',
+        'document_type': 'standard',
+        'status': 'draft',
+        'party_type': null,
+        'party_sync_uid': null,
+        'party_name_snapshot': null,
+        'notes': null,
+        'reference_document_uid': null,
+        'stock_location_code': 'COMMERCIAL_MAIN',
+        'created_by_username': 'alice',
+        'created_at': '2026-12-31T10:00:00.000Z',
+        'delivery_status': 'not_ready',
+        'lines': [
+          {
+            'line_uid': lineUid,
+            'product_sync_uid': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            'product_name_snapshot': 'Missing',
+            'product_unit_sync_uid': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            'unit_name_snapshot': 'piece',
+            'entered_quantity': 1,
+            'factor_to_base_snapshot': 1,
+            'base_quantity': 1,
+            'unit_price_minor': 100,
+            'packaging_note': null,
+            'reference_document_line_uid': null,
+            'created_at': '2026-12-31T10:00:00.000Z',
+            'expiry_splits': [],
+          },
+        ],
+        'stock_movements': [],
+      },
+    );
+
+    await expectLater(
+      database.transaction((txn) => applier.apply(
+        transaction: txn, envelope: value, authenticatedActorId: actorId,
+      )),
+      throwsStateError,
+    );
+    expect(await database.rawQuery('SELECT * FROM documents'), isEmpty);
+    expect(await database.rawQuery('SELECT * FROM document_lines'), isEmpty);
+    final inboxRows = await database.query('sync_transaction_inbox');
+    expect(inboxRows.single['status'], 'received');
   });
 
   test('missing party remains received and does not post cash', () async {
