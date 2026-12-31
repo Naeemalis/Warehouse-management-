@@ -731,10 +731,9 @@ class DeviceSyncService {
     }
   }
 
-  /// Publishes locally committed host payments without replaying their
-  /// business mutation. The source payment and its cashbox trigger already
-  /// exist on this database; only the inbox receipt and central sequence are
-  /// created here so peers can consume the operation exactly once.
+  /// Publishes host-local operations that have already committed to the
+  /// business database. It creates only the durable inbox receipt and central
+  /// sequence; it never replays the local business mutation.
   Future<void> _publishHostLocalPayments(Database database) async {
     final hostDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final pending = await const SyncTransactionOutbox().pending(
@@ -744,7 +743,11 @@ class DeviceSyncService {
     );
     for (final envelope in pending) {
       if (envelope.transactionType != 'payment.customer_recorded' &&
-          envelope.transactionType != 'payment.supplier_recorded') {
+          envelope.transactionType != 'payment.supplier_recorded' &&
+          envelope.transactionType != 'document.draft_created' &&
+          envelope.transactionType != 'document.submitted' &&
+          envelope.transactionType != 'document.rejected' &&
+          envelope.transactionType != 'document.delivered') {
         continue;
       }
       await database.transaction((txn) async {
