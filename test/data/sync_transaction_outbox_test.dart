@@ -42,6 +42,22 @@ void main() {
             )
           ''');
           await db.execute('''
+            CREATE TABLE sync_transaction_inbox (
+              transaction_uid TEXT PRIMARY KEY,
+              origin_device_id TEXT NOT NULL,
+              received_at TEXT NOT NULL,
+              transaction_type TEXT NOT NULL,
+              schema_version INTEGER NOT NULL,
+              payload_hash TEXT NOT NULL,
+              payload_json TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'received'
+                CHECK(status IN ('received','accepted','conflict','rejected')),
+              central_sequence INTEGER UNIQUE,
+              result_json TEXT,
+              processed_at TEXT
+            )
+          ''');
+          await db.execute('''
             CREATE TABLE business_documents (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               document_no TEXT NOT NULL
@@ -114,6 +130,68 @@ void main() {
     expect(first.localSequence, 1);
     expect(second.localSequence, 2);
     expect(second.originDeviceId, first.originDeviceId);
+  });
+
+  test('records host receipt without claiming business application', () async {
+    final envelope = await enqueue('RCV-INBOX');
+    const inbox = SyncTransactionInbox();
+    const hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+    final received = await database.transaction((txn) => inbox.receive(
+      transaction: txn,
+      envelope: envelope,
+      payloadHash: hash,
+      receivedAt: DateTime.utc(2026, 12, 31, 12),
+    ));
+
+    expect(received['status'], 'received');
+    expect(received['applied'], false);
+    expect(received['duplicate'], false);
+    final rows = await database.query('sync_transaction_inbox');
+    expect(rows, hasLength(1));
+    expect(rows.single['status'], 'received');
+    expect(rows.single['central_sequence'], isNull);
+  });
+
+  test('same envelope retry is idempotent and payload substitution conflicts', () async {
+    final envelope = await enqueue('RCV-RETRY');
+    const inbox = SyncTransactionInbox();
+    const hash = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+    await database.transaction((txn) => inbox.receive(
+      transaction: txn, envelope: envelope, payloadHash: hash,
+    ));
+    final retry = await database.transaction((txn) => inbox.receive(
+      transaction: txn, envelope: envelope, payloadHash: hash,
+    ));
+    final substituted = await database.transaction((txn) => inbox.receive(
+      transaction: txn,
+      envelope: envelope,
+      payloadHash: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+    ));
+
+    expect(retry['duplicate'], true);
+    expect(retry['status'], 'received');
+    expect(retry['applied'], false);
+    expect(substituted['status'], 'conflict');
+    expect(await database.query('sync_transaction_inbox'), hasLength(1));
+  });
+
+  test('in-flight attempts remain pending for retry and are not accepted', () async {
+    final envelope = await enqueue('RCV-IN-FLIGHT');
+    await database.transaction((txn) => outbox.markInFlight(
+      transaction: txn,
+      transactionUid: envelope.transactionUid,
+      attemptedAt: DateTime.utc(2026, 12, 31, 13),
+    ));
+    final pending = await outbox.pending(
+      database: database, originDeviceId: deviceId,
+    );
+    expect(pending, hasLength(1));
+    final rows = await database.query('sync_transaction_outbox');
+    expect(rows.single['status'], 'in_flight');
+    expect(rows.single['attempts'], 1);
+    expect(rows.single['central_sequence'], isNull);
   });
 
   test('only marks an existing pending envelope accepted once', () async {
