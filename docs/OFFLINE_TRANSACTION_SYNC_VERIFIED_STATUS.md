@@ -19,8 +19,8 @@ Repository: `Naeemalis/Warehouse-management-`
 - The sender marks its local outbox row accepted only when the host returns `applied: true` and a central sequence. Other allowed document events remain in-flight/received pending their document business applier.
 - Added `GET /v1/transactions/changes` and `POST /v1/transactions/ack` with authenticated per-device cursors. The client pull path applies accepted customer/supplier payment envelopes locally and acknowledges only after the local transaction commits. Origin-device echoes are recorded as already committed rather than replaying the same payment.
 - The host publishes its own locally recorded customer/supplier payments into the central feed without replaying their existing business insert or cashbox trigger.
-- Added client `pushPendingTransactionsToHost` and outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 can mean `received` or `accepted`: only an `accepted` response with `applied: true` and a central sequence marks the local outbox accepted. Unapplied document envelopes remain in-flight.
-- Important: customer/supplier payment operations now travel through host receipt, host application, central publication, peer pull, and local application. Document envelopes are only received; the host does not yet apply their document/stock/FIFO effects.
+- Added client `pushPendingTransactionsToHost`, `syncAcceptedTransactionsFromHost`, and `synchronizeTransactionsNow` service methods, plus outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 can mean `received` or `accepted`: only an `accepted` response with `applied: true` and a central sequence marks the local outbox accepted. Unapplied document envelopes remain in-flight.
+- Important: customer/supplier payment operations now travel through host receipt, host application, central publication, peer pull, and local application. Document envelopes are only received; the host does not yet apply their document/stock/FIFO effects. The new orchestration method is not yet wired to automatic app lifecycle/background scheduling or a visible sync button.
 
 ## Non-negotiable safety constraints
 
@@ -49,7 +49,7 @@ Repository: `Naeemalis/Warehouse-management-`
 
 - Implemented authenticated HTTPS envelope receipt on the existing fixed port 8787. Durable receipt is distinct from application.
 - Implemented host application for customer/supplier payments, including atomic cashbox trigger effects and central sequence assignment.
-- Still required: document business-operation application, robust dependency delivery for party/product/unit identities, and support for non-payment operations in the peer feed.
+- Still required: document business-operation application, robust dependency delivery for party/product/unit identities, support for non-payment operations in the peer feed, and UI/lifecycle integration for automatic synchronization.
 - Authenticate the enrolled device and host employee session.
 - Validate envelope schema, origin identity, transaction UID, sequence, payload hash, actor identity, and supported operation type.
 - Store the incoming envelope idempotently in the host inbox.
@@ -85,4 +85,5 @@ The feature must remain disabled for general use until Phases A–D are implemen
 - Added host/peer customer/supplier payment application and tests for cashbox exactly-once behavior, non-cash behavior, duplicate application, missing-party dependency handling, and host-sequence preservation.
 - Latest transport implementation commit: `aacbe2a90b16aa6ef5a45614db672a77c7c2516e` (preceded by inbox/outbox support `3bc60d081075e210dc2cd3a21a2290bca3eefc07` and tests `67b99392e5ee523221756030bf363a1e2ab1cf37`).
 - Latest host payment applier commit: `56fe8b342935403a4fb73206bea4b71b82c7d214`; service integration commit: `5fe3fd88f3bfe5a68eb1e50d4cc0f491dcf69979`; applier tests: `a70aaf81f1c5e5fe6ddc94dee1e328cbe5220a59` and `cef645252d489f6cdc0e546c8f239d4536cec557`.
-- GitHub Actions runs for the recent transport/applier commits were created but were still `queued` at the last check. No passing CI result, APK, or Windows build artifact is claimed.
+- Latest service orchestration commit: `d21cf56690511a88721fe6d4041b008ddda0fa73`; latest outbox ordering fix: `27efb22e362e8aff3724cec667be70ab32993d3f`; latest stable payment identity/applier repair: `3acbdf7eb26cac9e5a46958165ff5e6ef0e66a2f`; payment test fixture updates: `41d6d24c67da39ebf80ecdc0faa9416de0087f9b` and `19398e46978ef30479f7c9d40fff1ebcd9415762`.
+- GitHub Actions for the latest head were created for Android and Windows on both push and pull-request events: `53031932189`, `53031932270`, `53031942270`, `53031942371`. All four were still `queued` at the last check. No passing CI result, APK, or Windows build artifact is claimed.
