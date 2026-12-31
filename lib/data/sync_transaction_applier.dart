@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import 'sync_transaction_envelope.dart';
+import 'sync_entity_identity_store.dart';
 
 /// Applies the first fully supported portable operations on the host.
 /// Each business insert, cashbox trigger, inbox state transition, and central
@@ -132,6 +133,71 @@ class SyncTransactionApplier {
     final paymentTable =
         partyType == 'customer' ? 'customer_payments' : 'supplier_payments';
     final paymentId = await transaction.insert(paymentTable, paymentValues);
+    final paymentUid = payload['payment_uid']?.toString() ?? '';
+    if (!RegExp(r'^[a-f0-9]{32}
+      'sync_protocol_state',
+      columns: ['state_value'],
+      where: "state_key='central_sequence'",
+      limit: 1,
+    );
+    if (sequenceRows.isEmpty) {
+      throw StateError('Host central transaction sequence is not initialized');
+    }
+    final currentSequence =
+        int.tryParse(sequenceRows.single['state_value']?.toString() ?? '');
+    if (currentSequence == null || currentSequence < 0) {
+      throw StateError('Host central transaction sequence is invalid');
+    }
+    final assignedSequence = centralSequence ?? (currentSequence + 1);
+    if (assignedSequence <= currentSequence) {
+      throw StateError('Central transaction sequence must advance monotonically');
+    }
+    await transaction.update(
+      'sync_protocol_state',
+      {'state_value': assignedSequence.toString()},
+      where: "state_key='central_sequence'",
+    );
+
+    final result = <String, Object?>{
+      'payment_table': paymentTable,
+      'payment_id': paymentId,
+      'party_type': partyType,
+      'party_id': partyRows.single['id'],
+      'amount_minor': amountMinor,
+      'payment_method': method,
+    };
+    await transaction.update(
+      'sync_transaction_inbox',
+      {
+        'status': 'accepted',
+        'central_sequence': assignedSequence,
+        'result_json': jsonEncode(result),
+        'processed_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: "transaction_uid=? AND status='received'",
+      whereArgs: [envelope.transactionUid],
+    );
+
+    return <String, Object?>{
+      'status': 'accepted',
+      'applied': true,
+      'duplicate': false,
+      'central_sequence': assignedSequence,
+      'result': result,
+    };
+  }
+}
+).hasMatch(paymentUid)) {
+      throw const FormatException('Invalid payment synchronization identity');
+    }
+    await const SyncEntityIdentityStore().ensureLocalIdentity(
+      transaction: transaction,
+      entityType: envelope.transactionType.replaceAll('.', '_'),
+      originDeviceId: envelope.originDeviceId,
+      localId: paymentId.toString(),
+      syncUid: paymentUid,
+      createdAt: envelope.createdAt,
+    );
 
     final sequenceRows = await transaction.query(
       'sync_protocol_state',
