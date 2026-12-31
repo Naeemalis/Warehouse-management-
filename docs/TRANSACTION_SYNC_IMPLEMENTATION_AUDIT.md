@@ -101,3 +101,16 @@ This is a tested-by-design foundation, not a completed synchronization rollout. 
 - Added this feature branch to Android push CI and the current PR base branch to Android pull-request CI.
 - Added this feature branch to Windows compatibility push CI and the current PR base branch to Windows pull-request CI.
 - A workflow being configured is not a passing build. Record only completed GitHub Actions results as validation evidence.
+
+
+## Document aggregate capture — first wired operation
+
+- Added a portable document aggregate snapshot builder. It exports document headers, lines, expiry splits, stock movements, FIFO batches/allocations, and approval history using stable UIDs/business keys instead of local SQLite integer foreign keys.
+- The builder reuses an existing local row identity (including identities originally created by another device) and rejects ambiguous local-to-sync mappings.
+- Wired the connected-device `POST /v1/documents/drafts` host handler to build the snapshot and enqueue `document.draft_created` in the same SQLite transaction as the draft and idempotency receipt.
+- If snapshot construction or outbox insertion fails, the host transaction rolls back the draft; a committed remote draft therefore cannot be missing its outbox record.
+- Added FFI tests for portable UID export and preservation of an existing origin identity.
+
+### Scope boundary
+
+This is not yet offline local document creation on a disconnected phone, and it is not yet delivery/application of outbox events on peers. The current remote-draft UI still requires the host. Document submission/approval, payments, cashbox, accounting, and cross-device apply remain unconnected. Do not describe the system as bidirectional/offline synchronized until those paths and their end-to-end tests are complete.
