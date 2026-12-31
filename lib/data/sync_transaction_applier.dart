@@ -58,7 +58,11 @@ class SyncTransactionApplier {
             : null;
 
     Map<String, Object?> businessResult;
-    if (partyType != null) {
+    if (envelope.transactionType == 'cashbox.movement_recorded') {
+      businessResult = await _applyCashboxMovement(transaction, envelope);
+    } else if (envelope.transactionType == 'cashbox.opening_balance_set') {
+      businessResult = await _applyCashboxOpeningBalance(transaction, envelope);
+    } else if (partyType != null) {
       businessResult = await _applyPartyPayment(
         transaction: transaction,
         envelope: envelope,
@@ -266,6 +270,83 @@ class SyncTransactionApplier {
       'amount_minor': amountMinor,
       'payment_method': method,
     };
+  }
+
+  Future<Map<String, Object?>> _applyCashboxMovement(
+    DatabaseExecutor transaction,
+    SyncTransactionEnvelope envelope,
+  ) async {
+    final payload = envelope.payload;
+    final uid = payload['movement_uid']?.toString() ?? '';
+    final type = payload['transaction_type']?.toString() ?? '';
+    final direction = payload['direction']?.toString() ?? '';
+    final amount = payload['amount_minor'];
+    final description = payload['description']?.toString().trim() ?? '';
+    final username = payload['created_by_username']?.toString() ?? '';
+    final createdAt = payload['created_at']?.toString() ?? '';
+    if (uid.length != 32 || !RegExp(r'^[a-f0-9]{32}').hasMatch(uid) ||
+        !{'other', 'operating_expense'}.contains(type) ||
+        (type == 'other' && direction != 'IN') ||
+        (type == 'operating_expense' && direction != 'OUT') ||
+        amount is! num || amount <= 0 || amount != amount.roundToDouble() ||
+        description.isEmpty || createdAt.isEmpty || DateTime.tryParse(createdAt) == null ||
+        username.isEmpty || (envelope.actorId ?? '').toLowerCase() != username.toLowerCase()) {
+      throw const FormatException('Invalid manual cashbox movement envelope');
+    }
+    final users = await transaction.query('users', columns: ['id'],
+      where: 'username=? COLLATE NOCASE AND is_active=1',
+      whereArgs: [username], limit: 1);
+    if (users.isEmpty) return {'applied': false, 'reason': 'Cashbox movement actor is unavailable'};
+    const identities = SyncEntityIdentityStore();
+    final existingLocal = await identities.findLocalId(
+      database: transaction, entityType: 'cashbox_transaction', syncUid: uid);
+    if (existingLocal != null) {
+      final existingId = int.tryParse(existingLocal);
+      if (existingId == null) throw StateError('Invalid cashbox movement identity');
+      final rows = await transaction.query('cashbox_transactions',
+        where: 'id=?', whereArgs: [existingId], limit: 1);
+      if (rows.isEmpty || rows.single['transaction_type'] != type ||
+          rows.single['amount_minor'] != amount.toInt() ||
+          rows.single['direction'] != direction ||
+          rows.single['description'] != description ||
+          rows.single['created_at'] != createdAt) {
+        throw StateError('Cashbox movement identity is already bound to different content');
+      }
+      return {'applied': true, 'duplicate': true, 'movement_id': existingId};
+    }
+    final id = await transaction.insert('cashbox_transactions', {
+      'transaction_type': type, 'amount_minor': amount.toInt(),
+      'direction': direction, 'description': description,
+      'created_by': users.single['id'], 'created_at': createdAt,
+    });
+    await identities.ensureLocalIdentity(transaction: transaction,
+      entityType: 'cashbox_transaction', originDeviceId: envelope.originDeviceId,
+      localId: id.toString(), syncUid: uid, createdAt: envelope.createdAt);
+    return {'applied': true, 'movement_id': id, 'movement_uid': uid};
+  }
+
+  Future<Map<String, Object?>> _applyCashboxOpeningBalance(
+    DatabaseExecutor transaction,
+    SyncTransactionEnvelope envelope,
+  ) async {
+    final payload = envelope.payload;
+    final amount = payload['amount_minor'];
+    final username = payload['changed_by_username']?.toString() ?? '';
+    final changedAt = payload['changed_at']?.toString() ?? '';
+    if (amount is! num || amount < 0 || amount != amount.roundToDouble() ||
+        username.isEmpty || changedAt.isEmpty || DateTime.tryParse(changedAt) == null ||
+        (envelope.actorId ?? '').toLowerCase() != username.toLowerCase()) {
+      throw const FormatException('Invalid cashbox opening balance envelope');
+    }
+    final users = await transaction.query('users', columns: ['id'],
+      where: 'username=? COLLATE NOCASE AND is_active=1',
+      whereArgs: [username], limit: 1);
+    if (users.isEmpty) return {'applied': false, 'reason': 'Opening balance actor is unavailable'};
+    await transaction.insert('app_settings', {
+      'setting_key': 'cashbox_opening_balance_minor',
+      'setting_value': amount.toInt().toString(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return {'applied': true, 'amount_minor': amount.toInt()};
   }
 
   Future<Map<String, Object?>> _applyDocumentDraft({
