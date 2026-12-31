@@ -1350,6 +1350,7 @@ class WmsDatabase {
   }
 
   Future<void> confirmDelivery({required int documentId, required int userId, required String recipientName, String? signatureNote}) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final rows = await txn.query('documents', where: 'id = ?', whereArgs: [documentId], limit: 1);
@@ -1362,6 +1363,13 @@ class WmsDatabase {
         'delivered_at': DateTime.now().toIso8601String(),
         'recipient_name': recipientName, 'recipient_signature_note': signatureNote,
       }, where: 'id = ?', whereArgs: [documentId]);
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.delivered',
+        actorUserId: userId,
+      );
     });
   }
 }
