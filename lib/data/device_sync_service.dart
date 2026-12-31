@@ -8,6 +8,8 @@ import 'package:sqflite/sqflite.dart';
 import 'device_tls_fingerprint.dart';
 import 'password_security.dart';
 import 'remote_document_draft_validation.dart';
+import 'document_transaction_snapshot.dart';
+import 'sync_transaction_envelope.dart';
 import 'wms_database.dart';
 
 class DeviceSyncService {
@@ -663,6 +665,25 @@ class DeviceSyncService {
             'document_no': kind == 'receipt' ? 'RCV-$stamp' : (kind == 'sale' ? 'SAL-$stamp' : 'ISS-$stamp')}),
           'created_at': now,
         });
+
+        // Capture the complete portable document aggregate in the same
+        // transaction as the draft. A failed snapshot/outbox write rolls the
+        // draft back, so no committed draft can be missing its sync record.
+        final snapshot = await const DocumentTransactionSnapshotBuilder().build(
+          transaction: tx,
+          documentId: documentId,
+          originDeviceId: device,
+        );
+        await const SyncTransactionOutbox().enqueue(
+          transaction: tx,
+          originDeviceId: device,
+          transactionType: 'document.draft_created',
+          schemaVersion: 1,
+          actorId: actorId.toString(),
+          payload: snapshot,
+          createdAt: DateTime.parse(now),
+        );
+
         final response = <String, Object?>{
           'status': 'draft_created', 'document_id': documentId,
           'document_no': kind == 'receipt' ? 'RCV-$stamp' : (kind == 'sale' ? 'SAL-$stamp' : 'ISS-$stamp'),
