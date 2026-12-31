@@ -10,6 +10,7 @@ import 'password_security.dart';
 import 'remote_document_draft_validation.dart';
 import 'document_transaction_snapshot.dart';
 import 'sync_transaction_envelope.dart';
+import 'sync_transaction_applier.dart';
 import 'wms_database.dart';
 
 class DeviceSyncService {
@@ -1547,14 +1548,36 @@ class DeviceSyncService {
           });
           return;
         }
-        // Receipt is durable, but no warehouse mutation or central publication
-        // has happened. The sender must retain its outbox row until application.
+
+        Map<String, Object?> outcome = Map<String, Object?>.from(receipt);
+        if (envelope.transactionType == 'payment.customer_recorded' ||
+            envelope.transactionType == 'payment.supplier_recorded') {
+          try {
+            outcome = await db.transaction((txn) =>
+                const SyncTransactionApplier().apply(
+                  transaction: txn,
+                  envelope: envelope,
+                  authenticatedActorId: employeeSessions.single['id'] as int,
+                ));
+          } on Object {
+            // The durable received row remains available for retry. The
+            // business insert and inbox acceptance are one atomic transaction.
+            outcome = const <String, Object?>{
+              'status': 'received',
+              'applied': false,
+              'duplicate': false,
+              'reason': 'Host business application is waiting for valid dependencies',
+            };
+          }
+        }
+
         await _reply(request, HttpStatus.accepted, {
-          'status': 'received',
+          'status': outcome['status'] == 'accepted' ? 'accepted' : 'received',
           'transaction_uid': envelope.transactionUid,
-          'duplicate': receipt['duplicate'] == true,
-          'applied': false,
-          'central_sequence': null,
+          'duplicate': outcome['duplicate'] == true,
+          'applied': outcome['applied'] == true,
+          'central_sequence': outcome['central_sequence'],
+          'reason': outcome['reason'],
         });
         return;
       }
@@ -2350,7 +2373,8 @@ class DeviceSyncService {
       originDeviceId: deviceId,
       limit: limit,
     );
-    var received = 0;
+    var accepted = 0;
+    var waiting = 0;
     var conflicts = 0;
     for (final envelope in pending) {
       await database.transaction((txn) =>
@@ -2392,19 +2416,33 @@ class DeviceSyncService {
         }
         if (response.statusCode != HttpStatus.accepted ||
             decoded is! Map<String, dynamic> ||
-            decoded['status'] != 'received' ||
-            decoded['transaction_uid'] != envelope.transactionUid ||
-            decoded['applied'] != false) {
+            decoded['transaction_uid'] != envelope.transactionUid) {
           final message =
               decoded is Map ? decoded['error']?.toString() : null;
           throw StateError(message ?? 'Host did not durably receive transaction');
         }
-        received++;
+        if (decoded['status'] == 'accepted' &&
+            decoded['applied'] == true &&
+            decoded['central_sequence'] is int) {
+          await database.transaction((txn) =>
+              const SyncTransactionOutbox().markAccepted(
+                transaction: txn,
+                transactionUid: envelope.transactionUid,
+                centralSequence: decoded['central_sequence'] as int,
+              ));
+          accepted++;
+        } else if (decoded['status'] == 'received' &&
+            decoded['applied'] == false) {
+          // Keep in-flight: a 202 receipt is not an application acknowledgement.
+          waiting++;
+        } else {
+          throw StateError('Host returned an invalid transaction receipt');
+        }
       } finally {
         client.close(force: true);
       }
     }
-    return {'received': received, 'conflicts': conflicts};
+    return {'accepted': accepted, 'waiting': waiting, 'conflicts': conflicts};
   }
 
   /// Reads the host's append-only business change feed. The caller must
