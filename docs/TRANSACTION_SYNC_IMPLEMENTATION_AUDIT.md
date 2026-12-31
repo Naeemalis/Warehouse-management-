@@ -74,3 +74,15 @@ Do not label synchronization complete, generate a release build, or replace an e
 - the existing application workflows remain regression-free.
 
 This audit records the current implementation boundary. It does not claim that the full replication feature is already implemented.
+
+
+## Work added on `feature/android-windows-transaction-sync-v1`
+
+- Added `SyncTransactionEnvelope`, a versioned operation envelope with validation and JSON codec.
+- Added `SyncTransactionOutbox` to append durable pending envelopes inside a caller-owned SQLite transaction, read pending envelopes in local sequence order, and mark a delivered operation accepted only after a central sequence is supplied.
+- Added codec and validation unit tests.
+- The outbox table already exists in the current database schema; this change uses its existing columns and does not alter or replace user data.
+
+## Current implementation status
+
+This is a tested-by-design foundation, not a completed synchronization rollout. The outbox is not yet called by the document, payment, stocktake, return, reversal, and cashbox workflows. No push endpoint or cross-peer apply pipeline has been enabled by this change. Those integrations remain release-blocking until stable identities and foreign-key remapping are implemented for each operation aggregate and verified on Android and Windows.
