@@ -833,6 +833,108 @@ class DeviceSyncService {
     }
   }
 
+
+  /// Publishes host-local document operations that have already committed to
+  /// the host business database. Only operations with a matching peer applier
+  /// are assigned a central sequence; unsupported lifecycle events stay local
+  /// and are not allowed to block later supported operations.
+  Future<void> _publishHostLocalDocuments(Database database) async {
+    final hostDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
+    final pending = await const SyncTransactionOutbox().pending(
+      database: database,
+      originDeviceId: hostDeviceId,
+      limit: 200,
+    );
+    for (final envelope in pending) {
+      if (envelope.transactionType != 'document.draft_created' &&
+          envelope.transactionType != 'document.approved') {
+        continue;
+      }
+      await database.transaction((txn) async {
+        final outboxRows = await txn.query(
+          'sync_transaction_outbox',
+          columns: ['status'],
+          where: 'transaction_uid=?',
+          whereArgs: [envelope.transactionUid],
+          limit: 1,
+        );
+        if (outboxRows.isEmpty ||
+            outboxRows.single['status'] == 'accepted' ||
+            outboxRows.single['status'] == 'conflict' ||
+            outboxRows.single['status'] == 'rejected') {
+          return;
+        }
+        final receipt = await const SyncTransactionInbox().receive(
+          transaction: txn,
+          envelope: envelope,
+          payloadHash: _hash(envelope.encode()),
+        );
+        if (receipt['status'] == 'conflict') {
+          await const SyncTransactionOutbox().markConflict(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+            reason: 'Host-local document transaction UID conflicts with inbox content',
+          );
+          return;
+        }
+        final inboxRows = await txn.query(
+          'sync_transaction_inbox',
+          where: 'transaction_uid=?',
+          whereArgs: [envelope.transactionUid],
+          limit: 1,
+        );
+        final inbox = inboxRows.single;
+        final existingSequence = inbox['central_sequence'] as int?;
+        if (inbox['status'] == 'accepted' && existingSequence != null) {
+          await const SyncTransactionOutbox().markAccepted(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+            centralSequence: existingSequence,
+          );
+          return;
+        }
+        final stateRows = await txn.query(
+          'sync_protocol_state',
+          columns: ['state_value'],
+          where: "state_key='central_sequence'",
+          limit: 1,
+        );
+        if (stateRows.isEmpty) {
+          throw StateError('Host central transaction sequence is not initialized');
+        }
+        final current = int.tryParse(stateRows.single['state_value']?.toString() ?? '');
+        if (current == null || current < 0) {
+          throw StateError('Host central transaction sequence is invalid');
+        }
+        final next = current + 1;
+        await txn.update(
+          'sync_protocol_state',
+          {'state_value': next.toString()},
+          where: "state_key='central_sequence'",
+        );
+        await txn.update(
+          'sync_transaction_inbox',
+          {
+            'status': 'accepted',
+            'central_sequence': next,
+            'result_json': jsonEncode({
+              'origin': 'host_local_document_operation',
+              'already_applied_locally': true,
+            }),
+            'processed_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          where: "transaction_uid=? AND status='received'",
+          whereArgs: [envelope.transactionUid],
+        );
+        await const SyncTransactionOutbox().markAccepted(
+          transaction: txn,
+          transactionUid: envelope.transactionUid,
+          centralSequence: next,
+        );
+      });
+    }
+  }
+
   Future<void> _handleRequest(HttpRequest request) async {
     try {
       if (request.method == 'GET' && request.uri.path == '/v1/health') {
@@ -1729,6 +1831,7 @@ class DeviceSyncService {
           return;
         }
         await _publishHostLocalPayments(db);
+        await _publishHostLocalDocuments(db);
         final rows = await db.query(
           'sync_transaction_inbox',
           columns: ['transaction_uid','central_sequence','payload_hash','payload_json'],
