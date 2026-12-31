@@ -6,6 +6,9 @@ import 'hr_schema.dart';
 import 'accounting_schema.dart';
 import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
+import 'device_identity.dart';
+import 'document_transaction_snapshot.dart';
+import 'sync_transaction_envelope.dart';
 import 'transaction_sync_schema.dart';
 import 'product_catalog_sync_schema.dart';
 import 'opening_stock_schema.dart';
@@ -870,6 +873,40 @@ class WmsDatabase {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_expiry_splits_line ON document_line_expiry_splits(document_line_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_stock_batches_product_expiry ON stock_batches(product_id,expiry_date)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_movement_allocations_batch ON stock_movement_allocations(batch_id)');
+  }
+
+  /// Persists a complete document aggregate in the outbox using the same
+  /// SQLite transaction as the business change.
+  Future<void> _enqueueDocumentSnapshot({
+    required DatabaseExecutor transaction,
+    required int documentId,
+    required String originDeviceId,
+    required String transactionType,
+    required int actorUserId,
+  }) async {
+    final payload = await const DocumentTransactionSnapshotBuilder().build(
+      transaction: transaction,
+      documentId: documentId,
+      originDeviceId: originDeviceId,
+    );
+    final actors = await transaction.query(
+      'users',
+      columns: ['username'],
+      where: 'id=?',
+      whereArgs: [actorUserId],
+      limit: 1,
+    );
+    final actorUsername = actors.isEmpty
+        ? null
+        : actors.single['username']?.toString();
+    await const SyncTransactionOutbox().enqueue(
+      transaction: transaction,
+      originDeviceId: originDeviceId,
+      transactionType: transactionType,
+      schemaVersion: 1,
+      actorId: actorUsername,
+      payload: payload,
+    );
   }
 
   Future<double> getAvailableStock(int productId) async {
