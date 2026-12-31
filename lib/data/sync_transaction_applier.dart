@@ -6,6 +6,7 @@ import 'sync_transaction_envelope.dart';
 import 'sync_entity_identity_store.dart';
 import 'sync_document_lifecycle_applier.dart';
 import 'sync_document_approval_applier.dart';
+import 'sync_document_cancellation_applier.dart';
 
 /// Applies the first fully supported portable operations on the host.
 /// Each business insert, cashbox trigger, inbox state transition, and central
@@ -95,6 +96,11 @@ class SyncTransactionApplier {
               envelope: envelope,
             )
           : reversalDraft;
+    } else if (envelope.transactionType == 'document.cancelled') {
+      businessResult = await const SyncDocumentCancellationApplier().apply(
+        transaction: transaction,
+        envelope: envelope,
+      );
     } else {
       return const <String, Object?>{
         'status': 'received',
