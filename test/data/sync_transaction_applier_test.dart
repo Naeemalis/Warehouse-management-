@@ -141,7 +141,7 @@ void main() {
     await database.transaction((txn) => inbox.receive(
       transaction: txn,
       envelope: value,
-      payloadHash: 'a' * 64,
+      payloadHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     ));
     return value;
   }
