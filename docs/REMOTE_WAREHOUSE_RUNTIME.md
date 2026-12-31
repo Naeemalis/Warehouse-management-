@@ -147,3 +147,21 @@ Not included in this delivery:
 - A complete full-WMS navigation shell or cross-device integration acceptance.
 
 Validation remains pending until Android and Windows CI complete for the latest branch head. The UI and API are read-only for this stage.
+
+
+## Progress update — full paired-device navigation shell (2026-12-31)
+
+Implemented:
+- Added `RemoteWarehouseWorkspace` and mounted it after successful host employee authentication.
+- The paired device now exposes the WMS navigation areas: overview, products, inventory, documents, customers, suppliers, receiving/issuing, returns, cashbox, finance/accounting, reports, users/permissions, and settings.
+- The overview uses the host runtime bootstrap counters and authenticated employee profile.
+- Products, inventory, document history, and customer/supplier lists continue to use their existing host-backed read screens.
+- Sections without host-backed repositories and command APIs are visible but explicitly marked as waiting for host-service integration. They do not fall back to `WmsDatabase.instance`.
+- Removed the previous four-tab-only composition from the paired login workspace.
+
+Limitations:
+- This change expands navigation and the visible workspace; it does not implement missing host APIs for document creation/approval, returns, payments, cashbox, finance, reports, user administration, or settings.
+- Do not describe those inactive sections as operational. Each requires permission-checked host reads and bounded domain commands before activation.
+
+Validation:
+- GitHub Actions must complete for the resulting branch head before this UI change is considered build-validated.
