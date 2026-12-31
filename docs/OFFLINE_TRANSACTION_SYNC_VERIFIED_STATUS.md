@@ -15,12 +15,12 @@ Repository: `Naeemalis/Warehouse-management-`
 - `transaction_sync_schema.dart` creates inbox/outbox/identity/cursor/conflict tables.
 - Added authenticated `POST /v1/transactions/push` on the existing TLS listener at port 8787. It validates the approved device token, active host employee session, origin-device match, actor username, schema version, and an explicit operation-type allowlist.
 - The host durably stores a received envelope in `sync_transaction_inbox` with a payload hash. Duplicate delivery with the same UID and hash is idempotent; reusing a UID with different content returns a conflict.
-- Added a host business applier for `payment.customer_recorded` and `payment.supplier_recorded`. It resolves the party by stable `sync_uid`, validates the active authenticated actor, inserts the payment, relies on the existing cashbox trigger for cash methods only, and marks the inbox row accepted with a central sequence in the same SQLite transaction. Missing parties remain received and are not posted.
+- Added a host/peer business applier for `payment.customer_recorded` and `payment.supplier_recorded`. It resolves the party by stable `sync_uid`, validates the active actor, inserts the payment and stable payment identity, relies on the existing cashbox trigger for cash methods only, and marks the inbox row accepted with the host-assigned central sequence in the same SQLite transaction. Missing parties remain received and are not posted.
 - The sender marks its local outbox row accepted only when the host returns `applied: true` and a central sequence. Other allowed document events remain in-flight/received pending their document business applier.
 - Added `GET /v1/transactions/changes` and `POST /v1/transactions/ack` with authenticated per-device cursors. The client pull path applies accepted customer/supplier payment envelopes locally and acknowledges only after the local transaction commits. Origin-device echoes are recorded as already committed rather than replaying the same payment.
 - The host publishes its own locally recorded customer/supplier payments into the central feed without replaying their existing business insert or cashbox trigger.
 - Added client `pushPendingTransactionsToHost` and outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 can mean `received` or `accepted`: only an `accepted` response with `applied: true` and a central sequence marks the local outbox accepted. Unapplied document envelopes remain in-flight.
-- Important: the payment applier posts customer/supplier payments and cashbox effects on the host. Document envelopes are only received; the host does not yet apply their stock/FIFO/document effects or publish an outbound central feed for peers.
+- Important: customer/supplier payment operations now travel through host receipt, host application, central publication, peer pull, and local application. Document envelopes are only received; the host does not yet apply their document/stock/FIFO effects.
 
 ## Non-negotiable safety constraints
 
@@ -37,7 +37,7 @@ Repository: `Naeemalis/Warehouse-management-`
 ### Phase A — local capture (partially implemented)
 
 - Implemented atomic document aggregate capture for receipt/issue/sale draft creation, return drafts, submission, rejection, and approval.
-- The aggregate includes document header, lines, expiry splits, stock movements, FIFO allocations, and approval history. Stable UIDs/business keys replace local integer foreign keys in the exported payload.
+- The aggregate includes document header, lines, expiry splits, stock movements, FIFO allocations, and approval history. Stable UIDs/business keys replace local integer foreign keys in the exported payload. Document application is still pending.
 - Added tests for aggregate identity export and stable identity reuse.
 - Added outbox tests for atomic rollback, local sequence ordering, pending retrieval, and one-time acceptance state changes.
 - Added after the original audit: customer and supplier payment capture. Each payment now receives a stable synchronization identity and a portable payload containing the party UID, amount, payment date/method, reference, notes, and actor. The outbox insert occurs in the same SQLite transaction as the payment and audit row. Cash payments continue to generate their cashbox row through the existing SQLite trigger on the receiving database; this has not yet been verified end-to-end.
@@ -49,7 +49,7 @@ Repository: `Naeemalis/Warehouse-management-`
 
 - Implemented authenticated HTTPS envelope receipt on the existing fixed port 8787. Durable receipt is distinct from application.
 - Implemented host application for customer/supplier payments, including atomic cashbox trigger effects and central sequence assignment.
-- Still required: document business-operation application, robust dependency delivery for party identities, and central feed distribution to peers.
+- Still required: document business-operation application, robust dependency delivery for party/product/unit identities, and support for non-payment operations in the peer feed.
 - Authenticate the enrolled device and host employee session.
 - Validate envelope schema, origin identity, transaction UID, sequence, payload hash, actor identity, and supported operation type.
 - Store the incoming envelope idempotently in the host inbox.
@@ -82,7 +82,7 @@ The feature must remain disabled for general use until Phases A–D are implemen
 - Added `test/data/sync_transaction_outbox_test.dart` to exercise atomic business-write/outbox rollback, per-device sequence progression, pending retrieval, and one-time acceptance.
 - Latest verified code commits in this continuation: `40b8502c29eb145c0de80eeb13061b607360d1c3` (customer/supplier payment capture), `cdc347193e94cef693fd38688fa5c6262947bd76` (delivery capture), and `6b7baf36dbf9c90fffd78d14441f811df751744b` (cancellation and reversal capture).
 - Added durable host inbox receipt, retryable in-flight outbox tracking, and tests for idempotent duplicate receipt, payload substitution conflict, and the distinction between received and applied.
-- Added host customer/supplier payment application and tests for cashbox exactly-once behavior, non-cash behavior, duplicate application, and missing-party dependency handling.
+- Added host/peer customer/supplier payment application and tests for cashbox exactly-once behavior, non-cash behavior, duplicate application, missing-party dependency handling, and host-sequence preservation.
 - Latest transport implementation commit: `aacbe2a90b16aa6ef5a45614db672a77c7c2516e` (preceded by inbox/outbox support `3bc60d081075e210dc2cd3a21a2290bca3eefc07` and tests `67b99392e5ee523221756030bf363a1e2ab1cf37`).
 - Latest host payment applier commit: `56fe8b342935403a4fb73206bea4b71b82c7d214`; service integration commit: `5fe3fd88f3bfe5a68eb1e50d4cc0f491dcf69979`; applier tests: `a70aaf81f1c5e5fe6ddc94dee1e328cbe5220a59` and `cef645252d489f6cdc0e546c8f239d4536cec557`.
 - GitHub Actions runs for the recent transport/applier commits were created but were still `queued` at the last check. No passing CI result, APK, or Windows build artifact is claimed.
