@@ -14,6 +14,7 @@ class SyncTransactionApplier {
     required DatabaseExecutor transaction,
     required SyncTransactionEnvelope envelope,
     required int authenticatedActorId,
+    int? centralSequence,
   }) async {
     final inboxRows = await transaction.query(
       'sync_transaction_inbox',
@@ -146,10 +147,13 @@ class SyncTransactionApplier {
     if (currentSequence == null || currentSequence < 0) {
       throw StateError('Host central transaction sequence is invalid');
     }
-    final centralSequence = currentSequence + 1;
+    final assignedSequence = centralSequence ?? (currentSequence + 1);
+    if (assignedSequence <= currentSequence) {
+      throw StateError('Central transaction sequence must advance monotonically');
+    }
     await transaction.update(
       'sync_protocol_state',
-      {'state_value': centralSequence.toString()},
+      {'state_value': assignedSequence.toString()},
       where: "state_key='central_sequence'",
     );
 
@@ -165,7 +169,7 @@ class SyncTransactionApplier {
       'sync_transaction_inbox',
       {
         'status': 'accepted',
-        'central_sequence': centralSequence,
+        'central_sequence': assignedSequence,
         'result_json': jsonEncode(result),
         'processed_at': DateTime.now().toUtc().toIso8601String(),
       },
@@ -177,7 +181,7 @@ class SyncTransactionApplier {
       'status': 'accepted',
       'applied': true,
       'duplicate': false,
-      'central_sequence': centralSequence,
+      'central_sequence': assignedSequence,
       'result': result,
     };
   }
