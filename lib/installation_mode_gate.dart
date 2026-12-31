@@ -9,6 +9,7 @@ import 'remote_product_catalog_screen.dart';
 import 'remote_inventory_status_screen.dart';
 import 'remote_documents_screen.dart';
 import 'remote_parties_screen.dart';
+import 'remote_warehouse_workspace.dart';
 
 /// Keeps a fresh installation from creating a local business database before
 /// the user explicitly chooses to host a new warehouse.
@@ -506,40 +507,11 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                               const SizedBox(height: 12),
                             ],
                             SizedBox(
-                              height: 430,
-                              child: DefaultTabController(
-                                length: 4,
-                                child: Column(
-                                  children: [
-                                    TabBar(
-                                      isScrollable: true,
-                                      tabs: [
-                                        Tab(text: tr('المنتجات', 'Products', 'Produits')),
-                                        Tab(text: tr('المخزون', 'Inventory', 'Stock')),
-                                        Tab(text: tr('المستندات', 'Documents', 'Documents')),
-                                        Tab(text: tr('العملاء والموردون', 'Parties', 'Tiers')),
-                                      ],
-                                    ),
-                                    Expanded(
-                                      child: TabBarView(
-                                        children: [
-                                          RemoteProductCatalogScreen(
-                                            language: widget.language,
-                                          ),
-                                          RemoteInventoryStatusScreen(
-                                            language: widget.language,
-                                          ),
-                                          RemoteDocumentsScreen(
-                                            language: widget.language,
-                                          ),
-                                          RemotePartiesScreen(
-                                            language: widget.language,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                              height: 520,
+                              child: RemoteWarehouseWorkspace(
+                                language: widget.language,
+                                employee: _hostEmployee!,
+                                bootstrap: _runtimeBootstrap ?? const <String,Object?>{},
                               ),
                             ),
                             OutlinedButton.icon(
