@@ -165,3 +165,16 @@ Limitations:
 
 Validation:
 - GitHub Actions must complete for the resulting branch head before this UI change is considered build-validated.
+
+## Progress update — paired-device sales invoice history (2026-12-31)
+
+Implemented:
+- Added a dedicated Sales area to the paired-device navigation.
+- The screen reads the existing host document snapshot and displays only customer sales invoices (kind=issue, document_type=sale).
+- It supports invoice/customer search, refresh, invoice status, date, and line-item details.
+- It does not open a client-side warehouse database or create a second sales data store.
+
+Limitations:
+- This delivery is read-only. Creating, editing, approving, reversing/cancelling sales invoices, recording customer payments, and updating cashbox/accounting are not enabled on paired devices.
+- The screen currently consumes the bounded recent document snapshot (up to 200 records), then filters sales invoices on the client. A dedicated host-side sales query with its own permission and pagination is still required for complete sales history and scalable filtering.
+- Do not describe sales operations as fully available until the host command APIs, permission checks, idempotency, stock/cash/accounting atomicity, and integration tests are implemented.
