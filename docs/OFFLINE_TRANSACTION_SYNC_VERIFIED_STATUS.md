@@ -39,20 +39,20 @@ Repository: `Naeemalis/Warehouse-management-`
 ### Phase A — local capture (partially implemented)
 
 - Implemented atomic document aggregate capture for receipt/issue/sale draft creation, return drafts, submission, rejection, and approval.
-- The aggregate includes document header, lines, expiry splits, stock movements, FIFO allocations, and approval history. Stable UIDs/business keys replace local integer foreign keys in the exported payload. Document application is still pending.
+- The aggregate includes document header, lines, expiry splits, stock movements, FIFO allocations, and approval history. Stable UIDs/business keys replace local integer foreign keys in the exported payload. Host/peer application now covers drafts, submission, rejection, approval with stock/FIFO posting, delivery, stock reversal, and cancellation; remaining finance and inventory modules are still pending.
 - Added tests for aggregate identity export and stable identity reuse.
 - Added outbox tests for atomic rollback, local sequence ordering, pending retrieval, and one-time acceptance state changes.
 - Added after the original audit: customer and supplier payment capture. Each payment now receives a stable synchronization identity and a portable payload containing the party UID, amount, payment date/method, reference, notes, and actor. The outbox insert occurs in the same SQLite transaction as the payment and audit row. Cash payments continue to generate their cashbox row through the existing SQLite trigger on the receiving database; this has not yet been verified end-to-end.
 - Added delivery confirmation capture: the delivered document aggregate is enqueued atomically with the delivery status update.
 - Added cancellation capture: the stock-reversal document and the cancelled source document are both enqueued in the same transaction that records the reversal and cancellation.
-- Still missing: independent cashbox movements/operating expenses, payroll and other HR financial events, accounting journals/opening balances, stocktake/opening-stock workflows, and other module operations. These local captures do not automatically implement host acceptance or peer application. The host inbox transport allowlists the documented lifecycle events and customer/supplier payments; only customer/supplier payments and `document.draft_created` currently have business appliers. Document submission/approval/rejection/delivery/reversal/cancellation remain received but unapplied. Other transaction types are rejected until their codecs and appliers exist.
+- Still missing: independent cashbox movements/operating expenses, payroll and other HR financial events, accounting journals/opening balances, stocktake/opening-stock workflows, and other module operations. These local captures do not automatically implement host acceptance or peer application. The current document appliers cover draft creation, submission, rejection, approval, delivery, stock reversal, and cancellation. Other transaction types remain unavailable until their codecs and appliers exist.
 
 ### Phase B — host acceptance
 
 - Implemented authenticated HTTPS envelope receipt on the existing fixed port 8787. Durable receipt is distinct from application.
 - Implemented host application for customer/supplier payments, including atomic cashbox trigger effects and central sequence assignment.
-- Implemented host/peer application for portable document drafts and approved document stock/FIFO posting.
-- Still required: rejection, submission, delivery, reversal, cancellation, remaining finance/HR/inventory operations, master-data dependency delivery beyond the existing stable references, and UI/lifecycle integration for automatic synchronization.
+- Implemented host/peer application for portable document drafts, submission, rejection, approval with stock/FIFO posting, delivery, stock reversal, and cancellation.
+- Still required: remaining finance/HR/inventory operations, broader master-data dependency delivery, and UI/lifecycle integration for automatic synchronization.
 - Authenticate the enrolled device and host employee session.
 - Validate envelope schema, origin identity, transaction UID, sequence, payload hash, actor identity, and supported operation type.
 - Store the incoming envelope idempotently in the host inbox.
@@ -62,7 +62,7 @@ Repository: `Naeemalis/Warehouse-management-`
 ### Phase C — peer distribution
 
 - Implemented accepted-payment feed retrieval and authenticated per-device acknowledgement on port 8787.
-- Implemented client pull/apply for customer/supplier payments, portable document drafts, and approved document stock/FIFO posting with host-assigned sequence preservation and retry-safe cursor advancement.
+- Implemented client pull/apply for customer/supplier payments and supported document lifecycle operations, including stock/FIFO posting and cancellation reversal, with host-assigned sequence preservation and retry-safe cursor advancement.
 - Still required: document envelope application, broader master-data dependency replication, and distribution/application for all other business operations.
 - Acknowledge only after successful local application; preserve conflicts for explicit resolution.
 
@@ -90,6 +90,7 @@ The feature must remain disabled for general use until Phases A–D are implemen
 - Latest host payment applier commit: `56fe8b342935403a4fb73206bea4b71b82c7d214`; service integration commit: `5fe3fd88f3bfe5a68eb1e50d4cc0f491dcf69979`; applier tests: `a70aaf81f1c5e5fe6ddc94dee1e328cbe5220a59` and `cef645252d489f6cdc0e546c8f239d4536cec557`.
 - Latest document-draft application commits: `2b635299b753c8ec4be1b426a311745b825fae82` (draft applier), `409a9e40d67690dbf923262c658a2022067f0ff0` (host/peer dispatch), `ed2d8279e7ea9e8c653e0daa4bdb64a881b5d12e` and `f209a50e89f3968d19dfff8d066b1c6c29a608c5` (dependency rollback and cursor safety), `4e1e215b949f5b2f5568dda1d328d8c47db23cc1` (draft application tests). CI is queued; these tests are not yet confirmed passing.
 - Approved document stock/FIFO replication commits: `ee222cdc866ab7b19106a07f3e243ede76dff553` (atomic approval applier), `046113df7ea4c422e1e733180e30ae6e9a108164` (host/peer dispatch), `c1d965bab0a551ca96989607c5cab32b31f1106a` (receipt approval and FIFO batch test), `ab700690f74512ade14c13e7246a7851d1dfe730` (host-local draft/approval publication), `e4a5d5bf2e879d54ffdca814b4da423dd750dede` (portable batch location), and `86392ec8d28832cb4193f566214001fbbf8eb4b1` / `439da16e37240525c714aea66394892521bc7349` (movement coverage and quantity validation). These are code/test additions, not yet confirmed by a completed CI run.
+- Additional document lifecycle commits: `d682509c0defe033378e65c6801d03e3c33a7dc9` (submission/rejection/delivery applier), `058fdd7ccb8b395a89886b3e70b1b0628f7355bc` (submission/rejection tests), `935edb3baf07d0f178663c324d38a565229c2564` (stock reversal creation and cancellation ordering), `945c028cd28467c2fbfa649325970a1dcc568d53` (service dispatch and host-local publication), and `73121b8245e44b1c5aff47e4f1974c90e302d6c2` (reversal FIFO capacity validation). CI for the current head is queued; no test/build result is yet verified.
 - Latest service orchestration commit: `d21cf56690511a88721fe6d4041b008ddda0fa73`; latest outbox ordering fix: `27efb22e362e8aff3724cec667be70ab32993d3f`; latest stable payment identity/applier repair: `3acbdf7eb26cac9e5a46958165ff5e6ef0e66a2f`; payment test fixture updates: `41d6d24c67da39ebf80ecdc0faa9416de0087f9b` and `19398e46978ef30479f7c9d40fff1ebcd9415762`.
 - Wired the device connection screen's manual sync button to `synchronizeTransactionsNow()` and changed its result text to report accepted, waiting, conflict, applied, and blocked counts without claiming full warehouse synchronization. UI commits: `9411fe674aa106e2188a8be86088cb51a901fdf2` and `6edbe1f6ff4d98e80afd8fed4d92ae5f64016492`.
 - The latest UI commit has no reported GitHub Actions run or commit status yet. Earlier Android/Windows jobs (`53031986317`, `53031986326`) remain queued; no green build is verified.
