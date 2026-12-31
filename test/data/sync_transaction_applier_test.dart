@@ -204,6 +204,31 @@ void main() {
     expect(await database.rawQuery('SELECT * FROM cashbox_transactions'), isEmpty);
   });
 
+  test('peer application preserves the host-assigned central sequence', () async {
+    final value = await envelope(
+      type: 'payment.supplier_recorded',
+      payload: {
+        'party_type': 'supplier',
+        'party_sync_uid': supplierUid,
+        'amount_minor': 8400,
+        'payment_date': '2026-12-31',
+        'payment_method': 'bank',
+        'created_at': '2026-12-31T10:00:00.000Z',
+      },
+    );
+
+    final applied = await database.transaction((txn) => applier.apply(
+      transaction: txn,
+      envelope: value,
+      authenticatedActorId: actorId,
+      centralSequence: 17,
+    ));
+
+    expect(applied['central_sequence'], 17);
+    final state = await database.query('sync_protocol_state');
+    expect(state.single['state_value'], '17');
+  });
+
   test('missing party remains received and does not post cash', () async {
     final value = await envelope(
       type: 'payment.customer_recorded',
