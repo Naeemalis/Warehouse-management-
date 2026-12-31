@@ -69,6 +69,14 @@ class SyncTransactionApplier {
         envelope: envelope,
         payload: payload,
       );
+    } else if (envelope.transactionType == 'document.submitted' ||
+        envelope.transactionType == 'document.rejected' ||
+        envelope.transactionType == 'document.delivered') {
+      businessResult = await _applyDocumentLifecycle(
+        transaction: transaction,
+        envelope: envelope,
+        payload: payload,
+      );
     } else {
       return const <String, Object?>{
         'status': 'received',
@@ -236,6 +244,677 @@ class SyncTransactionApplier {
     };
   }
 
+  Future<Map<String, Object?>> _applyDocumentLifecycle({
+    required DatabaseExecutor transaction,
+    required SyncTransactionEnvelope envelope,
+    required Map<String, Object?> payload,
+  }) async {
+    final uid = payload['document_uid']?.toString() ?? '';
+    if (!RegExp(r'^[a-f0-9]{32}
+    required DatabaseExecutor transaction,
+    required SyncTransactionEnvelope envelope,
+    required Map<String, Object?> payload,
+  }) async {
+    final documentUid = payload['document_uid']?.toString() ?? '';
+    final documentNo = payload['document_no']?.toString().trim() ?? '';
+    final kind = payload['kind']?.toString() ?? '';
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(documentUid) ||
+        documentNo.isEmpty ||
+        documentNo.length > 120 ||
+        !{'receipt','issue','transfer','return_in','return_out','adjustment'}.contains(kind) ||
+        payload['status'] != 'draft') {
+      throw const FormatException('Invalid portable document draft');
+    }
+
+    final identities = const SyncEntityIdentityStore();
+    final existingDocumentId = await identities.findLocalId(
+      database: transaction,
+      entityType: 'document',
+      syncUid: documentUid,
+    );
+    if (existingDocumentId != null) {
+      return <String, Object?>{
+        'applied': false,
+        'reason': 'Document identity already exists without a matching accepted transaction',
+      };
+    }
+
+    final createdByUsername = payload['created_by_username']?.toString() ?? '';
+    final users = await transaction.query(
+      'users',
+      columns: ['id'],
+      where: 'username=? AND is_active=1',
+      whereArgs: [createdByUsername],
+      limit: 1,
+    );
+    if (users.isEmpty) {
+      return <String, Object?>{
+        'applied': false,
+        'reason': 'Document creator is not available on the receiving device',
+      };
+    }
+
+    final partyType = payload['party_type']?.toString();
+    final partyUid = payload['party_sync_uid']?.toString();
+    int? partyId;
+    if (partyType != null || partyUid != null) {
+      if (!{'customer','supplier'}.contains(partyType) ||
+          partyUid == null || partyUid.isEmpty) {
+        throw const FormatException('Unsupported or incomplete document party reference');
+      }
+      final partyTable = partyType == 'customer' ? 'customers' : 'suppliers';
+      final parties = await transaction.query(
+        partyTable,
+        columns: ['id'],
+        where: 'sync_uid=?',
+        whereArgs: [partyUid],
+        limit: 1,
+      );
+      if (parties.isEmpty) {
+        return <String, Object?>{
+          'applied': false,
+          'reason': 'Referenced $partyType is not available on the receiving device',
+        };
+      }
+      partyId = parties.single['id'] as int;
+    }
+
+    int? referenceDocumentId;
+    final referenceDocumentUid = payload['reference_document_uid']?.toString();
+    if (referenceDocumentUid != null && referenceDocumentUid.isNotEmpty) {
+      final localId = await identities.findLocalId(
+        database: transaction,
+        entityType: 'document',
+        syncUid: referenceDocumentUid,
+      );
+      if (localId == null) {
+        return <String, Object?>{
+          'applied': false,
+          'reason': 'Referenced original document has not arrived yet',
+        };
+      }
+      referenceDocumentId = int.tryParse(localId);
+      if (referenceDocumentId == null) {
+        throw StateError('Referenced document identity has an invalid local key');
+      }
+    }
+
+    int? stockLocationId;
+    final locationCode = payload['stock_location_code']?.toString();
+    if (locationCode != null && locationCode.isNotEmpty) {
+      final locations = await transaction.query(
+        'stock_locations',
+        columns: ['id'],
+        where: 'code=? AND is_active=1',
+        whereArgs: [locationCode],
+        limit: 1,
+      );
+      if (locations.isEmpty) {
+        return <String, Object?>{
+          'applied': false,
+          'reason': 'Stock location $locationCode is not available on the receiving device',
+        };
+      }
+      stockLocationId = locations.single['id'] as int;
+    }
+
+    final rawLines = payload['lines'];
+    if (rawLines is! List || rawLines.isEmpty) {
+      throw const FormatException('Document draft must contain at least one line');
+    }
+    final rawMovements = payload['stock_movements'];
+    if (rawMovements is! List || rawMovements.isNotEmpty) {
+      throw const FormatException('A draft document cannot contain posted stock movements');
+    }
+
+    final now = payload['created_at']?.toString() ??
+        envelope.createdAt.toUtc().toIso8601String();
+    final documentId = await transaction.insert('documents', {
+      'document_no': documentNo,
+      'kind': kind,
+      'document_type': payload['document_type']?.toString() ?? 'standard',
+      'status': 'draft',
+      'party_type': partyType,
+      'party_id': partyId,
+      'party_name_snapshot': payload['party_name_snapshot'],
+      'notes': payload['notes'],
+      'reference_document_id': referenceDocumentId,
+      'stock_location_id': stockLocationId,
+      'created_by': users.single['id'],
+      'created_at': now,
+      'submitted_at': null,
+      'approved_by': null,
+      'approved_at': null,
+      'rejection_reason': null,
+      'delivery_status': payload['delivery_status']?.toString() ?? 'not_ready',
+      'delivered_by': null,
+      'delivered_at': null,
+      'recipient_name': null,
+      'recipient_signature_note': null,
+    });
+    await identities.ensureLocalIdentity(
+      transaction: transaction,
+      entityType: 'document',
+      originDeviceId: envelope.originDeviceId,
+      localId: documentId.toString(),
+      syncUid: documentUid,
+      createdAt: envelope.createdAt,
+    );
+
+    var lineCount = 0;
+    for (final rawLine in rawLines) {
+      if (rawLine is! Map) {
+        throw const FormatException('Invalid document line snapshot');
+      }
+      final line = Map<String, Object?>.from(rawLine);
+      final lineUid = line['line_uid']?.toString() ?? '';
+      final productUid = line['product_sync_uid']?.toString() ?? '';
+      final unitUid = line['product_unit_sync_uid']?.toString() ?? '';
+      if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(lineUid) ||
+          !RegExp(r'^[a-f0-9]{32}$').hasMatch(productUid) ||
+          !RegExp(r'^[a-f0-9]{32}$').hasMatch(unitUid)) {
+        throw const FormatException('Document line is missing a stable identity');
+      }
+      final products = await transaction.query(
+        'products',
+        columns: ['id'],
+        where: 'sync_uid=? AND is_active=1',
+        whereArgs: [productUid],
+        limit: 1,
+      );
+      if (products.isEmpty) {
+        throw StateError('A referenced product has not arrived on the receiving device');
+      }
+      final productId = products.single['id'] as int;
+      final units = await transaction.query(
+        'product_units',
+        columns: ['id'],
+        where: 'sync_uid=? AND product_id=? AND is_active=1',
+        whereArgs: [unitUid, productId],
+        limit: 1,
+      );
+      if (units.isEmpty) {
+        throw StateError('A referenced product unit has not arrived on the receiving device');
+      }
+
+      int? sourceLineId;
+      final sourceLineUid = line['reference_document_line_uid']?.toString();
+      if (sourceLineUid != null && sourceLineUid.isNotEmpty) {
+        final sourceLocalId = await identities.findLocalId(
+          database: transaction,
+          entityType: 'document_line',
+          syncUid: sourceLineUid,
+        );
+        if (sourceLocalId == null) {
+          throw StateError('Referenced original document line has not arrived yet');
+        }
+        sourceLineId = int.tryParse(sourceLocalId);
+        if (sourceLineId == null) {
+          throw StateError('Referenced document line identity has an invalid local key');
+        }
+      }
+
+      final enteredQuantity = _positiveNumber(line['entered_quantity'], 'entered quantity');
+      final factor = _positiveNumber(line['factor_to_base_snapshot'], 'unit conversion');
+      final baseQuantity = _positiveNumber(line['base_quantity'], 'base quantity');
+      final lineId = await transaction.insert('document_lines', {
+        'document_id': documentId,
+        'product_id': productId,
+        'product_name_snapshot': line['product_name_snapshot']?.toString() ?? '',
+        'unit_name_snapshot': line['unit_name_snapshot']?.toString() ?? '',
+        'entered_quantity': enteredQuantity,
+        'factor_to_base_snapshot': factor,
+        'base_quantity': baseQuantity,
+        'unit_price_minor': _nonNegativeInteger(line['unit_price_minor'], 'unit price'),
+        'packaging_note': line['packaging_note'],
+        'created_at': line['created_at']?.toString() ?? now,
+        'reference_document_line_id': sourceLineId,
+      });
+      await identities.ensureLocalIdentity(
+        transaction: transaction,
+        entityType: 'document_line',
+        originDeviceId: envelope.originDeviceId,
+        localId: lineId.toString(),
+        syncUid: lineUid,
+        createdAt: envelope.createdAt,
+      );
+      lineCount++;
+
+      final rawSplits = line['expiry_splits'];
+      if (rawSplits is! List) {
+        throw const FormatException('Invalid expiry split collection');
+      }
+      var splitTotal = 0.0;
+      for (final rawSplit in rawSplits) {
+        if (rawSplit is! Map) {
+          throw const FormatException('Invalid expiry split snapshot');
+        }
+        final split = Map<String, Object?>.from(rawSplit);
+        final splitUid = split['split_uid']?.toString() ?? '';
+        if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(splitUid)) {
+          throw const FormatException('Expiry split is missing a stable identity');
+        }
+        final splitQty = _positiveNumber(split['quantity_base'], 'expiry split quantity');
+        splitTotal += splitQty;
+        final splitId = await transaction.insert('document_line_expiry_splits', {
+          'document_line_id': lineId,
+          'expiry_date': split['expiry_date'],
+          'entered_quantity': _positiveNumber(split['entered_quantity'], 'expiry split entered quantity'),
+          'unit_name_snapshot': split['unit_name_snapshot']?.toString() ?? '',
+          'factor_to_base_snapshot': _positiveNumber(split['factor_to_base_snapshot'], 'expiry split unit conversion'),
+          'quantity_base': splitQty,
+          'created_at': split['created_at']?.toString() ?? now,
+        });
+        await identities.ensureLocalIdentity(
+          transaction: transaction,
+          entityType: 'document_line_expiry_split',
+          originDeviceId: envelope.originDeviceId,
+          localId: splitId.toString(),
+          syncUid: splitUid,
+          createdAt: envelope.createdAt,
+        );
+      }
+      if (rawSplits.isNotEmpty && (splitTotal - baseQuantity).abs() > 0.000001) {
+        throw StateError('Expiry split quantities do not equal their document line quantity');
+      }
+    }
+
+    return <String, Object?>{
+      'applied': true,
+      'document_id': documentId,
+      'document_uid': documentUid,
+      'line_count': lineCount,
+      'status': 'draft',
+    };
+  }
+
+  double _positiveNumber(Object? value, String label) {
+    if (value is! num || !value.isFinite || value <= 0) {
+      throw FormatException('Invalid $label');
+    }
+    return value.toDouble();
+  }
+
+  int _nonNegativeInteger(Object? value, String label) {
+    if (value is! num || value < 0 || value != value.roundToDouble()) {
+      throw FormatException('Invalid $label');
+    }
+    return value.toInt();
+  }
+}
+).hasMatch(uid)) {
+      throw const FormatException('Invalid document lifecycle identity');
+    }
+    final identities = const SyncEntityIdentityStore();
+    final localId = await identities.findLocalId(
+      database: transaction, entityType: 'document', syncUid: uid,
+    );
+    if (localId == null) throw StateError('Document draft is not available');
+    final documentId = int.tryParse(localId);
+    if (documentId == null) throw StateError('Invalid document local identity');
+    final rows = await transaction.query('documents', where: 'id=?', whereArgs: [documentId], limit: 1);
+    if (rows.isEmpty) throw StateError('Document does not exist');
+    final current = rows.single;
+    final type = envelope.transactionType;
+    if (type == 'document.submitted') {
+      if (current['status'] != 'draft' || payload['status'] != 'pending_approval') {
+        throw StateError('Invalid document submission transition');
+      }
+      final submittedAt = payload['submitted_at']?.toString() ?? '';
+      if (submittedAt.isEmpty) throw const FormatException('Missing submission timestamp');
+      await transaction.update('documents', {'status': 'pending_approval', 'submitted_at': submittedAt}, where: 'id=?', whereArgs: [documentId]);
+      await _applyApprovalHistorySnapshot(transaction: transaction, envelope: envelope, documentId: documentId, payload: payload);
+    } else if (type == 'document.rejected') {
+      if (current['status'] != 'pending_approval' || payload['status'] != 'rejected') {
+        throw StateError('Invalid document rejection transition');
+      }
+      final reason = payload['rejection_reason']?.toString().trim() ?? '';
+      if (reason.isEmpty) throw const FormatException('A rejection reason is required');
+      await transaction.update('documents', {'status': 'rejected', 'rejection_reason': reason}, where: 'id=?', whereArgs: [documentId]);
+      await _applyApprovalHistorySnapshot(transaction: transaction, envelope: envelope, documentId: documentId, payload: payload);
+    } else {
+      if (current['status'] != 'approved' || current['delivery_status'] == 'delivered' || payload['delivery_status'] != 'delivered') {
+        throw StateError('Only an approved undelivered document can be delivered');
+      }
+      final username = payload['delivered_by_username']?.toString() ?? '';
+      final deliveredAt = payload['delivered_at']?.toString() ?? '';
+      final actors = await transaction.query('users', columns: ['id'], where: 'username=? AND is_active=1', whereArgs: [username], limit: 1);
+      if (actors.isEmpty || deliveredAt.isEmpty) throw StateError('Delivery actor or timestamp is unavailable');
+      await transaction.update('documents', {
+        'delivery_status': 'delivered',
+        'delivered_by': actors.single['id'],
+        'delivered_at': deliveredAt,
+        'recipient_name': payload['recipient_name']?.toString(),
+        'recipient_signature_note': payload['recipient_signature_note']?.toString(),
+      }, where: 'id=?', whereArgs: [documentId]);
+    }
+    return {'applied': true, 'document_id': documentId, 'document_uid': uid, 'status': payload['status'] ?? payload['delivery_status']};
+  }
+
+  Future<void> _applyApprovalHistorySnapshot({
+    required DatabaseExecutor transaction,
+    required SyncTransactionEnvelope envelope,
+    required int documentId,
+    required Map<String, Object?> payload,
+  }) async {
+    final history = payload['approval_history'];
+    if (history is! List) throw const FormatException('Invalid approval history');
+    const identities = SyncEntityIdentityStore();
+    for (final raw in history) {
+      if (raw is! Map) throw const FormatException('Invalid approval history entry');
+      final item = Map<String, Object?>.from(raw);
+      final uid = item['history_uid']?.toString() ?? '';
+      final action = item['action']?.toString() ?? '';
+      if (!RegExp(r'^[a-f0-9]{32}
+    required DatabaseExecutor transaction,
+    required SyncTransactionEnvelope envelope,
+    required Map<String, Object?> payload,
+  }) async {
+    final documentUid = payload['document_uid']?.toString() ?? '';
+    final documentNo = payload['document_no']?.toString().trim() ?? '';
+    final kind = payload['kind']?.toString() ?? '';
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(documentUid) ||
+        documentNo.isEmpty ||
+        documentNo.length > 120 ||
+        !{'receipt','issue','transfer','return_in','return_out','adjustment'}.contains(kind) ||
+        payload['status'] != 'draft') {
+      throw const FormatException('Invalid portable document draft');
+    }
+
+    final identities = const SyncEntityIdentityStore();
+    final existingDocumentId = await identities.findLocalId(
+      database: transaction,
+      entityType: 'document',
+      syncUid: documentUid,
+    );
+    if (existingDocumentId != null) {
+      return <String, Object?>{
+        'applied': false,
+        'reason': 'Document identity already exists without a matching accepted transaction',
+      };
+    }
+
+    final createdByUsername = payload['created_by_username']?.toString() ?? '';
+    final users = await transaction.query(
+      'users',
+      columns: ['id'],
+      where: 'username=? AND is_active=1',
+      whereArgs: [createdByUsername],
+      limit: 1,
+    );
+    if (users.isEmpty) {
+      return <String, Object?>{
+        'applied': false,
+        'reason': 'Document creator is not available on the receiving device',
+      };
+    }
+
+    final partyType = payload['party_type']?.toString();
+    final partyUid = payload['party_sync_uid']?.toString();
+    int? partyId;
+    if (partyType != null || partyUid != null) {
+      if (!{'customer','supplier'}.contains(partyType) ||
+          partyUid == null || partyUid.isEmpty) {
+        throw const FormatException('Unsupported or incomplete document party reference');
+      }
+      final partyTable = partyType == 'customer' ? 'customers' : 'suppliers';
+      final parties = await transaction.query(
+        partyTable,
+        columns: ['id'],
+        where: 'sync_uid=?',
+        whereArgs: [partyUid],
+        limit: 1,
+      );
+      if (parties.isEmpty) {
+        return <String, Object?>{
+          'applied': false,
+          'reason': 'Referenced $partyType is not available on the receiving device',
+        };
+      }
+      partyId = parties.single['id'] as int;
+    }
+
+    int? referenceDocumentId;
+    final referenceDocumentUid = payload['reference_document_uid']?.toString();
+    if (referenceDocumentUid != null && referenceDocumentUid.isNotEmpty) {
+      final localId = await identities.findLocalId(
+        database: transaction,
+        entityType: 'document',
+        syncUid: referenceDocumentUid,
+      );
+      if (localId == null) {
+        return <String, Object?>{
+          'applied': false,
+          'reason': 'Referenced original document has not arrived yet',
+        };
+      }
+      referenceDocumentId = int.tryParse(localId);
+      if (referenceDocumentId == null) {
+        throw StateError('Referenced document identity has an invalid local key');
+      }
+    }
+
+    int? stockLocationId;
+    final locationCode = payload['stock_location_code']?.toString();
+    if (locationCode != null && locationCode.isNotEmpty) {
+      final locations = await transaction.query(
+        'stock_locations',
+        columns: ['id'],
+        where: 'code=? AND is_active=1',
+        whereArgs: [locationCode],
+        limit: 1,
+      );
+      if (locations.isEmpty) {
+        return <String, Object?>{
+          'applied': false,
+          'reason': 'Stock location $locationCode is not available on the receiving device',
+        };
+      }
+      stockLocationId = locations.single['id'] as int;
+    }
+
+    final rawLines = payload['lines'];
+    if (rawLines is! List || rawLines.isEmpty) {
+      throw const FormatException('Document draft must contain at least one line');
+    }
+    final rawMovements = payload['stock_movements'];
+    if (rawMovements is! List || rawMovements.isNotEmpty) {
+      throw const FormatException('A draft document cannot contain posted stock movements');
+    }
+
+    final now = payload['created_at']?.toString() ??
+        envelope.createdAt.toUtc().toIso8601String();
+    final documentId = await transaction.insert('documents', {
+      'document_no': documentNo,
+      'kind': kind,
+      'document_type': payload['document_type']?.toString() ?? 'standard',
+      'status': 'draft',
+      'party_type': partyType,
+      'party_id': partyId,
+      'party_name_snapshot': payload['party_name_snapshot'],
+      'notes': payload['notes'],
+      'reference_document_id': referenceDocumentId,
+      'stock_location_id': stockLocationId,
+      'created_by': users.single['id'],
+      'created_at': now,
+      'submitted_at': null,
+      'approved_by': null,
+      'approved_at': null,
+      'rejection_reason': null,
+      'delivery_status': payload['delivery_status']?.toString() ?? 'not_ready',
+      'delivered_by': null,
+      'delivered_at': null,
+      'recipient_name': null,
+      'recipient_signature_note': null,
+    });
+    await identities.ensureLocalIdentity(
+      transaction: transaction,
+      entityType: 'document',
+      originDeviceId: envelope.originDeviceId,
+      localId: documentId.toString(),
+      syncUid: documentUid,
+      createdAt: envelope.createdAt,
+    );
+
+    var lineCount = 0;
+    for (final rawLine in rawLines) {
+      if (rawLine is! Map) {
+        throw const FormatException('Invalid document line snapshot');
+      }
+      final line = Map<String, Object?>.from(rawLine);
+      final lineUid = line['line_uid']?.toString() ?? '';
+      final productUid = line['product_sync_uid']?.toString() ?? '';
+      final unitUid = line['product_unit_sync_uid']?.toString() ?? '';
+      if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(lineUid) ||
+          !RegExp(r'^[a-f0-9]{32}$').hasMatch(productUid) ||
+          !RegExp(r'^[a-f0-9]{32}$').hasMatch(unitUid)) {
+        throw const FormatException('Document line is missing a stable identity');
+      }
+      final products = await transaction.query(
+        'products',
+        columns: ['id'],
+        where: 'sync_uid=? AND is_active=1',
+        whereArgs: [productUid],
+        limit: 1,
+      );
+      if (products.isEmpty) {
+        throw StateError('A referenced product has not arrived on the receiving device');
+      }
+      final productId = products.single['id'] as int;
+      final units = await transaction.query(
+        'product_units',
+        columns: ['id'],
+        where: 'sync_uid=? AND product_id=? AND is_active=1',
+        whereArgs: [unitUid, productId],
+        limit: 1,
+      );
+      if (units.isEmpty) {
+        throw StateError('A referenced product unit has not arrived on the receiving device');
+      }
+
+      int? sourceLineId;
+      final sourceLineUid = line['reference_document_line_uid']?.toString();
+      if (sourceLineUid != null && sourceLineUid.isNotEmpty) {
+        final sourceLocalId = await identities.findLocalId(
+          database: transaction,
+          entityType: 'document_line',
+          syncUid: sourceLineUid,
+        );
+        if (sourceLocalId == null) {
+          throw StateError('Referenced original document line has not arrived yet');
+        }
+        sourceLineId = int.tryParse(sourceLocalId);
+        if (sourceLineId == null) {
+          throw StateError('Referenced document line identity has an invalid local key');
+        }
+      }
+
+      final enteredQuantity = _positiveNumber(line['entered_quantity'], 'entered quantity');
+      final factor = _positiveNumber(line['factor_to_base_snapshot'], 'unit conversion');
+      final baseQuantity = _positiveNumber(line['base_quantity'], 'base quantity');
+      final lineId = await transaction.insert('document_lines', {
+        'document_id': documentId,
+        'product_id': productId,
+        'product_name_snapshot': line['product_name_snapshot']?.toString() ?? '',
+        'unit_name_snapshot': line['unit_name_snapshot']?.toString() ?? '',
+        'entered_quantity': enteredQuantity,
+        'factor_to_base_snapshot': factor,
+        'base_quantity': baseQuantity,
+        'unit_price_minor': _nonNegativeInteger(line['unit_price_minor'], 'unit price'),
+        'packaging_note': line['packaging_note'],
+        'created_at': line['created_at']?.toString() ?? now,
+        'reference_document_line_id': sourceLineId,
+      });
+      await identities.ensureLocalIdentity(
+        transaction: transaction,
+        entityType: 'document_line',
+        originDeviceId: envelope.originDeviceId,
+        localId: lineId.toString(),
+        syncUid: lineUid,
+        createdAt: envelope.createdAt,
+      );
+      lineCount++;
+
+      final rawSplits = line['expiry_splits'];
+      if (rawSplits is! List) {
+        throw const FormatException('Invalid expiry split collection');
+      }
+      var splitTotal = 0.0;
+      for (final rawSplit in rawSplits) {
+        if (rawSplit is! Map) {
+          throw const FormatException('Invalid expiry split snapshot');
+        }
+        final split = Map<String, Object?>.from(rawSplit);
+        final splitUid = split['split_uid']?.toString() ?? '';
+        if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(splitUid)) {
+          throw const FormatException('Expiry split is missing a stable identity');
+        }
+        final splitQty = _positiveNumber(split['quantity_base'], 'expiry split quantity');
+        splitTotal += splitQty;
+        final splitId = await transaction.insert('document_line_expiry_splits', {
+          'document_line_id': lineId,
+          'expiry_date': split['expiry_date'],
+          'entered_quantity': _positiveNumber(split['entered_quantity'], 'expiry split entered quantity'),
+          'unit_name_snapshot': split['unit_name_snapshot']?.toString() ?? '',
+          'factor_to_base_snapshot': _positiveNumber(split['factor_to_base_snapshot'], 'expiry split unit conversion'),
+          'quantity_base': splitQty,
+          'created_at': split['created_at']?.toString() ?? now,
+        });
+        await identities.ensureLocalIdentity(
+          transaction: transaction,
+          entityType: 'document_line_expiry_split',
+          originDeviceId: envelope.originDeviceId,
+          localId: splitId.toString(),
+          syncUid: splitUid,
+          createdAt: envelope.createdAt,
+        );
+      }
+      if (rawSplits.isNotEmpty && (splitTotal - baseQuantity).abs() > 0.000001) {
+        throw StateError('Expiry split quantities do not equal their document line quantity');
+      }
+    }
+
+    return <String, Object?>{
+      'applied': true,
+      'document_id': documentId,
+      'document_uid': documentUid,
+      'line_count': lineCount,
+      'status': 'draft',
+    };
+  }
+
+  double _positiveNumber(Object? value, String label) {
+    if (value is! num || !value.isFinite || value <= 0) {
+      throw FormatException('Invalid $label');
+    }
+    return value.toDouble();
+  }
+
+  int _nonNegativeInteger(Object? value, String label) {
+    if (value is! num || value < 0 || value != value.roundToDouble()) {
+      throw FormatException('Invalid $label');
+    }
+    return value.toInt();
+  }
+}
+).hasMatch(uid) || !{'submitted', 'approved', 'rejected', 'cancelled'}.contains(action)) {
+        throw const FormatException('Invalid approval history identity or action');
+      }
+      if (await identities.findLocalId(database: transaction, entityType: 'approval_history', syncUid: uid) != null) continue;
+      final username = item['actor_username']?.toString() ?? '';
+      final actors = await transaction.query('users', columns: ['id'], where: 'username=?', whereArgs: [username], limit: 1);
+      if (actors.isEmpty) throw StateError('Approval history actor is unavailable');
+      final id = await transaction.insert('approval_history', {
+        'document_id': documentId,
+        'action': action,
+        'actor_id': actors.single['id'],
+        'actor_name_snapshot': item['actor_name_snapshot']?.toString(),
+        'notes': item['notes']?.toString(),
+        'created_at': item['created_at']?.toString() ?? envelope.createdAt.toUtc().toIso8601String(),
+      });
+      await identities.ensureLocalIdentity(transaction: transaction, entityType: 'approval_history', originDeviceId: envelope.originDeviceId, localId: id.toString(), syncUid: uid, createdAt: envelope.createdAt);
+    }
+  }
   Future<Map<String, Object?>> _applyDocumentDraft({
     required DatabaseExecutor transaction,
     required SyncTransactionEnvelope envelope,
