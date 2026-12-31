@@ -99,6 +99,43 @@ void main() {
             )
           ''');
           await db.execute('''
+            CREATE TABLE stock_movements (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              document_id INTEGER NOT NULL,
+              document_line_id INTEGER NOT NULL,
+              product_id INTEGER NOT NULL,
+              direction TEXT NOT NULL,
+              quantity_base REAL NOT NULL,
+              created_by INTEGER,
+              created_at TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE stock_batches (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              product_id INTEGER NOT NULL,
+              receipt_document_id INTEGER NOT NULL,
+              receipt_document_line_id INTEGER NOT NULL,
+              expiry_date TEXT,
+              received_quantity_base REAL NOT NULL,
+              received_quantity REAL NOT NULL,
+              unit_name_snapshot TEXT NOT NULL,
+              factor_to_base_snapshot REAL NOT NULL,
+              created_at TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE stock_movement_allocations (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              stock_movement_id INTEGER NOT NULL,
+              batch_id INTEGER NOT NULL,
+              quantity_base REAL NOT NULL,
+              entered_quantity REAL NOT NULL,
+              unit_name_snapshot TEXT NOT NULL,
+              factor_to_base_snapshot REAL NOT NULL
+            )
+          ''');
+          await db.execute('''
             CREATE TABLE customer_payments (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               customer_id INTEGER NOT NULL,
@@ -463,6 +500,110 @@ void main() {
     expect((await database.query('documents')).single['status'], 'rejected');
     expect((await database.query('documents')).single['rejection_reason'], 'Incorrect quantity');
     expect(await database.query('approval_history'), hasLength(2));
+  });
+
+  test('approving a receipt applies its stock movement, FIFO batch and allocation atomically', () async {
+    const productUid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const unitUid = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const documentUid = 'cccccccccccccccccccccccccccccccc';
+    const lineUid = 'dddddddddddddddddddddddddddddddd';
+    const historySubmittedUid = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    const historyApprovedUid = 'ffffffffffffffffffffffffffffffff';
+    const movementUid = '11111111111111111111111111111111';
+    const batchUid = '22222222222222222222222222222222';
+    const allocationUid = '33333333333333333333333333333333';
+    await database.insert('products', {'id': 30, 'sync_uid': productUid, 'is_active': 1});
+    await database.insert('product_units', {'id': 40, 'sync_uid': unitUid, 'product_id': 30, 'is_active': 1});
+    final draft = await envelope(type: 'document.draft_created', payload: {
+      'document_uid': documentUid, 'document_no': 'RC-APPROVE-1',
+      'kind': 'receipt', 'document_type': 'standard', 'status': 'draft',
+      'party_type': 'supplier', 'party_sync_uid': supplierUid,
+      'party_name_snapshot': 'Supplier', 'notes': null,
+      'reference_document_uid': null, 'stock_location_code': null,
+      'created_by_username': 'alice', 'created_at': '2026-12-31T10:00:00.000Z',
+      'delivery_status': 'not_ready',
+      'lines': [{
+        'line_uid': lineUid, 'product_sync_uid': productUid,
+        'product_name_snapshot': 'Rice', 'product_unit_sync_uid': unitUid,
+        'unit_name_snapshot': 'bag', 'entered_quantity': 2,
+        'factor_to_base_snapshot': 1, 'base_quantity': 2,
+        'unit_price_minor': 100, 'packaging_note': null,
+        'reference_document_line_uid': null,
+        'created_at': '2026-12-31T10:00:00.000Z', 'expiry_splits': [],
+      }], 'stock_movements': [],
+    });
+    final draftResult = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: draft, authenticatedActorId: actorId,
+    ));
+    expect(draftResult['applied'], true);
+    final submitted = await envelope(
+      type: 'document.submitted',
+      transactionUid: '44444444444444444444444444444444',
+      payload: {
+        'document_uid': documentUid, 'status': 'pending_approval',
+        'submitted_at': '2026-12-31T10:01:00.000Z',
+        'approval_history': [{
+          'history_uid': historySubmittedUid, 'action': 'submitted',
+          'actor_username': 'alice', 'actor_name_snapshot': 'Alice',
+          'notes': null, 'created_at': '2026-12-31T10:01:00.000Z',
+        }],
+      },
+    );
+    final submitResult = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: submitted, authenticatedActorId: actorId,
+    ));
+    expect(submitResult['applied'], true);
+    final approved = await envelope(
+      type: 'document.approved',
+      transactionUid: '55555555555555555555555555555555',
+      payload: {
+        'document_uid': documentUid, 'status': 'approved',
+        'approved_by_username': 'alice',
+        'approved_at': '2026-12-31T10:02:00.000Z',
+        'delivery_status': 'not_ready',
+        'stock_movements': [{
+          'movement_uid': movementUid, 'document_line_uid': lineUid,
+          'product_sync_uid': productUid, 'direction': 'IN',
+          'quantity_base': 2, 'created_by': 'alice',
+          'created_at': '2026-12-31T10:02:00.000Z',
+          'allocations': [{
+            'allocation_uid': allocationUid, 'batch_uid': batchUid,
+            'batch_product_sync_uid': productUid,
+            'receipt_document_uid': documentUid,
+            'receipt_document_line_uid': lineUid,
+            'batch_expiry_date': '2027-12-31',
+            'batch_received_quantity_base': 2, 'batch_received_quantity': 2,
+            'batch_unit_name_snapshot': 'bag', 'batch_factor_to_base_snapshot': 1,
+            'batch_created_at': '2026-12-31T10:02:00.000Z',
+            'quantity_base': 2, 'entered_quantity': 2,
+            'unit_name_snapshot': 'bag', 'factor_to_base_snapshot': 1,
+          }],
+        }],
+        'approval_history': [
+          {
+            'history_uid': historySubmittedUid, 'action': 'submitted',
+            'actor_username': 'alice', 'actor_name_snapshot': 'Alice',
+            'notes': null, 'created_at': '2026-12-31T10:01:00.000Z',
+          },
+          {
+            'history_uid': historyApprovedUid, 'action': 'approved',
+            'actor_username': 'alice', 'actor_name_snapshot': 'Alice',
+            'notes': null, 'created_at': '2026-12-31T10:02:00.000Z',
+          },
+        ],
+      },
+    );
+    final approvalResult = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: approved, authenticatedActorId: actorId,
+    ));
+    expect(approvalResult['applied'], true);
+    expect((await database.query('documents')).single['status'], 'approved');
+    expect(await database.query('stock_movements'), hasLength(1));
+    expect(await database.query('stock_batches'), hasLength(1));
+    expect(await database.query('stock_movement_allocations'), hasLength(1));
+    expect(await database.query('approval_history'), hasLength(2));
+    final stableUids = (await database.query('sync_entity_identity')).map((row) => row['sync_uid']).toSet();
+    expect(stableUids, containsAll([movementUid, batchUid, allocationUid]));
   });
 
   test('missing product rolls back the entire document draft and leaves inbox received', () async {
