@@ -737,6 +737,10 @@ void main() {
     final original = await database.query('documents', where: 'id=1', limit: 1);
     expect(original.single['status'], 'cancelled');
     expect(await database.query('stock_movements'), hasLength(2));
+    final reversalMovements = await database.query(
+      'stock_movements', where: "direction='OUT'", limit: 1,
+    );
+    expect(reversalMovements.single['stock_location_id'], 1);
   });
 
   test('missing product rolls back the entire document draft and leaves inbox received', () async {
