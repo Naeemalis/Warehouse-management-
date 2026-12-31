@@ -169,6 +169,40 @@ class SyncTransactionOutbox {
     )).toList(growable: false);
   }
 
+  /// Records a delivery attempt without treating host receipt as acceptance.
+  /// In-flight rows remain retryable after a lost response or app restart.
+  Future<void> markInFlight({
+    required DatabaseExecutor transaction,
+    required String transactionUid,
+    DateTime? attemptedAt,
+  }) async {
+    final changed = await transaction.rawUpdate(
+      "UPDATE sync_transaction_outbox SET status='in_flight', attempts=attempts+1, "
+      "last_attempt_at=?, last_error=NULL "
+      "WHERE transaction_uid=? AND status IN ('pending','in_flight')",
+      [(attemptedAt ?? DateTime.now()).toUtc().toIso8601String(), transactionUid],
+    );
+    if (changed != 1) {
+      throw StateError('Outbox transaction cannot enter in-flight state');
+    }
+  }
+
+  Future<void> markConflict({
+    required DatabaseExecutor transaction,
+    required String transactionUid,
+    required String reason,
+  }) async {
+    final changed = await transaction.update(
+      'sync_transaction_outbox',
+      {'status': 'conflict', 'last_error': reason},
+      where: "transaction_uid=? AND status IN ('pending','in_flight')",
+      whereArgs: [transactionUid],
+    );
+    if (changed != 1) {
+      throw StateError('Outbox transaction cannot be marked as conflict');
+    }
+  }
+
   Future<void> markAccepted({
     required DatabaseExecutor transaction,
     required String transactionUid,
@@ -195,3 +229,61 @@ class SyncTransactionOutbox {
         .join();
   }
 }
+
+
+/// Host-side durable receipt store. A received envelope is NOT an applied
+/// business transaction and must not be assigned a central feed sequence yet.
+class SyncTransactionInbox {
+  const SyncTransactionInbox();
+
+  Future<Map<String, Object?>> receive({
+    required DatabaseExecutor transaction,
+    required SyncTransactionEnvelope envelope,
+    required String payloadHash,
+    DateTime? receivedAt,
+  }) async {
+    envelope.validate();
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(payloadHash)) {
+      throw ArgumentError.value(payloadHash, 'payloadHash');
+    }
+    final existing = await transaction.query(
+      'sync_transaction_inbox',
+      where: 'transaction_uid=?',
+      whereArgs: [envelope.transactionUid],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      final row = existing.single;
+      if (row['origin_device_id'] != envelope.originDeviceId ||
+          row['payload_hash'] != payloadHash) {
+        return const <String, Object?>{
+          'status': 'conflict',
+          'duplicate': true,
+          'applied': false,
+        };
+      }
+      return <String, Object?>{
+        'status': row['status']?.toString() ?? 'received',
+        'duplicate': true,
+        'applied': row['status'] == 'accepted',
+      };
+    }
+
+    await transaction.insert('sync_transaction_inbox', {
+      'transaction_uid': envelope.transactionUid,
+      'origin_device_id': envelope.originDeviceId,
+      'received_at': (receivedAt ?? DateTime.now()).toUtc().toIso8601String(),
+      'transaction_type': envelope.transactionType,
+      'schema_version': envelope.schemaVersion,
+      'payload_hash': payloadHash,
+      'payload_json': envelope.encode(),
+      'status': 'received',
+    });
+    return const <String, Object?>{
+      'status': 'received',
+      'duplicate': false,
+      'applied': false,
+    };
+  }
+}
+
