@@ -1545,7 +1545,7 @@ class SyncTransactionApplier {
       if (lineRows.isEmpty) throw StateError('Stock movement line/product relation is invalid');
       final sourceLine = lineById[lineId];
       if (sourceLine == null ||
-          (sourceLine['base_quantity'] as num).toDouble() != quantity ||
+          ((sourceLine['base_quantity'] as num).toDouble() - quantity).abs() > 0.000001 ||
           !appliedLineIds.add(lineId)) {
         throw StateError('Stock movement quantity or line identity does not match the approved document');
       }
