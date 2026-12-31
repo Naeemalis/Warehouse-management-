@@ -196,3 +196,20 @@ Not yet implemented:
 
 Validation:
 - Android and Windows CI were triggered for the implementation commit. Their results must be checked before this stage is considered build-validated.
+
+
+## Progress update — host-backed receipt and issue drafts (2026-12-31)
+
+Implemented on `feature/host-authoritative-runtime-v1`:
+- Added paired-device UI actions to create receipt and issue drafts from the existing Documents area.
+- The client loads the product/unit catalog and the matching active supplier or customer list from the host.
+- Draft commands use the existing `POST /v1/documents/drafts` host endpoint, approved device credential, employee session, server-side `receipt.create` or `issue.create` permission, and idempotency key.
+- Receipt drafts include the entered purchase price and can include one optional expiry-date split for the line. The host validates the date and split quantity.
+- Issue draft price is resolved by the host from the selected active product unit; the client does not post a client-supplied price.
+- Both operations remain drafts. They do not post stock, cash, receivables, payables, or accounting before the existing host approval workflow runs.
+- The client still does not open or write a local WMS business database.
+
+This supersedes the earlier statement that paired-device receipt/issue draft creation was not available. It does not enable draft editing, submission, approval/rejection, multi-line document entry, returns, payments, or accounting operations.
+
+Validation:
+- Android and Windows CI results for this branch commit must be checked before this change is considered build-validated.
