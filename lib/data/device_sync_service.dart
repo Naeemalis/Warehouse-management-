@@ -2707,8 +2707,8 @@ class DeviceSyncService {
   }
 
   /// Sends pending local transaction envelopes to the host's durable inbox.
-  /// A 202 response means RECEIVED only; outbox rows are deliberately not
-  /// marked accepted because the host business applier is not yet implemented.
+  /// Only a 202 receipt with applied=true and a central sequence marks the
+  /// outbox accepted; received-only operations remain retryable.
   Future<Map<String, int>> pushPendingTransactionsToHost({
     int limit = 50,
   }) async {
@@ -2807,7 +2807,7 @@ class DeviceSyncService {
     return {'accepted': accepted, 'waiting': waiting, 'conflicts': conflicts};
   }
 
-  /// Pulls and applies accepted host payment transactions locally.
+  /// Pulls and applies supported accepted business transactions locally.
   /// The host cursor is acknowledged only after the local SQLite transaction
   /// commits, so interrupted pulls are safe to retry idempotently.
   Future<Map<String, int>> syncAcceptedTransactionsFromHost({
