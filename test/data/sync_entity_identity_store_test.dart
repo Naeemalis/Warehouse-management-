@@ -14,7 +14,7 @@ void main() {
   });
 
   setUp(() async {
-    database = await openDatabase(
+    database = await databaseFactory.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
         version: 1,
