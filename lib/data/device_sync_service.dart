@@ -312,6 +312,27 @@ class DeviceSyncService {
     await request.response.close();
   }
 
+  Future<Map<String, dynamic>> _readLargeJsonBody(
+    HttpRequest request, {
+    int maximumBytes = 2 * 1024 * 1024,
+  }) async {
+    if (request.contentLength > maximumBytes) {
+      throw const FormatException('Transaction envelope exceeds the 2 MB limit');
+    }
+    final bytes = await request.fold<List<int>>(<int>[], (buffer, chunk) {
+      if (buffer.length + chunk.length > maximumBytes) {
+        throw const FormatException('Transaction envelope exceeds the 2 MB limit');
+      }
+      buffer.addAll(chunk);
+      return buffer;
+    });
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Transaction envelope must be a JSON object');
+    }
+    return decoded;
+  }
+
   Future<Map<String, dynamic>> _readBody(HttpRequest request) async {
     if (request.contentLength > 8192) {
       throw const FormatException('Request too large');
@@ -1419,6 +1440,124 @@ class DeviceSyncService {
         });
         return;
       }
+      if (request.method == 'POST' &&
+          request.uri.path == '/v1/transactions/push') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization =
+            request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ')
+            ? authorization.substring(7)
+            : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query(
+          'sync_devices',
+          where: 'device_id=?',
+          whereArgs: [deviceId],
+          limit: 1,
+        );
+        if (devices.isEmpty ||
+            devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(
+              devices.first['token_hash'] as String,
+              _hash(bearer),
+            )) {
+          await _reply(request, HttpStatus.forbidden, {
+            'error': 'Approved device authentication required',
+          });
+          return;
+        }
+
+        final employeeSessionToken =
+            request.headers.value('x-employee-session') ?? '';
+        final employeeSessions = await db.rawQuery("""
+          SELECT u.id,u.username
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=?
+            AND s.expires_at>? AND u.is_active=1
+            AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [
+          _hash(employeeSessionToken),
+          deviceId,
+          DateTime.now().toUtc().toIso8601String(),
+        ]);
+        if (employeeSessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized, {
+            'error': 'A valid host employee session is required',
+          });
+          return;
+        }
+
+        final body = await _readLargeJsonBody(request);
+        final envelope = SyncTransactionEnvelope.decode(jsonEncode(body));
+        if (envelope.originDeviceId != deviceId) {
+          await _reply(request, HttpStatus.forbidden, {
+            'error': 'Envelope origin does not match the authenticated device',
+          });
+          return;
+        }
+        final actorUsername =
+            employeeSessions.single['username']?.toString() ?? '';
+        if (envelope.actorId == null ||
+            envelope.actorId!.toLowerCase() != actorUsername.toLowerCase()) {
+          await _reply(request, HttpStatus.forbidden, {
+            'error': 'Envelope actor does not match the authenticated employee',
+          });
+          return;
+        }
+        const supportedTypes = <String>{
+          'document.draft_created',
+          'document.submitted',
+          'document.rejected',
+          'document.approved',
+          'document.delivered',
+          'document.reversal_created',
+          'document.cancelled',
+          'payment.customer_recorded',
+          'payment.supplier_recorded',
+        };
+        if (envelope.schemaVersion != 1 ||
+            !supportedTypes.contains(envelope.transactionType)) {
+          await _reply(request, HttpStatus.unprocessableEntity, {
+            'error': 'Unsupported transaction type or schema version',
+            'transaction_type': envelope.transactionType,
+            'schema_version': envelope.schemaVersion,
+          });
+          return;
+        }
+
+        final payloadHash = _hash(envelope.encode());
+        final receipt = await db.transaction((txn) async {
+          final result = await const SyncTransactionInbox().receive(
+            transaction: txn,
+            envelope: envelope,
+            payloadHash: payloadHash,
+          );
+          await txn.update('sync_devices', {
+            'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+          }, where: 'device_id=?', whereArgs: [deviceId]);
+          return result;
+        });
+        if (receipt['status'] == 'conflict') {
+          await _reply(request, HttpStatus.conflict, {
+            'error': 'Transaction UID was previously received with different content',
+            'transaction_uid': envelope.transactionUid,
+            'applied': false,
+          });
+          return;
+        }
+        // Receipt is durable, but no warehouse mutation or central publication
+        // has happened. The sender must retain its outbox row until application.
+        await _reply(request, HttpStatus.accepted, {
+          'status': 'received',
+          'transaction_uid': envelope.transactionUid,
+          'duplicate': receipt['duplicate'] == true,
+          'applied': false,
+          'central_sequence': null,
+        });
+        return;
+      }
       if (request.method == 'GET' && request.uri.path == '/v1/replica/changes') {
         final deviceId = request.headers.value('x-device-id') ?? '';
         final authorization = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
@@ -2184,6 +2323,88 @@ class DeviceSyncService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Sends pending local transaction envelopes to the host's durable inbox.
+  /// A 202 response means RECEIVED only; outbox rows are deliberately not
+  /// marked accepted because the host business applier is not yet implemented.
+  Future<Map<String, int>> pushPendingTransactionsToHost({
+    int limit = 50,
+  }) async {
+    if (limit < 1 || limit > 100) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 100');
+    }
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final employeeToken =
+        await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        employeeToken == null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+
+    final database = await WmsDatabase.instance.database;
+    final pending = await const SyncTransactionOutbox().pending(
+      database: database,
+      originDeviceId: deviceId,
+      limit: limit,
+    );
+    var received = 0;
+    var conflicts = 0;
+    for (final envelope in pending) {
+      await database.transaction((txn) =>
+          const SyncTransactionOutbox().markInFlight(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+          ));
+      final uri = (await _localHostUri(host)).replace(
+        path: '/v1/transactions/push',
+      );
+      final client =
+          _newPinnedLocalClient(await _requiredClientFingerprint());
+      try {
+        final request = await client.postUrl(uri);
+        request.headers.contentType = ContentType.json;
+        request.headers.set('x-device-id', deviceId);
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $deviceToken',
+        );
+        request.headers.set('x-employee-session', employeeToken);
+        request.write(envelope.encode());
+        final response = await request.close();
+        final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+        if (response.statusCode == HttpStatus.conflict) {
+          await database.transaction((txn) =>
+              const SyncTransactionOutbox().markConflict(
+                transaction: txn,
+                transactionUid: envelope.transactionUid,
+                reason: decoded is Map
+                    ? decoded['error']?.toString() ?? 'Host identity conflict'
+                    : 'Host identity conflict',
+              ));
+          conflicts++;
+          continue;
+        }
+        if (response.statusCode == HttpStatus.unauthorized) {
+          await _storage.delete(key: 'wms_sync_employee_session_token');
+        }
+        if (response.statusCode != HttpStatus.accepted ||
+            decoded is! Map<String, dynamic> ||
+            decoded['status'] != 'received' ||
+            decoded['transaction_uid'] != envelope.transactionUid ||
+            decoded['applied'] != false) {
+          final message =
+              decoded is Map ? decoded['error']?.toString() : null;
+          throw StateError(message ?? 'Host did not durably receive transaction');
+        }
+        received++;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    return {'received': received, 'conflicts': conflicts};
   }
 
   /// Reads the host's append-only business change feed. The caller must
