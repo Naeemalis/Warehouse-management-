@@ -8,8 +8,8 @@ Repository: `Naeemalis/Warehouse-management-`
 - The app uses a local SQLite database on Android and Windows.
 - `SyncTransactionEnvelope` and `SyncTransactionOutbox` provide an envelope and durable outbox API.
 - `DocumentTransactionSnapshotBuilder` builds a portable document aggregate containing document lines, expiry splits, stock movements, FIFO allocations, and approval history.
-- In the current code, the outbox enqueue call at the end of `_remoteDocumentDraft` is inside the host-side handler for `POST /v1/documents/drafts`. This proves capture for that host-side remote draft path only. It does not prove that ordinary offline local receipt, issue, and sale repository workflows enqueue operations.
-- `createRemoteDocumentDraft` sends a draft to the host. It is not an offline local-draft implementation.
+- The local SQLite repository also captures document lifecycle operations atomically: receipt/issue/sale draft creation, return draft creation, submission, rejection, and approval. The capture helper builds the aggregate and enqueues it inside the same business transaction. Approval capture occurs after stock/FIFO posting. The connected-device remote-draft handler has a separate atomic capture path.
+- `createRemoteDocumentDraft` sends a draft to the host. It is a separate remote workflow; local repository draft creation is also captured to the outbox.
 - `syncReplicaFromHost` and `acknowledgeReplicaChanges` both call `_requireHostBackedBusinessRepositories`, which currently throws. The client replica pull is therefore deliberately disabled.
 - The host exposes `GET /v1/replica/changes` and `POST /v1/replica/ack`. These endpoints are not a transaction-envelope push/apply protocol.
 - `transaction_sync_schema.dart` creates inbox/outbox/identity/cursor/conflict tables, but schema presence alone does not implement transaction acceptance or business application.
@@ -26,12 +26,13 @@ Repository: `Naeemalis/Warehouse-management-`
 
 ## Required implementation sequence
 
-### Phase A — local capture (not yet verified complete)
+### Phase A — local capture (partially implemented)
 
-- Identify every local business write entry point for draft creation, submission, approval, rejection, returns, stock movements, FIFO allocations, customer/supplier payments, cashbox movements, and accounting postings.
-- Add transaction-envelope capture inside the same SQLite transaction as each business operation.
-- Use stable entity identities for every referenced record; do not export device-local user IDs.
-- Add tests proving rollback removes both the business write and outbox event, and that retries do not create duplicate events.
+- Implemented atomic document aggregate capture for receipt/issue/sale draft creation, return drafts, submission, rejection, and approval.
+- The aggregate includes document header, lines, expiry splits, stock movements, FIFO allocations, and approval history. Stable UIDs/business keys replace local integer foreign keys in the exported payload.
+- Added tests for aggregate identity export and stable identity reuse.
+- Added outbox tests for atomic rollback, local sequence ordering, pending retrieval, and one-time acceptance state changes.
+- Still missing: delivery/cancellation, customer/supplier payments, cashbox movements, accounting journals, stocktake/opening-stock, and other module operations. Existing local document capture is not yet evidence of end-to-end synchronization.
 
 ### Phase B — host acceptance
 
@@ -60,3 +61,11 @@ Repository: `Naeemalis/Warehouse-management-`
 ## Release gate
 
 The feature must remain disabled for general use until Phases A–D are implemented and tested. A green pairing screen, a populated outbox table, or a successful HTTP response is not proof of complete warehouse synchronization.
+
+
+## Latest verification update
+
+- Local document lifecycle capture was confirmed by reviewing the actual repository diff in `lib/data/wms_database.dart`; the earlier statement that only the host remote-draft path was captured was incomplete and has been corrected here.
+- Added `test/data/sync_transaction_outbox_test.dart` to exercise atomic business-write/outbox rollback, per-device sequence progression, pending retrieval, and one-time acceptance.
+- Latest commit: `0b97ab297927d21537c26b4162ffb490d3caaac4`.
+- Android and Windows GitHub Actions runs were created for both push and pull-request events, but were still queued at the last check. No passing result or release artifact is claimed.
