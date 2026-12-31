@@ -9,6 +9,7 @@ import 'device_sync_schema.dart';
 import 'device_identity.dart';
 import 'document_transaction_snapshot.dart';
 import 'sync_transaction_envelope.dart';
+import 'sync_entity_identity_store.dart';
 import 'transaction_sync_schema.dart';
 import 'product_catalog_sync_schema.dart';
 import 'opening_stock_schema.dart';
@@ -906,6 +907,82 @@ class WmsDatabase {
       schemaVersion: 1,
       actorId: actorUsername,
       payload: payload,
+    );
+  }
+
+  /// Captures a customer/supplier payment as a portable business operation.
+  /// The outbox insert shares the payment's SQLite transaction, so a committed
+  /// payment cannot be lost from the synchronization queue after a crash.
+  Future<void> _enqueuePartyPaymentSnapshot({
+    required DatabaseExecutor transaction,
+    required int paymentId,
+    required String partyTable,
+    required int partyId,
+    required String originDeviceId,
+    required int actorUserId,
+    required String transactionType,
+  }) async {
+    final partyRows = await transaction.query(
+      partyTable,
+      columns: ['sync_uid'],
+      where: 'id=?',
+      whereArgs: [partyId],
+      limit: 1,
+    );
+    final partyUid = partyRows.isEmpty
+        ? null
+        : partyRows.single['sync_uid']?.toString();
+    if (partyUid == null || partyUid.isEmpty) {
+      throw StateError('Payment party has no stable synchronization identity');
+    }
+
+    final paymentTable = partyTable == 'customers'
+        ? 'customer_payments'
+        : 'supplier_payments';
+    final paymentRows = await transaction.query(
+      paymentTable,
+      where: 'id=?',
+      whereArgs: [paymentId],
+      limit: 1,
+    );
+    if (paymentRows.isEmpty) throw StateError('Payment not found after insert');
+    final payment = paymentRows.single;
+    final actorRows = await transaction.query(
+      'users',
+      columns: ['username'],
+      where: 'id=?',
+      whereArgs: [actorUserId],
+      limit: 1,
+    );
+    final actorUsername = actorRows.isEmpty
+        ? null
+        : actorRows.single['username']?.toString();
+    final paymentUid = await const SyncEntityIdentityStore().ensureLocalIdentity(
+      transaction: transaction,
+      entityType: transactionType.replaceAll('.', '_'),
+      originDeviceId: originDeviceId,
+      localId: paymentId.toString(),
+    );
+
+    await const SyncTransactionOutbox().enqueue(
+      transaction: transaction,
+      originDeviceId: originDeviceId,
+      transactionType: transactionType,
+      schemaVersion: 1,
+      actorId: actorUsername,
+      payload: <String, Object?>{
+        'payment_uid': paymentUid,
+        'party_type': partyTable == 'customers' ? 'customer' : 'supplier',
+        'party_sync_uid': partyUid,
+        'amount_minor': payment['amount_minor'],
+        'payment_date': payment['payment_date'],
+        'due_month': payment['due_month'],
+        'payment_method': payment['payment_method'],
+        'reference_no': payment['reference_no'],
+        'notes': payment['notes'],
+        'created_by_username': actorUsername,
+        'created_at': payment['created_at'],
+      },
     );
   }
 
@@ -2059,6 +2136,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
     String? referenceNo, String? notes, int userId=1,
   }) async {
     if (amountMinor <= 0) throw ArgumentError('Payment must be positive');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final customer = await txn.query('customers', where:'id=?', whereArgs:[customerId], limit:1);
@@ -2075,6 +2153,15 @@ extension WmsFinanceAndHistory on WmsDatabase {
         'actor_id':userId,'details':'Customer payment recorded',
         'created_at':now,
       });
+      await _enqueuePartyPaymentSnapshot(
+        transaction: txn,
+        paymentId: id,
+        partyTable: 'customers',
+        partyId: customerId,
+        originDeviceId: originDeviceId,
+        actorUserId: userId,
+        transactionType: 'payment.customer_recorded',
+      );
     });
   }
 
@@ -2084,6 +2171,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
     String? referenceNo, String? notes, int userId=1,
   }) async {
     if (amountMinor <= 0) throw ArgumentError('Payment must be positive');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final supplier = await txn.query('suppliers', where:'id=?', whereArgs:[supplierId], limit:1);
@@ -2100,6 +2188,15 @@ extension WmsFinanceAndHistory on WmsDatabase {
         'actor_id':userId,'details':'Supplier payment recorded',
         'created_at':now,
       });
+      await _enqueuePartyPaymentSnapshot(
+        transaction: txn,
+        paymentId: id,
+        partyTable: 'suppliers',
+        partyId: supplierId,
+        originDeviceId: originDeviceId,
+        actorUserId: userId,
+        transactionType: 'payment.supplier_recorded',
+      );
     });
   }
 
