@@ -114,3 +114,11 @@ This is a tested-by-design foundation, not a completed synchronization rollout. 
 ### Scope boundary
 
 This is not yet offline local document creation on a disconnected phone, and it is not yet delivery/application of outbox events on peers. The current remote-draft UI still requires the host. Document submission/approval, payments, cashbox, accounting, and cross-device apply remain unconnected. Do not describe the system as bidirectional/offline synchronized until those paths and their end-to-end tests are complete.
+
+
+## Local document lifecycle capture
+
+- The existing SQLite repository now enqueues document aggregate snapshots atomically for local receipt/issue/sale draft creation, return drafts, submission, rejection, and approval.
+- Approval snapshots are generated after stock movements, FIFO allocations, and receipt batches have been created, but before the business transaction commits. Any snapshot/outbox failure rolls the entire approval back.
+- The origin device ID comes from the existing Ed25519 device identity in secure storage. Actor identity is recorded by username rather than exporting a device-local user integer.
+- These are durable local outbox records. The sender/pull receiver and remote aggregate applier are still not implemented; recording an operation does not yet make another device receive it.
