@@ -17,8 +17,8 @@ Repository: `Naeemalis/Warehouse-management-`
 - The host durably stores a received envelope in `sync_transaction_inbox` with a payload hash. Duplicate delivery with the same UID and hash is idempotent; reusing a UID with different content returns a conflict.
 - Added a host business applier for `payment.customer_recorded` and `payment.supplier_recorded`. It resolves the party by stable `sync_uid`, validates the active authenticated actor, inserts the payment, relies on the existing cashbox trigger for cash methods only, and marks the inbox row accepted with a central sequence in the same SQLite transaction. Missing parties remain received and are not posted.
 - The sender marks its local outbox row accepted only when the host returns `applied: true` and a central sequence. Other allowed document events remain in-flight/received pending their document business applier.
-- Added client `pushPendingTransactionsToHost` and outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 means only `received`; the local outbox is intentionally NOT marked accepted, and no central sequence is issued.
-- Important: this inbox endpoint does not yet apply business operations, publish the central feed, or make stock/cashbox changes on the host.
+- Added client `pushPendingTransactionsToHost` and outbox in-flight attempt tracking. Lost responses are retryable. A host HTTP 202 can mean `received` or `accepted`: only an `accepted` response with `applied: true` and a central sequence marks the local outbox accepted. Unapplied document envelopes remain in-flight.
+- Important: the payment applier posts customer/supplier payments and cashbox effects on the host. Document envelopes are only received; the host does not yet apply their stock/FIFO/document effects or publish an outbound central feed for peers.
 
 ## Non-negotiable safety constraints
 
@@ -82,4 +82,5 @@ The feature must remain disabled for general use until Phases A–D are implemen
 - Added durable host inbox receipt, retryable in-flight outbox tracking, and tests for idempotent duplicate receipt, payload substitution conflict, and the distinction between received and applied.
 - Added host customer/supplier payment application and tests for cashbox exactly-once behavior, non-cash behavior, duplicate application, and missing-party dependency handling.
 - Latest transport implementation commit: `aacbe2a90b16aa6ef5a45614db672a77c7c2516e` (preceded by inbox/outbox support `3bc60d081075e210dc2cd3a21a2290bca3eefc07` and tests `67b99392e5ee523221756030bf363a1e2ab1cf37`).
-- - GitHub Actions runs were created for the code commits above. The latest observed runs were still `queued`: Android `53030199259` and Windows `53030199251` for the cancellation commit; Windows `53030290264` for the following documentation commit. No passing CI result, APK, or Windows build artifact is claimed.
+- Latest host payment applier commit: `56fe8b342935403a4fb73206bea4b71b82c7d214`; service integration commit: `5fe3fd88f3bfe5a68eb1e50d4cc0f491dcf69979`; applier tests: `a70aaf81f1c5e5fe6ddc94dee1e328cbe5220a59` and `cef645252d489f6cdc0e546c8f239d4536cec557`.
+- GitHub Actions runs for the recent transport/applier commits were created but were still `queued` at the last check. No passing CI result, APK, or Windows build artifact is claimed.
