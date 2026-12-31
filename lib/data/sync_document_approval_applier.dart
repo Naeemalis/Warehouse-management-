@@ -62,6 +62,14 @@ class SyncDocumentApprovalApplier {
           movement['direction'] != expectedDirection) {
         throw const FormatException('Invalid or duplicate stock movement identity');
       }
+      final productRows = await transaction.query(
+        'products', columns: ['sync_uid'],
+        where: 'id=?', whereArgs: [line['product_id']], limit: 1,
+      );
+      if (productRows.isEmpty ||
+          productRows.single['sync_uid'] != movement['product_sync_uid']) {
+        throw StateError('Stock movement product identity does not match its document line');
+      }
       final quantity = _positive(movement['quantity_base'], 'movement quantity');
       final lineQuantity = (line['base_quantity'] as num).toDouble();
       if ((quantity - lineQuantity).abs() > 0.000001) throw StateError('Movement quantity differs from line');
