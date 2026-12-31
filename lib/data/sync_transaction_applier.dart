@@ -277,7 +277,18 @@ class SyncTransactionApplier {
     final documentNo = payload['document_no']?.toString().trim() ?? '';
     final kind = payload['kind']?.toString() ?? '';
     final isReversal = envelope.transactionType == 'document.reversal_created';
-    if (!RegExp(r'^[a-f0-9]{32}
+    if (documentUid.length != 32 ||
+        !RegExp(r'^[a-f0-9]{32}').hasMatch(documentUid) ||
+        documentNo.isEmpty ||
+        documentNo.length > 120 ||
+        !{'receipt', 'issue', 'transfer', 'return_in', 'return_out', 'adjustment'}.contains(kind) ||
+        (isReversal
+            ? (kind != 'adjustment' || payload['status'] != 'approved')
+            : (envelope.transactionType != 'document.draft_created' || payload['status'] != 'draft'))) {
+      throw const FormatException('Invalid portable document draft or stock reversal');
+    }
+
+    final identities = const SyncEntityIdentityStore();
     final existingDocumentId = await identities.findLocalId(
       database: transaction,
       entityType: 'document',
