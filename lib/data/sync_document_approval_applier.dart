@@ -42,6 +42,21 @@ class SyncDocumentApprovalApplier {
       }
       adjustmentSourceKind = sourceDocs.single['kind'].toString();
     }
+    final adjustmentSourceRows = kind == 'adjustment'
+        ? await transaction.query(
+            'documents',
+            columns: ['stock_location_id'],
+            where: 'id=?',
+            whereArgs: [doc['reference_document_id']],
+            limit: 1,
+          )
+        : const <Map<String, Object?>>[];
+    final movementStockLocationId = kind == 'receipt'
+        ? doc['stock_location_id']
+        : (kind == 'adjustment' && adjustmentSourceKind == 'receipt' &&
+                adjustmentSourceRows.isNotEmpty
+            ? adjustmentSourceRows.single['stock_location_id']
+            : null);
     final approverName = payload['approved_by_username']?.toString() ?? '';
     final approvers = await transaction.query('users', columns: ['id'],
       where: 'username=? AND is_active=1', whereArgs: [approverName], limit: 1);
@@ -91,7 +106,7 @@ class SyncDocumentApprovalApplier {
         'document_id': documentId, 'document_line_id': line['id'],
         'product_id': line['product_id'], 'direction': expectedDirection,
         'quantity_base': quantity, 'created_by': approverId,
-        'stock_location_id': kind == 'receipt' ? doc['stock_location_id'] : null,
+        'stock_location_id': movementStockLocationId,
         'created_at': movement['created_at']?.toString() ?? envelope.createdAt.toUtc().toIso8601String(),
       });
       await ids.ensureLocalIdentity(transaction: transaction, entityType: 'stock_movement',
