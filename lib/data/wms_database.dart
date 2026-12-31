@@ -1008,6 +1008,7 @@ class WmsDatabase {
   }) async {
     if(kind!='return_in' && kind!='return_out') throw ArgumentError('Unsupported return kind');
     if(lines.isEmpty) throw ArgumentError('Return must contain at least one line');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db=await database;
     return db.transaction((txn) async {
       final sourceRows=await txn.query('documents',where:'id=? AND status=?',
@@ -1056,6 +1057,13 @@ class WmsDatabase {
       }
       final docRows=await txn.query('documents',where:'id=?',whereArgs:[docId],limit:1);
       await _validateReturnDocument(txn,docRows.first);
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: docId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.draft_created',
+        actorUserId: createdBy,
+      );
       return docId;
     });
   }
