@@ -2655,7 +2655,8 @@ class DeviceSyncService {
                     : 'Host identity conflict',
               ));
           conflicts++;
-          continue;
+          // Preserve per-device local sequence order until the conflict is resolved.
+          break;
         }
         if (response.statusCode == HttpStatus.unauthorized) {
           await _storage.delete(key: 'wms_sync_employee_session_token');
@@ -2681,6 +2682,8 @@ class DeviceSyncService {
             decoded['applied'] == false) {
           // Keep in-flight: a 202 receipt is not an application acknowledgement.
           waiting++;
+          // Do not send later local sequence numbers ahead of an unapplied operation.
+          break;
         } else {
           throw StateError('Host returned an invalid transaction receipt');
         }
