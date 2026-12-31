@@ -74,6 +74,29 @@ class SyncEntityIdentityStore {
     return rows.isEmpty ? null : rows.single['local_id'] as String;
   }
 
+  /// Resolves the UID already attached to a local row, regardless of the
+  /// device that originally created it. More than one match means the local
+  /// integer row has been ambiguously mapped and must not be exported.
+  Future<String?> findUniqueLocalIdentity({
+    required DatabaseExecutor database,
+    required String entityType,
+    required String localId,
+  }) async {
+    _validateEntityType(entityType);
+    _validateIdentityPart(localId, 'localId');
+    final rows = await database.query(
+      'sync_entity_identity',
+      columns: ['sync_uid'],
+      where: 'entity_type=? AND local_id=?',
+      whereArgs: [entityType, localId],
+      limit: 2,
+    );
+    if (rows.length > 1) {
+      throw StateError('Local entity has multiple synchronization identities');
+    }
+    return rows.isEmpty ? null : rows.single['sync_uid'] as String;
+  }
+
   Future<String?> findSyncUid({
     required DatabaseExecutor database,
     required String entityType,
