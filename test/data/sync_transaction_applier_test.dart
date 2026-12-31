@@ -551,6 +551,114 @@ void main() {
     expect(await database.query('stock_batches'), hasLength(1));
   });
 
+
+  test('applies document submission and rejection with stable approval history', () async {
+    const productUid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const unitUid = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const documentUid = 'cccccccccccccccccccccccccccccccc';
+    const lineUid = 'dddddddddddddddddddddddddddddddd';
+    await database.insert('products', {'id': 30, 'sync_uid': productUid, 'is_active': 1});
+    await database.insert('product_units', {
+      'id': 40, 'sync_uid': unitUid, 'product_id': 30, 'is_active': 1,
+    });
+    final draft = await envelope(
+      type: 'document.draft_created',
+      payload: {
+        'document_uid': documentUid,
+        'document_no': 'IS-LIFECYCLE-1',
+        'kind': 'issue',
+        'document_type': 'standard',
+        'status': 'draft',
+        'party_type': null,
+        'party_sync_uid': null,
+        'party_name_snapshot': null,
+        'notes': null,
+        'reference_document_uid': null,
+        'stock_location_code': null,
+        'created_by_username': 'alice',
+        'created_at': '2026-12-31T10:00:00.000Z',
+        'delivery_status': 'not_ready',
+        'lines': [{
+          'line_uid': lineUid,
+          'product_sync_uid': productUid,
+          'product_name_snapshot': 'Rice',
+          'product_unit_sync_uid': unitUid,
+          'unit_name_snapshot': 'piece',
+          'entered_quantity': 1,
+          'factor_to_base_snapshot': 1,
+          'base_quantity': 1,
+          'unit_price_minor': 100,
+          'packaging_note': null,
+          'reference_document_line_uid': null,
+          'created_at': '2026-12-31T10:00:00.000Z',
+          'expiry_splits': [],
+        }],
+        'stock_movements': [],
+      },
+    );
+    await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: draft, authenticatedActorId: actorId,
+    ));
+
+    final submitted = await envelope(
+      type: 'document.submitted',
+      transactionUid: '33333333333333333333333333333333',
+      payload: {
+        'document_uid': documentUid,
+        'status': 'pending_approval',
+        'submitted_at': '2026-12-31T10:01:00.000Z',
+        'approval_history': [{
+          'history_uid': '44444444444444444444444444444444',
+          'action': 'submitted',
+          'actor_username': 'alice',
+          'actor_name_snapshot': 'Alice',
+          'notes': null,
+          'created_at': '2026-12-31T10:01:00.000Z',
+        }],
+      },
+    );
+    final submittedResult = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: submitted, authenticatedActorId: actorId,
+    ));
+    expect(submittedResult['applied'], true);
+    expect((await database.query('documents')).single['status'], 'pending_approval');
+
+    final rejected = await envelope(
+      type: 'document.rejected',
+      transactionUid: '55555555555555555555555555555555',
+      payload: {
+        'document_uid': documentUid,
+        'status': 'rejected',
+        'rejection_reason': 'Incorrect quantities',
+        'approval_history': [
+          {
+            'history_uid': '44444444444444444444444444444444',
+            'action': 'submitted',
+            'actor_username': 'alice',
+            'actor_name_snapshot': 'Alice',
+            'notes': null,
+            'created_at': '2026-12-31T10:01:00.000Z',
+          },
+          {
+            'history_uid': '66666666666666666666666666666666',
+            'action': 'rejected',
+            'actor_username': 'alice',
+            'actor_name_snapshot': 'Alice',
+            'notes': 'Incorrect quantities',
+            'created_at': '2026-12-31T10:02:00.000Z',
+          },
+        ],
+      },
+    );
+    final rejectedResult = await database.transaction((txn) => applier.apply(
+      transaction: txn, envelope: rejected, authenticatedActorId: actorId,
+    ));
+    expect(rejectedResult['applied'], true);
+    expect((await database.query('documents')).single['status'], 'rejected');
+    expect((await database.query('documents')).single['rejection_reason'], 'Incorrect quantities');
+    expect(await database.query('approval_history'), hasLength(2));
+  });
+
   test('missing product rolls back the entire document draft and leaves inbox received', () async {
     const documentUid = 'cccccccccccccccccccccccccccccccc';
     const lineUid = 'dddddddddddddddddddddddddddddddd';
