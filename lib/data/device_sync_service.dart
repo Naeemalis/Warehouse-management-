@@ -2829,19 +2829,27 @@ class DeviceSyncService {
           blockedCount++;
           break;
         }
-        final result = await database.transaction((txn) async {
-          await const SyncTransactionInbox().receive(
-            transaction: txn,
-            envelope: envelope,
-            payloadHash: raw['payload_hash'] as String,
-          );
-          return const SyncTransactionApplier().apply(
-            transaction: txn,
-            envelope: envelope,
-            authenticatedActorId: actors.single['id'] as int,
-            centralSequence: sequence,
-          );
-        });
+        Map<String, Object?> result;
+        try {
+          result = await database.transaction((txn) async {
+            await const SyncTransactionInbox().receive(
+              transaction: txn,
+              envelope: envelope,
+              payloadHash: raw['payload_hash'] as String,
+            );
+            return const SyncTransactionApplier().apply(
+              transaction: txn,
+              envelope: envelope,
+              authenticatedActorId: actors.single['id'] as int,
+              centralSequence: sequence,
+            );
+          });
+        } on Object {
+          // A missing product, unit, party, or referenced document rolls back
+          // the entire local apply. Do not advance or acknowledge this cursor.
+          blockedCount++;
+          break;
+        }
         if (result['applied'] != true) {
           blockedCount++;
           break;
