@@ -203,7 +203,7 @@ Validation:
 Implemented on `feature/host-authoritative-runtime-v1`:
 - Added paired-device UI actions to create receipt and issue drafts from the existing Documents area.
 - The client loads the product/unit catalog and the matching active supplier or customer list from the host.
-- Draft commands use the existing `POST /v1/documents/drafts` host endpoint, approved device credential, employee session, server-side `receipt.create` or `issue.create` permission, and idempotency key.
+- Draft commands use the existing `POST /v1/documents/drafts` host endpoint, approved device credential, employee session, server-side `receipt.create` or `issue.create` permission, and idempotency key. The client retries transient transport/response failures with the same key so a committed draft is not duplicated.
 - Receipt drafts include the entered purchase price and can include one optional expiry-date split for the line. The host validates the date and split quantity.
 - Issue draft price is resolved by the host from the selected active product unit; the client does not post a client-supplied price.
 - Both operations remain drafts. They do not post stock, cash, receivables, payables, or accounting before the existing host approval workflow runs.
