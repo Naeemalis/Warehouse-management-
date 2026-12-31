@@ -57,7 +57,6 @@ extension WmsOpeningStockOperations on WmsDatabase {
     if(!quantity.isFinite || quantity<=0) throw ArgumentError('Quantity must be greater than zero');
     if(!factorToBase.isFinite || factorToBase<=0) throw ArgumentError('Unit conversion must be positive');
     if(unitCostMinor<0) throw ArgumentError('Cost cannot be negative');
-    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db=await database;
     await db.transaction((txn) async {
       final sessions=await txn.query('opening_stock_sessions',where:'id=?',whereArgs:[sessionId],limit:1);
@@ -182,6 +181,7 @@ extension WmsOpeningStockOperations on WmsDatabase {
     required int sessionId,
     required int approvedBy,
   }) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db=await database;
     await db.transaction((txn) async {
       final sessions=await txn.query('opening_stock_sessions',where:'id=?',whereArgs:[sessionId],limit:1);
