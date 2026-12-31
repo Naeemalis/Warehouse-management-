@@ -32,7 +32,10 @@ Repository: `Naeemalis/Warehouse-management-`
 - The aggregate includes document header, lines, expiry splits, stock movements, FIFO allocations, and approval history. Stable UIDs/business keys replace local integer foreign keys in the exported payload.
 - Added tests for aggregate identity export and stable identity reuse.
 - Added outbox tests for atomic rollback, local sequence ordering, pending retrieval, and one-time acceptance state changes.
-- Still missing: delivery/cancellation, customer/supplier payments, cashbox movements, accounting journals, stocktake/opening-stock, and other module operations. Existing local document capture is not yet evidence of end-to-end synchronization.
+- Added after the original audit: customer and supplier payment capture. Each payment now receives a stable synchronization identity and a portable payload containing the party UID, amount, payment date/method, reference, notes, and actor. The outbox insert occurs in the same SQLite transaction as the payment and audit row. Cash payments continue to generate their cashbox row through the existing SQLite trigger on the receiving database; this has not yet been verified end-to-end.
+- Added delivery confirmation capture: the delivered document aggregate is enqueued atomically with the delivery status update.
+- Added cancellation capture: the stock-reversal document and the cancelled source document are both enqueued in the same transaction that records the reversal and cancellation.
+- Still missing: independent cashbox movements/operating expenses, payroll and other HR financial events, accounting journals/opening balances, stocktake/opening-stock workflows, and other module operations. These new local captures do not implement host acceptance or peer application.
 
 ### Phase B — host acceptance
 
@@ -67,5 +70,5 @@ The feature must remain disabled for general use until Phases A–D are implemen
 
 - Local document lifecycle capture was confirmed by reviewing the actual repository diff in `lib/data/wms_database.dart`; the earlier statement that only the host remote-draft path was captured was incomplete and has been corrected here.
 - Added `test/data/sync_transaction_outbox_test.dart` to exercise atomic business-write/outbox rollback, per-device sequence progression, pending retrieval, and one-time acceptance.
-- Latest commit: `0b97ab297927d21537c26b4162ffb490d3caaac4`.
-- Android and Windows GitHub Actions runs were created for both push and pull-request events, but were still queued at the last check. No passing result or release artifact is claimed.
+- Latest verified code commits in this continuation: `40b8502c29eb145c0de80eeb13061b607360d1c3` (customer/supplier payment capture), `cdc347193e94cef693fd38688fa5c6262947bd76` (delivery capture), and `6b7baf36dbf9c90fffd78d14441f811df751744b` (cancellation and reversal capture).
+- Workflow lookup did not return a run for the latest commits. No passing CI result, APK, or Windows build artifact is claimed.
