@@ -1701,32 +1701,50 @@ class DeviceSyncService {
     );
     final client = _newPinnedLocalClient(await _requiredClientFingerprint());
     try {
-      final request = await client.postUrl(uri);
-      request.headers.contentType = ContentType.json;
-      request.headers.set('x-device-id', deviceId);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
-      request.headers.set('x-employee-session', employeeToken);
-      request.headers.set('x-document-kind', kind);
-      request.headers.set('idempotency-key', idempotencyKey);
-      request.write(jsonEncode(payload));
-      final response = await request.close();
-      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
-      if (response.statusCode != HttpStatus.ok ||
-          decoded is! Map<String,dynamic> ||
-          decoded['status'] != 'draft_created' ||
-          decoded['document_id'] is! int ||
-          decoded['document_no'] is! String) {
-        if (response.statusCode == HttpStatus.unauthorized) {
-          await _storage.delete(key: 'wms_sync_employee_session_token');
+      // Keep the same key and exact payload across retries. If the host commits
+      // the draft but the response is lost, its idempotency table returns the
+      // original document instead of creating a duplicate.
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final request = await client.postUrl(uri);
+          request.headers.contentType = ContentType.json;
+          request.headers.set('x-device-id', deviceId);
+          request.headers.set(
+            HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+          request.headers.set('x-employee-session', employeeToken);
+          request.headers.set('x-document-kind', kind);
+          request.headers.set('idempotency-key', idempotencyKey);
+          request.write(jsonEncode(payload));
+          final response = await request.close();
+          final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+          if (response.statusCode != HttpStatus.ok ||
+              decoded is! Map<String,dynamic> ||
+              decoded['status'] != 'draft_created' ||
+              decoded['document_id'] is! int ||
+              decoded['document_no'] is! String) {
+            if (response.statusCode == HttpStatus.unauthorized) {
+              await _storage.delete(key: 'wms_sync_employee_session_token');
+            }
+            final message = decoded is Map
+                ? decoded['error']?.toString()
+                : null;
+            throw StateError(message ?? 'Unable to create draft on the host');
+          }
+          return <String,Object?>{
+            'status': decoded['status'],
+            'document_id': decoded['document_id'],
+            'document_no': decoded['document_no'],
+          };
+        } on SocketException {
+          if (attempt == 1) rethrow;
+        } on HttpException {
+          if (attempt == 1) rethrow;
+        } on FormatException {
+          if (attempt == 1) rethrow;
         }
-        final message = decoded is Map ? decoded['error']?.toString() : null;
-        throw StateError(message ?? 'Unable to create draft on the host');
+        await Future<void>.delayed(const Duration(milliseconds: 250));
       }
-      return <String,Object?>{
-        'status': decoded['status'],
-        'document_id': decoded['document_id'],
-        'document_no': decoded['document_no'],
-      };
+      throw StateError('The host could not confirm the document draft');
     } finally {
       client.close(force: true);
     }
