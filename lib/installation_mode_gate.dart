@@ -365,19 +365,6 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                           'Créer un compte pour la première fois – base de données séparée sur cet appareil (hôte)',
                         )),
                       ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: (_startingHost || _pairedClient) ? null : () => setState(() {
-                          _clientSelected = true;
-                          _error = null;
-                        }),
-                        icon: const Icon(Icons.devices_other),
-                        label: Text(tr(
-                          'الدخول بحساب موجود – الاتصال بقاعدة بيانات المضيف',
-                          'Sign in with an existing account – connect to the host database',
-                          'Se connecter avec un compte existant – connexion à la base de l’hôte',
-                        )),
-                      ),
                       if (_clientSelected) ...[
                         const SizedBox(height: 14),
                         Text(
