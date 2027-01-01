@@ -196,12 +196,37 @@ class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
   }
 
   Future<void> _checkSetup() async {
-    final done = await db.isInitialSetupComplete();
-    if (!mounted) return;
-    setState(() {
-      completed = done;
-      checking = false;
-    });
+    try {
+      const preferences = FlutterSecureStorage();
+      final skipped = await preferences.read(key: 'wms_initial_setup_skipped');
+      final done = skipped == 'true' || await db.isInitialSetupComplete();
+      if (!mounted) return;
+      setState(() {
+        completed = done;
+        checking = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        error = e.toString();
+        checking = false;
+      });
+    }
+  }
+
+  Future<void> _skipSetup() async {
+    if (saving) return;
+    try {
+      const preferences = FlutterSecureStorage();
+      await preferences.write(key: 'wms_initial_setup_skipped', value: 'true');
+      if (!mounted) return;
+      setState(() {
+        completed = true;
+        error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    }
   }
 
   Future<void> _pickCountry() async {
@@ -422,6 +447,12 @@ class _FirstRunSetupGateState extends State<FirstRunSetupGate> {
                               ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2))
                               : const Icon(Icons.check_circle_outline),
                           label:Text(tr('حفظ الإعدادات والمتابعة','Save setup and continue','Enregistrer et continuer')),
+                        ),
+                        const SizedBox(height: 4),
+                        TextButton.icon(
+                          onPressed: saving ? null : _skipSetup,
+                          icon: const Icon(Icons.skip_next),
+                          label: Text(tr('تخطي الآن','Skip for now','Passer pour le moment')),
                         ),
                         const SizedBox(height: 8),
                         Text(
