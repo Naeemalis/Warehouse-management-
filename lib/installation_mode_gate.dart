@@ -53,11 +53,10 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
     _deviceLabel.text = widget.language == 'ar' ? 'هاتف تابع' : 'Client device';
     if (_pairedClient) {
       _clientStatus = tr(
-        'جارٍ الاتصال بالمضيف قبل تسجيل الدخول...',
-        'Connecting to the host before sign-in...',
-        'Connexion à l’hôte avant la connexion...',
+        'لم يبدأ الاتصال بعد. اضغط «فحص حالة الاتصال» عند رغبتك.',
+        'Not connected yet. Press “Check connection status” when you are ready.',
+        'Pas encore connecté. Appuyez sur « Vérifier la connexion » lorsque vous êtes prêt.',
       );
-      Future<void>.microtask(_checkPairedClientStatus);
     }
   }
 
@@ -441,9 +440,9 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                         ] else ...[
                           Text(
                             tr(
-                              'تم ربط هذا الجهاز عبر HTTPS والتحقق من بصمة شهادة المضيف. لم تُنشأ قاعدة بيانات مستودع محلية. افحص حالة اعتماد الجهاز أدناه.',
-                              'This device is paired over HTTPS and the host certificate fingerprint was verified. No local warehouse database was created. Check device approval below.',
-                              'Cet appareil est associé via HTTPS et l’empreinte du certificat hôte a été vérifiée. Aucune base métier locale n’a été créée. Vérifiez l’approbation ci-dessous.',
+                              'هذا الجهاز محفوظ كجهاز تابع. لا يبدأ الاتصال تلقائياً عند تشغيل التطبيق؛ اضغط فحص حالة الاتصال عند الحاجة. لم تُنشأ قاعدة بيانات مستودع محلية.',
+                              'This device is saved as a client. It does not connect automatically when the app starts; press Check connection status when needed. No local warehouse database was created.',
+                              'Cet appareil est enregistré comme client. Il ne se connecte pas automatiquement au démarrage ; appuyez sur Vérifier la connexion lorsque nécessaire. Aucune base métier locale n’a été créée.',
                             ),
                           ),
                           const SizedBox(height: 8),
