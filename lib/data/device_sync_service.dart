@@ -783,7 +783,7 @@ class DeviceSyncService {
         final hostOrganization = organizationRows.isEmpty
             ? '' : (organizationRows.first['setting_value'] ?? '').toString().trim();
         String normalizeOrganization(String value) =>
-            value.trim().replaceAll(RegExp(r'\\s+'), ' ').toLowerCase();
+            value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
         if (hostOrganization.isEmpty ||
             normalizeOrganization(hostOrganization) != normalizeOrganization(organizationName)) {
           failures.add(nowAttempt);
