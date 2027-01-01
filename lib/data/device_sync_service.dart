@@ -742,6 +742,9 @@ class DeviceSyncService {
         final deviceId = (body['device_id'] ?? '').toString().trim();
         final label = (body['device_label'] ?? '').toString().trim();
         final role = (body['device_role'] ?? '').toString();
+        final organizationName = (body['organization_name'] ?? '').toString().trim();
+        final username = (body['username'] ?? '').toString().trim();
+        final password = (body['password'] ?? '').toString();
         if (expectedCode == null || _pairingExpiresAt == null ||
             DateTime.now().isAfter(_pairingExpiresAt!) || _failedPairingAttempts >= 10 ||
             suppliedCode.length != 6 ||
@@ -755,11 +758,68 @@ class DeviceSyncService {
           await _reply(request, HttpStatus.badRequest, {'error': 'Invalid device registration details'});
           return;
         }
+        final authKey = 'pair:${request.connectionInfo?.remoteAddress.address ?? 'unknown'}';
+        final nowAttempt = DateTime.now().toUtc();
+        final failures = (_employeeLoginFailures[authKey] ?? <DateTime>[])
+          .where((time) => nowAttempt.difference(time) < const Duration(minutes: 10))
+          .toList();
+        if (failures.length >= 5) {
+          _employeeLoginFailures[authKey] = failures;
+          await _reply(request, HttpStatus.tooManyRequests,
+            {'error': 'Too many pairing authentication attempts. Wait ten minutes and retry.'});
+          return;
+        }
+        if (organizationName.isEmpty || organizationName.length > 160 ||
+            username.isEmpty || username.length > 120 ||
+            password.isEmpty || password.length > 1024) {
+          await _reply(request, HttpStatus.badRequest,
+            {'error': 'Organization name, username, and password are required'});
+          return;
+        }
+        final db = await WmsDatabase.instance.database;
+        final organizationRows = await db.query('app_settings',
+          columns: ['setting_value'],
+          where: 'setting_key=?', whereArgs: ['company_name'], limit: 1);
+        final hostOrganization = organizationRows.isEmpty
+            ? '' : (organizationRows.first['setting_value'] ?? '').toString().trim();
+        String normalizeOrganization(String value) =>
+            value.trim().replaceAll(RegExp(r'\\s+'), ' ').toLowerCase();
+        if (hostOrganization.isEmpty ||
+            normalizeOrganization(hostOrganization) != normalizeOrganization(organizationName)) {
+          failures.add(nowAttempt);
+          _employeeLoginFailures[authKey] = failures;
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Organization name does not match the host'});
+          return;
+        }
+        final users = await db.query('users',
+          where: 'username=? AND is_active=1',
+          whereArgs: [username], limit: 1);
+        if (users.isEmpty) {
+          failures.add(nowAttempt);
+          _employeeLoginFailures[authKey] = failures;
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'Invalid username or password, or account disabled'});
+          return;
+        }
+        final employee = users.first;
+        final validPassword = await PasswordSecurity.verify(
+          password: password,
+          storedHash: employee['password_hash'] as String? ?? '',
+          storedSalt: employee['password_salt'] as String? ?? '',
+        );
+        if (!validPassword) {
+          failures.add(nowAttempt);
+          _employeeLoginFailures[authKey] = failures;
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'Invalid username or password, or account disabled'});
+          return;
+        }
+        _employeeLoginFailures.remove(authKey);
         if (_pairedDevicesThisSession >= 2) {
           await _reply(request, HttpStatus.forbidden, {'error': 'Pairing session has reached its two-device limit'});
           return;
         }
-        final db = await WmsDatabase.instance.database;
         final token = _randomHex(32);
         final now = DateTime.now().toUtc().toIso8601String();
         await db.insert('sync_devices', {
@@ -1624,6 +1684,8 @@ class DeviceSyncService {
     required String host, required String pairingCode,
     required String deviceLabel, required String deviceRole,
     required String certificateFingerprint,
+    required String organizationName, required String username,
+    required String password,
   }) async {
     final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
@@ -1642,6 +1704,8 @@ class DeviceSyncService {
       request.write(jsonEncode({
         'pairing_code': pairingCode.trim(), 'device_id': deviceId,
         'device_label': deviceLabel.trim(), 'device_role': deviceRole,
+        'organization_name': organizationName.trim(),
+        'username': username.trim(), 'password': password,
       }));
       final response = await request.close();
       final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
