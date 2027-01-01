@@ -16,9 +16,6 @@ class DeviceSyncScreen extends StatefulWidget {
 
 class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   final service = DeviceSyncService.instance;
-  final internetServerController = TextEditingController();
-  final internetPairingCodeController = TextEditingController();
-  final internetFingerprintController = TextEditingController();
   bool busy = false;
   String? pairingCode;
   List<String> addresses = [];
@@ -197,9 +194,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
 
   @override
   void dispose() {
-    internetServerController.dispose();
-    internetPairingCodeController.dispose();
-    internetFingerprintController.dispose();
     super.dispose();
   }
 
@@ -221,7 +215,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             value: hostConnectionMode,
             decoration: InputDecoration(labelText: tr('طريقة اتصال الهاتف الرئيسي','Main phone connection method','Méthode de connexion du téléphone principal')),
             items: [
-              for (final mode in ['hotspot','wifi','lan','internet'])
+              for (final mode in ['hotspot','wifi','lan'])
                 DropdownMenuItem(value: mode, child: Text(modeLabel(mode))),
             ],
             onChanged: (v) {
@@ -234,17 +228,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
               });
             },
           ),
-          if (hostConnectionMode == 'internet')
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                tr('اتصال الإنترنت يتم من خلال سيرفر خارجي آمن. أدخل عنوان السيرفر وبيانات الربط في نموذج الجهاز التابع؛ لا يمكن تشغيل اتصال إنترنت عام قبل تجهيز السيرفر.',
-                   'Internet access uses a secure external server. Enter the server address and pairing details on the client device; public Internet pairing remains unavailable until the server is deployed.',
-                   'La connexion Internet utilise un serveur externe sécurisé. Saisissez son adresse et les données d’association sur le client ; la connexion publique reste indisponible tant que le serveur n’est pas déployé.'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          if (hostConnectionMode != 'internet' && addresses.isNotEmpty)
+          if (addresses.isNotEmpty)
             DropdownButtonFormField<String>(
               value: selectedAddress,
               decoration: InputDecoration(labelText: tr('عنوان الشبكة لهذا الاتصال','Network address for this connection','Adresse réseau pour cette connexion')),
@@ -293,44 +277,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('ربط جهاز تابع بالمضيف','Connect a client device to the host','Connecter un appareil client à l’hôte'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           Text(tr('لربط هذا الجهاز، امسح رمز QR الظاهر على شاشة الجهاز المضيف. لا حاجة لنسخ أو إدخال كود الاتصال يدوياً.','To connect this device, scan the QR code shown on the host screen. No need to copy or type a connection code.','Pour connecter cet appareil, scannez le QR affiché sur l’écran de l’hôte. Aucun code à copier ou saisir manuellement.')),
-          if (hostConnectionMode == 'internet') ...[
-            TextField(
-              controller: internetServerController,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                labelText: tr('عنوان السيرفر (HTTPS URL)','Server address (HTTPS URL)','Adresse du serveur (URL HTTPS)'),
-                hintText: 'https://server.example.com:8787',
-              ),
-            ),
-            TextField(
-              controller: internetPairingCodeController,
-              decoration: InputDecoration(labelText: tr('رمز الربط','Pairing code','Code d’association')),
-            ),
-            TextField(
-              controller: internetFingerprintController,
-              decoration: InputDecoration(labelText: tr('بصمة شهادة السيرفر','Server certificate fingerprint','Empreinte du certificat serveur')),
-            ),
-            OutlinedButton.icon(
-              onPressed: busy ? null : () {
-                final server = internetServerController.text.trim();
-                final code = internetPairingCodeController.text.trim();
-                final fingerprint = internetFingerprintController.text.trim();
-                final uri = Uri.tryParse(server);
-                if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
-                    code.isEmpty || fingerprint.isEmpty) {
-                  setState(() => status = tr(
-                    'أدخل عنوان HTTPS صحيحاً ورمز الربط وبصمة شهادة السيرفر.',
-                    'Enter a valid HTTPS URL, pairing code, and server certificate fingerprint.',
-                    'Saisissez une URL HTTPS valide, le code et l’empreinte du certificat serveur.',
-                  ));
-                  return;
-                }
-                _pairClient('NWM5|internet|$server|$code|$fingerprint');
-              },
-              icon: const Icon(Icons.cloud_sync),
-              label: Text(tr('الاتصال بالسيرفر عبر الإنترنت','Connect to server over Internet','Se connecter au serveur via Internet')),
-            ),
-          ],
           OutlinedButton.icon(
             onPressed:busy ? null : _scanConnectionQr,
             icon:const Icon(Icons.qr_code_scanner),
