@@ -1229,7 +1229,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     }
     await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>Dialog(
       insetPadding:const EdgeInsets.all(10),
-      child:SafeArea(child:SizedBox(width:560,height:MediaQuery.of(ctx).size.height*.92,
+      child:SafeArea(child:SizedBox(width:MediaQuery.of(ctx).size.width*.96>920?920:MediaQuery.of(ctx).size.width*.96,height:MediaQuery.of(ctx).size.height*.94,
         child:StatefulBuilder(builder:(ctx,setLocal)=>Padding(padding:const EdgeInsets.all(10),child:Column(children:[
           Row(children:[Expanded(child:Text(sales?tr3('كاشير المبيعات','Sales cashier','Caisse de vente'):tr3('كاشير الصرف','Issue cashier','Caisse de sortie'),style:Theme.of(ctx).textTheme.titleLarge)),
             IconButton(onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close))]),
@@ -1330,7 +1330,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             ?Center(child:Text(tr3('لا توجد أصناف مطابقة للبحث','No matching products','Aucun produit correspondant')))
             :GridView.builder(
             padding:const EdgeInsets.symmetric(vertical:4),
-            gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:4,mainAxisExtent:58,crossAxisSpacing:3,mainAxisSpacing:3),
+            gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:118,mainAxisExtent:58,crossAxisSpacing:4,mainAxisSpacing:4),
             itemCount:visibleAvailable.length,itemBuilder:(ctx,i){
               final p=visibleAvailable[i];
               final selectedQty=basket.where((line)=>line['product_id']==p['id'])
@@ -1359,7 +1359,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             Text(tr3('الكمية','Quantity','Quantité')+': ',style:Theme.of(ctx).textTheme.titleSmall),
             Text(qty.isEmpty?'0':qty,style:Theme.of(ctx).textTheme.titleLarge?.copyWith(fontSize:18,fontWeight:FontWeight.bold)),
           ]),
-          SizedBox(height:142,child:Row(children:[
+          SizedBox(height:MediaQuery.of(ctx).size.height<700?112:142,child:Row(children:[
             Expanded(flex:3,child:GridView.count(
               crossAxisCount:4,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
               mainAxisSpacing:4,crossAxisSpacing:4,childAspectRatio:1.5,
@@ -1431,7 +1431,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           ])),
           Expanded(flex:2,child:ListView.builder(itemCount:basket.length,itemBuilder:(ctx,i){
             final l=basket[i];final total=(l['quantity'] as num)*(l['unit_price_minor'] as num)/1000;
-            return ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(l['product_name'].toString()),
+            return ListTile(dense:true,minVerticalPadding:0,visualDensity:const VisualDensity(horizontal:0,vertical:-3),contentPadding:EdgeInsets.zero,title:Text(l['product_name'].toString(),maxLines:1,overflow:TextOverflow.ellipsis),
               subtitle:Text(l['quantity'].toString()+' × '+l['unit_name'].toString()),
               trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(total.toStringAsFixed(minorDigits)),
                 IconButton(icon:const Icon(Icons.close),onPressed:()=>setLocal(()=>basket.removeAt(i)))]));
