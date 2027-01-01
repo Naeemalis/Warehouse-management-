@@ -23,7 +23,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   final internetServerController = TextEditingController();
   final internetPairingCodeController = TextEditingController();
   final internetFingerprintController = TextEditingController();
-  final connectionCodeController = TextEditingController();
   bool busy = false;
   String? pairingCode;
   List<String> addresses = [];
@@ -215,7 +214,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     internetServerController.dispose();
     internetPairingCodeController.dispose();
     internetFingerprintController.dispose();
-    connectionCodeController.dispose();
     super.dispose();
   }
 
@@ -308,7 +306,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('ربط جهاز تابع بالمضيف','Connect a client device to the host','Connecter un appareil client à l’hôte'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
-          Text(tr('يمكنك مسح QR من المضيف أو نسخ كود الاتصال منه ولصقه هنا. الإدخال اليدوي مدعوم للكمبيوتر والهاتف.','Scan the host QR or copy its connection code and paste it here. Manual entry works on both Windows and phones.','Scannez le QR de l’hôte ou copiez son code de connexion ici. La saisie manuelle fonctionne sur Windows et téléphone.')),
+          Text(tr('لربط هذا الجهاز، امسح رمز QR الظاهر على شاشة الجهاز المضيف. لا حاجة لنسخ أو إدخال كود الاتصال يدوياً.','To connect this device, scan the QR code shown on the host screen. No need to copy or type a connection code.','Pour connecter cet appareil, scannez le QR affiché sur l’écran de l’hôte. Aucun code à copier ou saisir manuellement.')),
           TextField(
             controller: organizationController,
             textInputAction: TextInputAction.next,
@@ -369,22 +367,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
               label: Text(tr('الاتصال بالسيرفر عبر الإنترنت','Connect to server over Internet','Se connecter au serveur via Internet')),
             ),
           ],
-          TextField(
-            controller: connectionCodeController,
-            minLines: 2,
-            maxLines: 4,
-            keyboardType: TextInputType.multiline,
-            decoration: InputDecoration(
-              labelText: tr('كود الاتصال الكامل من المضيف','Full connection code from host','Code de connexion complet de l’hôte'),
-              hintText: 'NWM5|wifi|https://192.168.1.10:8787|...|...',
-              helperText: tr('الصق الكود كما هو دون تعديل.','Paste the code exactly as copied.','Collez le code exactement tel qu’il a été copié.'),
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: busy ? null : () => _pairClient(connectionCodeController.text),
-            icon: const Icon(Icons.link),
-            label: Text(tr('الاتصال بالكود','Connect using code','Se connecter avec le code')),
-          ),
           OutlinedButton.icon(
             onPressed:busy ? null : _scanConnectionQr,
             icon:const Icon(Icons.qr_code_scanner),
