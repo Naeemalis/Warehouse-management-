@@ -1627,7 +1627,7 @@ class DeviceSyncService {
   }) async {
     final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.port != port ||
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || !uri.hasPort || uri.port < 1 || uri.port > 65535 ||
         uri.userInfo.isNotEmpty || uri.query.isNotEmpty || uri.fragment.isNotEmpty) {
       throw ArgumentError('A verified https:// host endpoint is required; cleartext HTTP is disabled.');
     }
