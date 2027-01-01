@@ -16,10 +16,6 @@ class DeviceSyncScreen extends StatefulWidget {
 
 class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   final service = DeviceSyncService.instance;
-  final labelController = TextEditingController();
-  final organizationController = TextEditingController();
-  final usernameController = TextEditingController();
-  final passwordController = TextEditingController();
   final internetServerController = TextEditingController();
   final internetPairingCodeController = TextEditingController();
   final internetFingerprintController = TextEditingController();
@@ -28,7 +24,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   List<String> addresses = [];
   List<Map<String,Object?>> devices = [];
   String status = '';
-  String deviceRole = 'cashier';
   String hostConnectionMode = 'hotspot';
   String? selectedAddress;
   String? hostFingerprint;
@@ -48,7 +43,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   @override
   void initState() {
     super.initState();
-    labelController.text = tr('هاتف الكاشير','Cashier phone','Téléphone caisse');
     _loadDevices();
     _loadHostTls();
   }
@@ -138,12 +132,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       await service.registerWithHost(
         host: host,
         pairingCode: pairingCode,
-        deviceLabel: labelController.text,
-        deviceRole: deviceRole,
+        deviceLabel: tr('جهاز تابع','Client device','Appareil client'),
+        deviceRole: 'cashier',
         certificateFingerprint: fingerprint,
-        organizationName: organizationController.text,
-        username: usernameController.text,
-        password: passwordController.text,
       );
       if (mounted) setState(() => status = tr(
         'تم تسجيل الهاتف. ينتظر موافقة المدير من الهاتف الرئيسي.',
@@ -153,7 +144,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     } catch (error) {
       if (mounted) setState(() => status = error.toString());
     } finally {
-      passwordController.clear();
       if (mounted) setState(() => busy = false);
     }
   }
@@ -207,10 +197,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
 
   @override
   void dispose() {
-    labelController.dispose();
-    organizationController.dispose();
-    usernameController.dispose();
-    passwordController.dispose();
     internetServerController.dispose();
     internetPairingCodeController.dispose();
     internetFingerprintController.dispose();
@@ -307,28 +293,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('ربط جهاز تابع بالمضيف','Connect a client device to the host','Connecter un appareil client à l’hôte'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           Text(tr('لربط هذا الجهاز، امسح رمز QR الظاهر على شاشة الجهاز المضيف. لا حاجة لنسخ أو إدخال كود الاتصال يدوياً.','To connect this device, scan the QR code shown on the host screen. No need to copy or type a connection code.','Pour connecter cet appareil, scannez le QR affiché sur l’écran de l’hôte. Aucun code à copier ou saisir manuellement.')),
-          TextField(
-            controller: organizationController,
-            textInputAction: TextInputAction.next,
-            decoration: InputDecoration(
-              labelText: tr('اسم المؤسسة','Organization name','Nom de l’organisation'),
-              helperText: tr('يجب أن يطابق الاسم المسجل في الجهاز المضيف.','Must match the name configured on the host.','Doit correspondre au nom configuré sur l’hôte.'),
-            ),
-          ),
-          TextField(
-            controller: usernameController,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.username],
-            decoration: InputDecoration(labelText: tr('اسم مستخدم موجود على المضيف','Host employee username','Nom d’utilisateur sur l’hôte')),
-          ),
-          TextField(
-            controller: passwordController,
-            obscureText: true,
-            textInputAction: TextInputAction.done,
-            autofillHints: const [AutofillHints.password],
-            decoration: InputDecoration(labelText: tr('كلمة مرور المستخدم','Employee password','Mot de passe employé')),
-          ),
-          const SizedBox(height: 8),
           if (hostConnectionMode == 'internet') ...[
             TextField(
               controller: internetServerController,
@@ -371,16 +335,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onPressed:busy ? null : _scanConnectionQr,
             icon:const Icon(Icons.qr_code_scanner),
             label:Text(tr('مسح QR للاتصال','Scan QR to connect','Scanner le QR pour se connecter')),
-          ),
-          TextField(controller:labelController,decoration:InputDecoration(labelText:tr('اسم الهاتف','Phone label','Nom du téléphone'))),
-          DropdownButtonFormField<String>(
-            value:deviceRole,
-            decoration:InputDecoration(labelText:tr('وظيفة الهاتف','Phone role','Rôle du téléphone')),
-            items:[
-              DropdownMenuItem(value:'cashier',child:Text(tr('الكاشير / المبيعات','Cashier / Sales','Caisse / Ventes'))),
-              DropdownMenuItem(value:'inventory',child:Text(tr('المخزون / الاستلام والجرد','Inventory / Receiving & stocktake','Stock / Réception et inventaire'))),
-            ],
-            onChanged:(v)=>setState(()=>deviceRole=v??'cashier'),
           ),
           OutlinedButton(onPressed:busy?null:_checkStatus,child:Text(tr('فحص حالة الموافقة','Check approval status','Vérifier l’approbation'))),
           OutlinedButton.icon(
