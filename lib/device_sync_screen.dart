@@ -17,6 +17,9 @@ class DeviceSyncScreen extends StatefulWidget {
 class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   final service = DeviceSyncService.instance;
   final labelController = TextEditingController();
+  final organizationController = TextEditingController();
+  final usernameController = TextEditingController();
+  final passwordController = TextEditingController();
   final internetServerController = TextEditingController();
   final internetPairingCodeController = TextEditingController();
   final internetFingerprintController = TextEditingController();
@@ -139,6 +142,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
         deviceLabel: labelController.text,
         deviceRole: deviceRole,
         certificateFingerprint: fingerprint,
+        organizationName: organizationController.text,
+        username: usernameController.text,
+        password: passwordController.text,
       );
       if (mounted) setState(() => status = tr(
         'تم تسجيل الهاتف. ينتظر موافقة المدير من الهاتف الرئيسي.',
@@ -147,7 +153,10 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       ));
     } catch (error) {
       if (mounted) setState(() => status = error.toString());
-    } finally { if (mounted) setState(() => busy = false); }
+    } finally {
+      passwordController.clear();
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _checkStatus() async {
@@ -200,6 +209,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   @override
   void dispose() {
     labelController.dispose();
+    organizationController.dispose();
+    usernameController.dispose();
+    passwordController.dispose();
     internetServerController.dispose();
     internetPairingCodeController.dispose();
     internetFingerprintController.dispose();
@@ -297,6 +309,28 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
           Text(tr('ربط جهاز تابع بالمضيف','Connect a client device to the host','Connecter un appareil client à l’hôte'),style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:8),
           Text(tr('يمكنك مسح QR من المضيف أو نسخ كود الاتصال منه ولصقه هنا. الإدخال اليدوي مدعوم للكمبيوتر والهاتف.','Scan the host QR or copy its connection code and paste it here. Manual entry works on both Windows and phones.','Scannez le QR de l’hôte ou copiez son code de connexion ici. La saisie manuelle fonctionne sur Windows et téléphone.')),
+          TextField(
+            controller: organizationController,
+            textInputAction: TextInputAction.next,
+            decoration: InputDecoration(
+              labelText: tr('اسم المؤسسة','Organization name','Nom de l’organisation'),
+              helperText: tr('يجب أن يطابق الاسم المسجل في الجهاز المضيف.','Must match the name configured on the host.','Doit correspondre au nom configuré sur l’hôte.'),
+            ),
+          ),
+          TextField(
+            controller: usernameController,
+            textInputAction: TextInputAction.next,
+            autofillHints: const [AutofillHints.username],
+            decoration: InputDecoration(labelText: tr('اسم مستخدم موجود على المضيف','Host employee username','Nom d’utilisateur sur l’hôte')),
+          ),
+          TextField(
+            controller: passwordController,
+            obscureText: true,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.password],
+            decoration: InputDecoration(labelText: tr('كلمة مرور المستخدم','Employee password','Mot de passe employé')),
+          ),
+          const SizedBox(height: 8),
           if (hostConnectionMode == 'internet') ...[
             TextField(
               controller: internetServerController,
