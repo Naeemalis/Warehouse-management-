@@ -740,8 +740,12 @@ class DeviceSyncService {
         final suppliedCode = (body['pairing_code'] ?? '').toString();
         final expectedCode = await _storage.read(key: 'wms_sync_pairing_code');
         final deviceId = (body['device_id'] ?? '').toString().trim();
-        final label = (body['device_label'] ?? '').toString().trim();
-        final role = (body['device_role'] ?? '').toString();
+        // Device identity and initial role are assigned by the host.
+        // The administrator selects the final role when approving the device.
+        final label = 'Client device ' + deviceId.substring(
+          deviceId.length > 8 ? deviceId.length - 8 : 0,
+        );
+        const role = 'cashier';
         if (expectedCode == null || _pairingExpiresAt == null ||
             DateTime.now().isAfter(_pairingExpiresAt!) || _failedPairingAttempts >= 10 ||
             suppliedCode.length != 6 ||
@@ -750,8 +754,7 @@ class DeviceSyncService {
           await _reply(request, HttpStatus.unauthorized, {'error': 'Invalid or expired pairing code'});
           return;
         }
-        if (deviceId.length < 16 || deviceId.length > 96 || label.isEmpty ||
-            label.length > 80 || !{'cashier','inventory'}.contains(role)) {
+        if (deviceId.length < 16 || deviceId.length > 96) {
           await _reply(request, HttpStatus.badRequest, {'error': 'Invalid device registration details'});
           return;
         }
@@ -1622,7 +1625,6 @@ class DeviceSyncService {
 
   Future<Map<String,Object?>> registerWithHost({
     required String host, required String pairingCode,
-    required String deviceLabel, required String deviceRole,
     required String certificateFingerprint,
   }) async {
     final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
@@ -1632,8 +1634,6 @@ class DeviceSyncService {
       throw ArgumentError('A verified https:// host endpoint is required; cleartext HTTP is disabled.');
     }
     final pin = DeviceTlsFingerprint.normalize(certificateFingerprint);
-    if (!{'cashier','inventory'}.contains(deviceRole)) throw ArgumentError('Invalid device role');
-    if (deviceLabel.trim().isEmpty) throw ArgumentError('Device label is required');
     final deviceId = await _storage.read(key: 'wms_sync_device_id') ?? ('wms-' + _randomHex(24));
     final client = _newPinnedLocalClient(pin);
     try {
@@ -1641,7 +1641,6 @@ class DeviceSyncService {
       request.headers.contentType = ContentType.json;
       request.write(jsonEncode({
         'pairing_code': pairingCode.trim(), 'device_id': deviceId,
-        'device_label': deviceLabel.trim(), 'device_role': deviceRole,
       }));
       final response = await request.close();
       final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
@@ -1659,7 +1658,12 @@ class DeviceSyncService {
       await _storage.write(key: _clientFingerprintKey, value: pin);
       await _storage.write(key: 'wms_sync_device_id', value: deviceId);
       await _storage.write(key: 'wms_sync_device_token', value: deviceToken);
-      await _storage.write(key: 'wms_sync_device_label', value: deviceLabel.trim());
+      await _storage.write(
+        key: 'wms_sync_device_label',
+        value: 'Client device ' + deviceId.substring(
+          deviceId.length > 8 ? deviceId.length - 8 : 0,
+        ),
+      );
       return {'status': payload['status'], 'device_id': deviceId};
     } finally {
       client.close(force: true);
