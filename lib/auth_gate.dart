@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'data/access_control.dart';
 import 'data/password_security.dart';
 import 'data/wms_database.dart';
+import 'data/device_sync_service.dart';
 
 typedef AuthenticatedHomeBuilder = Widget Function(
   Map<String, Object?> user,
@@ -14,11 +15,13 @@ class AuthGate extends StatefulWidget {
     required this.language,
     required this.onLanguage,
     required this.homeBuilder,
+    this.isPairedClient = false,
   });
 
   final String language;
   final ValueChanged<String> onLanguage;
   final AuthenticatedHomeBuilder homeBuilder;
+  final bool isPairedClient;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -47,8 +50,10 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _restore() async {
     try {
-      final restored = await db.restoreUserSession();
-      final anyUsers = await db.hasAnyUsers();
+      final restored = widget.isPairedClient
+          ? await DeviceSyncService.instance.restoreHostEmployeeSession()
+          : await db.restoreUserSession();
+      final anyUsers = widget.isPairedClient ? true : await db.hasAnyUsers();
       if (!mounted) return;
       setState(() {
         user = restored;
@@ -58,7 +63,12 @@ class _AuthGateState extends State<AuthGate> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        error = e.toString();
+        final message = e.toString();
+        error = widget.isPairedClient &&
+                message.contains('No active host employee session')
+            ? null
+            : message;
+        hasUsers = widget.isPairedClient ? true : hasUsers;
         loading = false;
       });
     }
@@ -68,10 +78,15 @@ class _AuthGateState extends State<AuthGate> {
     if (busy) return;
     setState(() { busy = true; error = null; });
     try {
-      final result = await db.authenticateUser(
-        username: username.text,
-        password: password.text,
-      );
+      final result = widget.isPairedClient
+          ? await DeviceSyncService.instance.authenticateEmployeeWithHost(
+              username: username.text,
+              password: password.text,
+            )
+          : await db.authenticateUser(
+              username: username.text,
+              password: password.text,
+            );
       if (result == null) {
         setState(() => error = tr(
           'اسم المستخدم أو كلمة المرور غير صحيحة، أو الحساب معطل.',
@@ -126,7 +141,11 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   Future<void> _logout() async {
-    await db.logoutUser();
+    if (widget.isPairedClient) {
+      await DeviceSyncService.instance.logoutEmployeeFromHost();
+    } else {
+      await db.logoutUser();
+    }
     if (mounted) setState(() {
       user = null;
       hasUsers = true;
@@ -153,7 +172,42 @@ class _AuthGateState extends State<AuthGate> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final activeUser = user;
-    if (activeUser != null) return widget.homeBuilder(activeUser, _logout);
+    if (activeUser != null) {
+      if (widget.isPairedClient) {
+        return Directionality(
+          textDirection: widget.language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+          child: Scaffold(
+            appBar: AppBar(title: const Text('NaeemSoft WMS')),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.verified_user_outlined, size: 52),
+                    const SizedBox(height: 16),
+                    Text(tr(
+                      'تم التحقق من حساب الموظف لدى المضيف بنجاح.',
+                      'Employee account verified by the host.',
+                      'Compte employé vérifié par l’hôte.',
+                    ), textAlign: TextAlign.center),
+                    const SizedBox(height: 8),
+                    Text(tr(
+                      'لن تُفتح واجهات العمليات قبل اكتمال تحويلها للعمل مباشرة عبر المضيف؛ حفاظاً على قاعدة البيانات المعتمدة ومنع الكتابة المحلية.',
+                      'Warehouse screens remain locked until all operations use the host directly. This prevents writes to a separate local database.',
+                      'Les écrans restent verrouillés jusqu’à ce que toutes les opérations utilisent directement l’hôte.',
+                    ), textAlign: TextAlign.center),
+                    const SizedBox(height: 20),
+                    OutlinedButton(onPressed: _logout, child: Text(tr('تسجيل الخروج','Sign out','Se déconnecter'))),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      return widget.homeBuilder(activeUser, _logout);
+    }
 
     final title = hasUsers
         ? tr('تسجيل الدخول إلى نعيم سوفت', 'Sign in to NaeemSoft', 'Connexion à NaeemSoft')
