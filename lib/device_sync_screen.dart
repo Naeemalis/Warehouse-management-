@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'data/device_sync_service.dart';
@@ -254,19 +253,14 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
                     QrImageView(data: connectionCode, size: 230, backgroundColor: Colors.white),
                     const SizedBox(height: 8),
                     SelectableText('https://' + selectedAddress! + ':' + service.listeningPort.toString(), textAlign: TextAlign.center),
-                    IconButton(
-                      tooltip: tr('نسخ كود الاتصال','Copy connection code','Copier le code'),
-                      onPressed: () => Clipboard.setData(ClipboardData(text: connectionCode)),
-                      icon: const Icon(Icons.copy),
-                    ),
                   ]),
                 ));
               }),
             ],
             Text(tr(
-              'على كل هاتف تابع: الصق كود الاتصال كاملًا في الخانة أدناه. يجب أن تكون الهواتف على الشبكة المحلية نفسها أثناء الربط.',
-              'On each client phone, paste the complete connection code below. Phones must be on the same local network while pairing.',
-              'Sur chaque téléphone client, collez le code complet ci-dessous. Les téléphones doivent être sur le même réseau local pendant l’association.',
+              'امسح رمز QR من كل هاتف تابع باستخدام الكاميرا. يجب أن تكون الأجهزة على الشبكة نفسها أثناء الربط.',
+              'Scan this QR from each client phone using its camera. All devices must be on the same network while pairing.',
+              'Scannez ce QR depuis chaque téléphone client avec sa caméra. Tous les appareils doivent être sur le même réseau pendant l’association.',
             )),
             OutlinedButton(onPressed:busy?null:_stopHost,child:Text(tr('إيقاف الخادم','Stop host','Arrêter le serveur'))),
           ],
