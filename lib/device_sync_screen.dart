@@ -258,14 +258,14 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             Text(tr('امسح صورة QR من الهاتفين الآخرين للاتصال','Scan this QR image from the other two phones to connect','Scannez cette image QR depuis les deux autres téléphones pour vous connecter')),
             if (hostConnectionMode != 'internet' && selectedAddress != null) ...[
               Builder(builder: (context) {
-                final connectionCode = 'NWM5|' + hostConnectionMode + '|https://' + selectedAddress! + ':8787|' + pairingCode! + '|' + hostFingerprint!;
+                final connectionCode = 'NWM5|' + hostConnectionMode + '|https://' + selectedAddress! + ':' + service.listeningPort.toString() + '|' + pairingCode! + '|' + hostFingerprint!;
                 return Center(child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Column(children: [
                     Text(modeLabel(hostConnectionMode), style: Theme.of(context).textTheme.titleMedium),
                     QrImageView(data: connectionCode, size: 230, backgroundColor: Colors.white),
                     const SizedBox(height: 8),
-                    SelectableText('https://' + selectedAddress! + ':8787', textAlign: TextAlign.center),
+                    SelectableText('https://' + selectedAddress! + ':' + service.listeningPort.toString(), textAlign: TextAlign.center),
                     IconButton(
                       tooltip: tr('نسخ كود الاتصال','Copy connection code','Copier le code'),
                       onPressed: () => Clipboard.setData(ClipboardData(text: connectionCode)),
