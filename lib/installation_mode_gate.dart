@@ -45,9 +45,7 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
   @override
   void initState() {
     super.initState();
-    _clientSelected = widget.isPairedClient;
     _pairedClient = widget.isPairedClient;
-    _deviceLabel.text = widget.language == 'ar' ? 'هاتف تابع' : 'Client device';
     if (_pairedClient) {
       _clientStatus = tr(
         'لم يبدأ الاتصال بعد. اضغط «فحص حالة الاتصال» عند رغبتك.',
@@ -242,7 +240,7 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
 
   @override
   Widget build(BuildContext context) {
-    if ((widget.hasExistingDatabase && !widget.isPairedClient) || _hostSelected) {
+    if (widget.hasExistingDatabase || widget.isPairedClient || _hostSelected) {
       return widget.child;
     }
 
@@ -291,163 +289,6 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
                           'Créer un compte pour la première fois – base de données séparée sur cet appareil (hôte)',
                         )),
                       ),
-                      if (_clientSelected) ...[
-                        const SizedBox(height: 14),
-                        Text(
-                          tr(
-                            'هذا الجهاز تابع: لا تُدخل اسم المنشأة أو الدولة أو العملة، ولا تُنشئ حساب مسؤول أو قاعدة مخزون مستقلة. سيستقبل هذه البيانات من الجهاز المضيف بعد إتمام الربط.',
-                            'This is a client device: do not enter an organization name, country, or currency, and do not create an administrator account or a separate stock database. These settings will be received from the host after pairing.',
-                            'Cet appareil est un client : ne saisissez ni nom d’organisation, ni pays, ni devise, et ne créez ni compte administrateur ni base de stock séparée. Ces paramètres seront reçus de l’hôte après l’association.',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          tr(
-                            'يمكن استخدام حساب الموظف نفسه من أكثر من جهاز معتمد؛ لكل جهاز جلسة مستقلة، بينما تبقى هوية المستخدم والصلاحيات والبيانات على المضيف.',
-                            'The same employee account can be used on multiple approved devices. Each device has its own session, while employee identity, permissions, and business data remain on the host.',
-                            'Le même compte employé peut être utilisé sur plusieurs appareils approuvés. Chaque appareil possède sa propre session, tandis que l’identité, les autorisations et les données restent sur l’hôte.',
-                          ),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 10),
-                        if (!_pairedClient) ...[
-                          TextField(
-                            controller: _deviceLabel,
-                            decoration: InputDecoration(
-                              labelText: tr('اسم هذا الجهاز','This device name','Nom de cet appareil'),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          DropdownButtonFormField<String>(
-                            value: _deviceRole,
-                            decoration: InputDecoration(
-                              labelText: tr('وظيفة الجهاز','Device role','Rôle de l’appareil'),
-                            ),
-                            items: [
-                              DropdownMenuItem(
-                                value: 'cashier',
-                                child: Text(tr('الكاشير / المبيعات','Cashier / sales','Caisse / ventes')),
-                              ),
-                              DropdownMenuItem(
-                                value: 'inventory',
-                                child: Text(tr('المخزون / الاستلام والجرد','Inventory / receiving and stocktake','Stock / réception et inventaire')),
-                              ),
-                            ],
-                            onChanged: _startingHost ? null : (value) {
-                              if (value != null) setState(() => _deviceRole = value);
-                            },
-                          ),
-                          const SizedBox(height: 10),
-                          FilledButton.icon(
-                            onPressed: _startingHost ? null : _scanHostQr,
-                            icon: const Icon(Icons.qr_code_scanner),
-                            label: Text(tr('مسح QR الآمن للمضيف','Scan secure host QR','Scanner le QR sécurisé de l’hôte')),
-                          ),
-                          TextButton(
-                            onPressed: _startingHost ? null : () => setState(() {
-                              _clientSelected = false;
-                              _error = null;
-                            }),
-                            child: Text(tr('العودة إلى الاختيار','Back to selection','Retour au choix')),
-                          ),
-                        ] else ...[
-                          Text(
-                            tr(
-                              'هذا الجهاز محفوظ كجهاز تابع. لا يبدأ الاتصال تلقائياً عند تشغيل التطبيق؛ اضغط فحص حالة الاتصال عند الحاجة. لم تُنشأ قاعدة بيانات مستودع محلية.',
-                              'This device is saved as a client. It does not connect automatically when the app starts; press Check connection status when needed. No local warehouse database was created.',
-                              'Cet appareil est enregistré comme client. Il ne se connecte pas automatiquement au démarrage ; appuyez sur Vérifier la connexion lorsque nécessaire. Aucune base métier locale n’a été créée.',
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          if (_clientStatus != null)
-                            SelectableText(
-                              tr('حالة الجهاز: ','Device status: ','État de l’appareil : ') + _clientStatus!,
-                            ),
-                          OutlinedButton.icon(
-                            onPressed: _startingHost ? null : _checkPairedClientStatus,
-                            icon: const Icon(Icons.refresh),
-                            label: Text(tr('فحص حالة الاتصال والاعتماد','Check connection and approval','Vérifier la connexion et l’approbation')),
-                          ),
-                          if (_clientIsApproved && _hostEmployee == null) ...[
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _employeeUsername,
-                              textInputAction: TextInputAction.next,
-                              autofillHints: const [AutofillHints.username],
-                              decoration: InputDecoration(
-                                labelText: tr('اسم المستخدم','Username','Nom d’utilisateur'),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: _employeePassword,
-                              obscureText: true,
-                              textInputAction: TextInputAction.done,
-                              autofillHints: const [AutofillHints.password],
-                              onSubmitted: (_) => _loginEmployee(),
-                              decoration: InputDecoration(
-                                labelText: tr('كلمة المرور','Password','Mot de passe'),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            FilledButton.icon(
-                              onPressed: (_startingHost || _employeeBusy)
-                                  ? null : _loginEmployee,
-                              icon: const Icon(Icons.login),
-                              label: Text(tr(
-                                'الدخول بحساب الموظف الموجود على المضيف',
-                                'Sign in with an employee account on the host',
-                                'Se connecter avec un compte employé de l’hôte',
-                              )),
-                            ),
-                          ],
-                          if (_hostEmployee != null) ...[
-                            const SizedBox(height: 12),
-                            ListTile(
-                              leading: const Icon(Icons.verified_user_outlined),
-                              title: Text(_hostEmployee!['full_name']?.toString() ?? ''),
-                              subtitle: Text(_hostEmployee!['username']?.toString() ?? ''),
-                              contentPadding: EdgeInsets.zero,
-                            ),
-                            const SizedBox(height: 12),
-                            if (_runtimeBootstrap != null) ...[
-                              _buildHostRuntimeSummary(context),
-                              const SizedBox(height: 12),
-                            ],
-                            SizedBox(
-                              height: 520,
-                              child: RemoteWarehouseWorkspace(
-                                language: widget.language,
-                                employee: _hostEmployee!,
-                                bootstrap: _runtimeBootstrap ?? const <String,Object?>{},
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: _employeeBusy ? null : _logoutEmployee,
-                              icon: const Icon(Icons.logout),
-                              label: Text(tr('تسجيل خروج الموظف','Sign out employee','Déconnexion employé')),
-                            ),
-                          ],
-                          if (!_clientIsApproved)
-                            Text(
-                              tr(
-                                'بانتظار اعتماد المسؤول لهذا الجهاز من المضيف.',
-                                'Waiting for the administrator to approve this device on the host.',
-                                'En attente de l’approbation de cet appareil par l’administrateur sur l’hôte.',
-                              ),
-                              style: TextStyle(color: Theme.of(context).colorScheme.error),
-                            ),
-                          const SizedBox(height: 8),
-                          Text(
-                            tr(
-                              'المنتجات وأرصدة المخزون وسجل المستندات وقوائم العملاء والموردين تُقرأ من المضيف وفق صلاحيات الموظف. إنشاء المستندات والدفعات وكشوف الحساب والصندوق تبقى مغلقة حتى تنفيذها واختبارها.',
-                              'Products, inventory balances, document history, and customer/supplier lists are read from the host according to employee permissions. Document creation, payments, statements, and cashbox remain disabled until their authorization and workflows are implemented and tested.',
-                              'Les produits, les soldes de stock, l’historique des documents et les listes de clients/fournisseurs sont lus depuis l’hôte selon les autorisations de l’employé. La création de documents, les paiements, les relevés et la caisse restent désactivés jusqu’à leur mise en œuvre et leurs tests.',
-                            ),
-                            style: TextStyle(color: Theme.of(context).colorScheme.error),
-                          ),
-                        ],
-                      ],
                       if (_startingHost) ...[
                         const SizedBox(height: 14),
                         const Center(child: CircularProgressIndicator()),
