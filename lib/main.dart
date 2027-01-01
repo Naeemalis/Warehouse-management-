@@ -687,6 +687,7 @@ class _NaeemWmsAppState extends State<NaeemWmsApp> {
         child: AuthGate(
           language: locale.languageCode,
           onLanguage: _changeLanguage,
+          isPairedClient: widget.isPairedClient,
           homeBuilder: (user, onLogout) => FirstRunSetupGate(
             language: locale.languageCode,
             onLanguage: _changeLanguage,
