@@ -266,6 +266,16 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             ],
             onChanged: (v) {\n              if (v == null) return;\n              setState(() => hostConnectionMode = v);\n              if (v == 'hotspot' || v == 'wifi') _openConnectionSettings(v);\n            },
           ),
+          if (hostConnectionMode == 'hotspot' || hostConnectionMode == 'wifi')
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => _openConnectionSettings(hostConnectionMode),
+              icon: Icon(hostConnectionMode == 'hotspot'
+                  ? Icons.wifi_tethering
+                  : Icons.wifi),
+              label: Text(hostConnectionMode == 'hotspot'
+                  ? tr('فتح إعدادات نقطة الوصول','Open hotspot settings','Ouvrir les paramètres du point d’accès')
+                  : tr('فتح إعدادات Wi-Fi','Open Wi-Fi settings','Ouvrir les paramètres Wi-Fi')),
+            ),
           if (hostConnectionMode == 'internet')
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
