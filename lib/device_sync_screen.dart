@@ -228,7 +228,15 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
               for (final mode in ['hotspot','wifi','lan','internet'])
                 DropdownMenuItem(value: mode, child: Text(modeLabel(mode))),
             ],
-            onChanged: (v) {\n              if (v == null) return;\n              setState(() {\n                hostConnectionMode = v;\n                pairingCode = null;\n                addresses = [];\n                selectedAddress = null;\n              });\n            },
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() {
+                hostConnectionMode = v;
+                pairingCode = null;
+                addresses = [];
+                selectedAddress = null;
+              });
+            },
           ),
           if (hostConnectionMode == 'internet')
             Padding(
