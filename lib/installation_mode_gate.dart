@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'data/daily_backup_service.dart';
 import 'data/device_sync_service.dart';
@@ -34,13 +33,11 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
   bool _hostSelected = false;
   bool _clientSelected = false;
   bool _pairedClient = false;
-  String _deviceRole = 'cashier';
   String? _clientStatus;
   bool _clientIsApproved = false;
   bool _employeeBusy = false;
   Map<String,Object?>? _hostEmployee;
   Map<String,Object?>? _runtimeBootstrap;
-  final TextEditingController _deviceLabel = TextEditingController();
   final TextEditingController _employeeUsername = TextEditingController();
   final TextEditingController _employeePassword = TextEditingController();
   String? _error;
@@ -62,76 +59,6 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
 
   String tr(String ar, String en, String fr) =>
       widget.language == 'ar' ? ar : (widget.language == 'fr' ? fr : en);
-
-  Future<void> _scanHostQr() async {
-    final scanned = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(tr(
-          'امسح رمز QR من الجهاز المضيف',
-          'Scan the QR code from the host device',
-          'Scannez le QR code de l’appareil hôte',
-        )),
-        content: SizedBox(
-          width: 300,
-          height: 320,
-          child: MobileScanner(
-            onDetect: (capture) {
-              for (final barcode in capture.barcodes) {
-                final value = barcode.rawValue;
-                if (value != null && value.startsWith('NWM5|')) {
-                  Navigator.of(dialogContext).pop(value);
-                  break;
-                }
-              }
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(tr('إلغاء', 'Cancel', 'Annuler')),
-          ),
-        ],
-      ),
-    );
-    if (scanned != null && mounted) {
-      await _pairClient(scanned);
-    }
-  }
-
-  Future<void> _pairClient(String scannedCode) async {
-    if (_startingHost || _pairedClient) return;
-    setState(() {
-      _startingHost = true;
-      _error = null;
-      _clientStatus = null;
-    });
-    try {
-      final parts = scannedCode.trim().split('|');
-      if (parts.length != 5 || parts[0] != 'NWM5') {
-        throw const FormatException('Invalid or outdated host QR invitation');
-      }
-      final result = await DeviceSyncService.instance.registerWithHost(
-        host: parts[2],
-        pairingCode: parts[3],
-        deviceLabel: _deviceLabel.text.trim(),
-        deviceRole: _deviceRole,
-        certificateFingerprint: parts[4],
-      );
-      if (mounted) {
-        setState(() {
-          _pairedClient = true;
-          _clientSelected = true;
-          _clientStatus = result['status']?.toString() ?? 'pending';
-        });
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _startingHost = false);
-    }
-  }
 
   Future<void> _checkPairedClientStatus() async {
     if (!_pairedClient || _startingHost) return;
@@ -308,7 +235,6 @@ class _InstallationModeGateState extends State<InstallationModeGate> {
 
   @override
   void dispose() {
-    _deviceLabel.dispose();
     _employeeUsername.dispose();
     _employeePassword.dispose();
     super.dispose();
