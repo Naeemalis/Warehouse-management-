@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -62,6 +64,40 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
     try {
       final fingerprint = await service.hostCertificateFingerprint();
       if (mounted) setState(() => hostFingerprint = fingerprint);
+    } catch (error) {
+      if (mounted) setState(() => status = error.toString());
+    }
+  }
+
+  Future<void> _openConnectionSettings(String mode) async {
+    try {
+      if (Platform.isAndroid) {
+        final action = mode == 'hotspot'
+            ? 'android.settings.TETHER_SETTINGS'
+            : 'android.settings.WIFI_SETTINGS';
+        await AndroidIntent(action: action).launch();
+      } else if (Platform.isWindows) {
+        final page = mode == 'hotspot'
+            ? 'ms-settings:network-mobilehotspot'
+            : 'ms-settings:network-wifi';
+        await Process.run('cmd', ['/c', 'start', '', page]);
+      } else {
+        throw UnsupportedError('Opening network settings is supported on Android and Windows.');
+      }
+      if (!mounted) return;
+      setState(() {
+        status = tr(
+          mode == 'hotspot'
+              ? 'افتح إعداد نقطة الاتصال وشغّلها، ثم ارجع إلى التطبيق واضغط تشغيل الخادم.'
+              : 'افتح إعدادات Wi-Fi وشغّل الشبكة واتصل بها، ثم ارجع إلى التطبيق واضغط تشغيل الخادم.',
+          mode == 'hotspot'
+              ? 'Turn on the hotspot in system settings, return to this app, then start the host.'
+              : 'Enable Wi-Fi and connect to the network in system settings, return to this app, then start the host.',
+          mode == 'hotspot'
+              ? 'Activez le point d’accès dans les paramètres, revenez à l’application puis démarrez l’hôte.'
+              : 'Activez le Wi-Fi et connectez-vous au réseau, revenez à l’application puis démarrez l’hôte.',
+        );
+      });
     } catch (error) {
       if (mounted) setState(() => status = error.toString());
     }
@@ -228,7 +264,7 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
               for (final mode in ['hotspot','wifi','lan','internet'])
                 DropdownMenuItem(value: mode, child: Text(modeLabel(mode))),
             ],
-            onChanged: (v) => setState(() => hostConnectionMode = v ?? 'hotspot'),
+            onChanged: (v) {\n              if (v == null) return;\n              setState(() => hostConnectionMode = v);\n              if (v == 'hotspot' || v == 'wifi') _openConnectionSettings(v);\n            },
           ),
           if (hostConnectionMode == 'internet')
             Padding(
