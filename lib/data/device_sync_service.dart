@@ -13,7 +13,10 @@ import 'wms_database.dart';
 class DeviceSyncService {
   DeviceSyncService._();
   static final DeviceSyncService instance = DeviceSyncService._();
-  static const int port = 8787;
+  static const int preferredPort = 8787;
+  static const int firstFallbackPort = 8788;
+  static const int lastFallbackPort = 8797;
+  int get listeningPort => _server?.port ?? preferredPort;
   static const _storage = FlutterSecureStorage();
   static const _hostCertificateKey = 'wms_tls_host_certificate_pem_v1';
   static const _hostPrivateKeyKey = 'wms_tls_host_private_key_pem_v1';
@@ -68,7 +71,7 @@ class DeviceSyncService {
         final start = certificate.startValidity.toUtc();
         final end = certificate.endValidity.toUtc();
         if (now.isBefore(start) || now.isAfter(end) ||
-            host.isEmpty || peerPort != port) {
+            host.isEmpty || peerPort < 1 || peerPort > 65535) {
           return false;
         }
         return DeviceTlsFingerprint.matchesDer(certificate.der, normalizedPin);
@@ -110,13 +113,12 @@ class DeviceSyncService {
     if (uri == null ||
         uri.scheme != 'https' ||
         uri.host.isEmpty ||
-        uri.port != port ||
+        !uri.hasPort || uri.port < 1 || uri.port > 65535 ||
         uri.userInfo.isNotEmpty ||
         uri.query.isNotEmpty ||
         uri.fragment.isNotEmpty) {
       throw StateError(
-        'Host must be a valid https:// endpoint on port $port. '
-        'Other ports are not accepted. HTTP is disabled.',
+        'Host must be a valid HTTPS endpoint with an explicit valid port. HTTP is disabled.',
       );
     }
     return uri;
@@ -271,12 +273,36 @@ class DeviceSyncService {
         {'state_key': 'replica_mode', 'state_value': 'host'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-      _server = await HttpServer.bindSecure(
-        InternetAddress.anyIPv4,
-        port,
-        tlsContext,
-        shared: false,
-      );
+      // Prefer 8787, then negotiate the first available port in the
+      // documented local range. The selected port is published in the QR code.
+      final candidates = <int>[
+        preferredPort,
+        for (var candidate = firstFallbackPort;
+            candidate <= lastFallbackPort;
+            candidate++)
+          candidate,
+      ];
+      SocketException? lastBindError;
+      for (final candidate in candidates) {
+        try {
+          _server = await HttpServer.bindSecure(
+            InternetAddress.anyIPv4,
+            candidate,
+            tlsContext,
+            shared: false,
+          );
+          break;
+        } on SocketException catch (error) {
+          lastBindError = error;
+        }
+      }
+      if (_server == null) {
+        throw SocketException(
+          'No available WMS host port in range ' +
+          preferredPort.toString() + '-' + lastFallbackPort.toString() +
+          (lastBindError == null ? '' : ': ' + lastBindError.toString()),
+        );
+      }
     } on Object {
       await _storage.delete(key: 'wms_sync_pairing_code');
       rethrow;
