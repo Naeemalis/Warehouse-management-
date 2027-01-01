@@ -1237,28 +1237,48 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
             items:customers.map((c)=>DropdownMenuItem(value:c['id'] as int,child:Text(c['name'].toString()))).toList(),
             onChanged:(v)=>setLocal(()=>customerId=v)),
           const SizedBox(height:6),
-          Row(children:[
-            Expanded(child:Align(alignment:AlignmentDirectional.centerStart,child:Text(tr3('معرض الأصناف المتاحة','Available products','Produits disponibles')))),
-            Text(tr3('اختيار مستمر','Continuous selection','Sélection continue'),style:Theme.of(ctx).textTheme.labelMedium),
-            Switch.adaptive(
-              value:continuousSelection,
-              onChanged:(value){
-                setLocal((){
-                  continuousSelection=value;
-                  if(value){productId=null;units=[];unit=null;qty='';}
-                });
-              },
+          Align(
+            alignment:AlignmentDirectional.centerStart,
+            child:Text(
+              tr3('معرض الأصناف المتاحة','Available products','Produits disponibles'),
+              maxLines:1,
+              overflow:TextOverflow.ellipsis,
+              style:Theme.of(ctx).textTheme.titleSmall,
             ),
-            const SizedBox(width:6),
-            Text(tr3('مسح باركود مستمر','Continuous barcode','Scan continu')),
-            Switch.adaptive(
-              value:continuousBarcode,
-              onChanged:(value){
-                setLocal(()=>continuousBarcode=value);
-                if(value)barcodeFocus.requestFocus();
-              },
-            ),
-          ]),
+          ),
+          const SizedBox(height:2),
+          Wrap(
+            alignment:WrapAlignment.start,
+            crossAxisAlignment:WrapCrossAlignment.center,
+            spacing:8,
+            runSpacing:0,
+            children:[
+              Row(mainAxisSize:MainAxisSize.min,children:[
+                Text(tr3('اختيار مستمر','Continuous selection','Sélection continue'),
+                  style:Theme.of(ctx).textTheme.labelMedium),
+                Switch.adaptive(
+                  value:continuousSelection,
+                  onChanged:(value){
+                    setLocal((){
+                      continuousSelection=value;
+                      if(value){productId=null;units=[];unit=null;qty='';}
+                    });
+                  },
+                ),
+              ]),
+              Row(mainAxisSize:MainAxisSize.min,children:[
+                Text(tr3('مسح باركود مستمر','Continuous barcode','Scan continu'),
+                  style:Theme.of(ctx).textTheme.labelMedium),
+                Switch.adaptive(
+                  value:continuousBarcode,
+                  onChanged:(value){
+                    setLocal(()=>continuousBarcode=value);
+                    if(value)barcodeFocus.requestFocus();
+                  },
+                ),
+              ]),
+            ],
+          ),
           const SizedBox(height:4),
           TextField(
             controller:productSearch,
