@@ -128,8 +128,6 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       await service.registerWithHost(
         host: host,
         pairingCode: pairingCode,
-        deviceLabel: tr('جهاز تابع','Client device','Appareil client'),
-        deviceRole: 'cashier',
         certificateFingerprint: fingerprint,
       );
       if (mounted) setState(() => status = tr(
