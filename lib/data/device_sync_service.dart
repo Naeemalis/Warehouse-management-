@@ -1624,8 +1624,6 @@ class DeviceSyncService {
     required String host, required String pairingCode,
     required String deviceLabel, required String deviceRole,
     required String certificateFingerprint,
-    required String organizationName, required String username,
-    required String password,
   }) async {
     final normalized = host.trim().replaceFirst(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
@@ -1644,8 +1642,6 @@ class DeviceSyncService {
       request.write(jsonEncode({
         'pairing_code': pairingCode.trim(), 'device_id': deviceId,
         'device_label': deviceLabel.trim(), 'device_role': deviceRole,
-        'organization_name': organizationName.trim(),
-        'username': username.trim(), 'password': password,
       }));
       final response = await request.close();
       final payload = jsonDecode(await utf8.decoder.bind(response).join()) as Map<String, dynamic>;
