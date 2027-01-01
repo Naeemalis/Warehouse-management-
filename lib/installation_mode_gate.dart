@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'data/daily_backup_service.dart';
-import 'data/device_sync_service.dart';
 import 'data/wms_database.dart';
 
 /// Keeps a fresh installation from creating a local business database before
