@@ -160,19 +160,19 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   Future<void> _syncAllDataNow() async {
     setState(() { busy = true; status = ''; });
     try {
-      final result = await service.checkClientStatus();
-      if (result['status'] != 'approved') {
+      final statusResult = await service.checkClientStatus();
+      if (statusResult['status'] != 'approved') {
         throw StateError(tr(
           'يجب اعتماد الهاتف أولاً من الهاتف الرئيسي.',
           'This phone must first be approved by the main phone.',
           'Ce téléphone doit d’abord être approuvé par le téléphone principal.',
         ));
       }
-      final count = await service.syncReplicaFromHost();
+      final result = await service.synchronizeTransactionsNow();
       if (mounted) setState(() => status = tr(
-        'اكتملت مزامنة $count تغييراً من قاعدة بيانات الهاتف الرئيسي.',
-        '$count changes synchronized from the main phone database.',
-        '$count modifications synchronisées depuis la base du téléphone principal.',
+        'نتيجة المزامنة: قُبلت ${result['outbound_accepted']} حركة، تنتظر ${result['outbound_waiting']}، تعارضات ${result['outbound_conflicts']}؛ طُبّق ${result['inbound_applied']} من المضيف، والمتوقف ${result['inbound_blocked']}. الفواتير والمخزون لا تزال بانتظار مُطبّق المستندات.',
+        'Sync result: ${result['outbound_accepted']} accepted, ${result['outbound_waiting']} waiting, ${result['outbound_conflicts']} conflicts; ${result['inbound_applied']} host transactions applied, ${result['inbound_blocked']} blocked. Documents and stock still await their business applier.',
+        'Résultat : ${result['outbound_accepted']} acceptées, ${result['outbound_waiting']} en attente, ${result['outbound_conflicts']} conflits ; ${result['inbound_applied']} opérations appliquées, ${result['inbound_blocked']} bloquées. Les documents et le stock attendent encore leur moteur métier.',
       ));
     } catch (e) {
       if (mounted) setState(() => status = e.toString());
@@ -301,9 +301,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
             onPressed: busy ? null : _syncAllDataNow,
             icon: const Icon(Icons.sync_alt),
             label: Text(tr(
-              'مزامنة بيانات المستودع من الهاتف الرئيسي',
-              'Sync warehouse data from the main phone',
-              'Synchroniser les données depuis le téléphone principal',
+              'مزامنة حركات المستودع بين الأجهزة',
+              'Synchronize warehouse transactions',
+              'Synchroniser les opérations de l’entrepôt',
             )),
           ),
         ],
@@ -332,9 +332,9 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.all(8),child:SelectableText(status)),
       const SizedBox(height:24),
       Text(tr(
-        'تم تأمين قناة HTTPS والتحقق من بصمة شهادة المضيف أثناء الربط. لكن واجهات بيانات المستودع البعيدة لم تكتمل بعد؛ لذلك تبقى مزامنة المخزون والفواتير والصندوق والعمليات المالية معطلة، ولا تُنشأ قاعدة مستودع محلية على التابع.',
-        'HTTPS transport and host-certificate pin verification protect enrollment. Remote warehouse repositories are not complete yet, so stock, invoices, cashbox, and financial replication remain disabled; a client warehouse database is not created.',
-        'Le transport HTTPS et la vérification de l’empreinte protègent l’association. Les dépôts métier distants ne sont pas encore terminés ; la synchronisation du stock, des factures, de la caisse et des finances reste désactivée, et aucune base métier client n’est créée.',
+        'تعمل الآن مزامنة معاملات دفعات العملاء والموردين عبر المضيف مع منع التكرار وترحيل أثر الصندوق النقدي مرة واحدة. أما مستندات الفواتير وحركات المخزون وFIFO وبقية العمليات المالية فما زالت تنتظر مُطبّقاتها واختبارات التكامل؛ لا تعتبر نتيجة هذه الشاشة اكتمال مزامنة المستودع.',
+        'Customer and supplier payment transactions now synchronize through the host with duplicate protection and exactly-once cashbox effects. Invoice documents, stock movements, FIFO, and other financial operations still require their business appliers and integration tests; this screen does not mean full warehouse synchronization is complete.',
+        'Les paiements clients et fournisseurs sont maintenant synchronisés via l’hôte avec protection contre les doublons et effets de caisse uniques. Les factures, mouvements de stock, FIFO et autres opérations financières nécessitent encore leurs moteurs métier et tests d’intégration.',
       ),style:Theme.of(context).textTheme.bodySmall),
     ]),
   );

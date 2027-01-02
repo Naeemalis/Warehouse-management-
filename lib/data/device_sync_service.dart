@@ -8,6 +8,10 @@ import 'package:sqflite/sqflite.dart';
 import 'device_tls_fingerprint.dart';
 import 'password_security.dart';
 import 'remote_document_draft_validation.dart';
+import 'document_transaction_snapshot.dart';
+import 'device_identity.dart';
+import 'sync_transaction_envelope.dart';
+import 'sync_transaction_applier.dart';
 import 'wms_database.dart';
 
 class DeviceSyncService {
@@ -308,6 +312,27 @@ class DeviceSyncService {
     request.response.headers.set('X-Content-Type-Options', 'nosniff');
     request.response.write(jsonEncode(body));
     await request.response.close();
+  }
+
+  Future<Map<String, dynamic>> _readLargeJsonBody(
+    HttpRequest request, {
+    int maximumBytes = 2 * 1024 * 1024,
+  }) async {
+    if (request.contentLength > maximumBytes) {
+      throw const FormatException('Transaction envelope exceeds the 2 MB limit');
+    }
+    final bytes = await request.fold<List<int>>(<int>[], (buffer, chunk) {
+      if (buffer.length + chunk.length > maximumBytes) {
+        throw const FormatException('Transaction envelope exceeds the 2 MB limit');
+      }
+      buffer.addAll(chunk);
+      return buffer;
+    });
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Transaction envelope must be a JSON object');
+    }
+    return decoded;
   }
 
   Future<Map<String, dynamic>> _readBody(HttpRequest request) async {
@@ -663,6 +688,25 @@ class DeviceSyncService {
             'document_no': kind == 'receipt' ? 'RCV-$stamp' : (kind == 'sale' ? 'SAL-$stamp' : 'ISS-$stamp')}),
           'created_at': now,
         });
+
+        // Capture the complete portable document aggregate in the same
+        // transaction as the draft. A failed snapshot/outbox write rolls the
+        // draft back, so no committed draft can be missing its sync record.
+        final snapshot = await const DocumentTransactionSnapshotBuilder().build(
+          transaction: tx,
+          documentId: documentId,
+          originDeviceId: device,
+        );
+        await const SyncTransactionOutbox().enqueue(
+          transaction: tx,
+          originDeviceId: device,
+          transactionType: 'document.draft_created',
+          schemaVersion: 1,
+          actorId: actorId.toString(),
+          payload: snapshot,
+          createdAt: DateTime.parse(now),
+        );
+
         final response = <String, Object?>{
           'status': 'draft_created', 'document_id': documentId,
           'document_no': kind == 'receipt' ? 'RCV-$stamp' : (kind == 'sale' ? 'SAL-$stamp' : 'ISS-$stamp'),
@@ -684,6 +728,117 @@ class DeviceSyncService {
       await _reply(request, HttpStatus.badRequest, {'error': error.message.toString()});
     } on StateError catch (error) {
       await _reply(request, HttpStatus.unprocessableEntity, {'error': error.message});
+    }
+  }
+
+  /// Publishes locally committed host payments without replaying their
+  /// business mutation. The source payment and its cashbox trigger already
+  /// exist on this database; only the inbox receipt and central sequence are
+  /// created here so peers can consume the operation exactly once.
+  Future<void> _publishHostLocalPayments(Database database) async {
+    final hostDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
+    final pending = await const SyncTransactionOutbox().pending(
+      database: database,
+      originDeviceId: hostDeviceId,
+      limit: 200,
+    );
+    for (final envelope in pending) {
+      if (envelope.transactionType != 'payment.customer_recorded' &&
+          envelope.transactionType != 'payment.supplier_recorded' &&
+          envelope.transactionType != 'document.draft_created' &&
+          envelope.transactionType != 'document.submitted' &&
+          envelope.transactionType != 'document.rejected' &&
+          envelope.transactionType != 'document.approved' &&
+          envelope.transactionType != 'document.delivered' &&
+          envelope.transactionType != 'document.reversal_created' &&
+          envelope.transactionType != 'document.cancelled' &&
+          envelope.transactionType != 'cashbox.movement_recorded' &&
+          envelope.transactionType != 'cashbox.opening_balance_set') {
+        continue;
+      }
+      await database.transaction((txn) async {
+        final currentOutboxRows = await txn.query(
+          'sync_transaction_outbox',
+          columns: ['status'],
+          where: 'transaction_uid=?',
+          whereArgs: [envelope.transactionUid],
+          limit: 1,
+        );
+        if (currentOutboxRows.isEmpty ||
+            currentOutboxRows.single['status'] == 'accepted' ||
+            currentOutboxRows.single['status'] == 'conflict' ||
+            currentOutboxRows.single['status'] == 'rejected') {
+          return;
+        }
+        final receipt = await const SyncTransactionInbox().receive(
+          transaction: txn,
+          envelope: envelope,
+          payloadHash: _hash(envelope.encode()),
+        );
+        if (receipt['status'] == 'conflict') {
+          await const SyncTransactionOutbox().markConflict(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+            reason: 'Host-local transaction UID conflicts with inbox content',
+          );
+          return;
+        }
+        final inboxRows = await txn.query(
+          'sync_transaction_inbox',
+          where: 'transaction_uid=?',
+          whereArgs: [envelope.transactionUid],
+          limit: 1,
+        );
+        final inboxRow = inboxRows.single;
+        final centralSequence = inboxRow['central_sequence'] as int?;
+        if (inboxRow['status'] == 'accepted' && centralSequence != null) {
+          await const SyncTransactionOutbox().markAccepted(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+            centralSequence: centralSequence,
+          );
+          return;
+        }
+        final sequenceRows = await txn.query(
+          'sync_protocol_state',
+          columns: ['state_value'],
+          where: "state_key='central_sequence'",
+          limit: 1,
+        );
+        if (sequenceRows.isEmpty) {
+          throw StateError('Host central transaction sequence is not initialized');
+        }
+        final current =
+            int.tryParse(sequenceRows.single['state_value']?.toString() ?? '');
+        if (current == null || current < 0) {
+          throw StateError('Host central transaction sequence is invalid');
+        }
+        final next = current + 1;
+        await txn.update(
+          'sync_protocol_state',
+          {'state_value': next.toString()},
+          where: "state_key='central_sequence'",
+        );
+        await txn.update(
+          'sync_transaction_inbox',
+          {
+            'status': 'accepted',
+            'central_sequence': next,
+            'result_json': jsonEncode({
+              'origin': 'host_local_business_operation',
+              'already_applied_locally': true,
+            }),
+            'processed_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          where: "transaction_uid=? AND status='received'",
+          whereArgs: [envelope.transactionUid],
+        );
+        await const SyncTransactionOutbox().markAccepted(
+          transaction: txn,
+          transactionUid: envelope.transactionUid,
+          centralSequence: next,
+        );
+      });
     }
   }
 
@@ -1395,6 +1550,300 @@ class DeviceSyncService {
           'protocol': 1,
           'generated_at': DateTime.now().toUtc().toIso8601String(),
           'inventory': inventory,
+        });
+        return;
+      }
+      if (request.method == 'POST' &&
+          request.uri.path == '/v1/transactions/push') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization =
+            request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ')
+            ? authorization.substring(7)
+            : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query(
+          'sync_devices',
+          where: 'device_id=?',
+          whereArgs: [deviceId],
+          limit: 1,
+        );
+        if (devices.isEmpty ||
+            devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(
+              devices.first['token_hash'] as String,
+              _hash(bearer),
+            )) {
+          await _reply(request, HttpStatus.forbidden, {
+            'error': 'Approved device authentication required',
+          });
+          return;
+        }
+
+        final employeeSessionToken =
+            request.headers.value('x-employee-session') ?? '';
+        final employeeSessions = await db.rawQuery("""
+          SELECT u.id,u.username
+          FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=?
+            AND s.expires_at>? AND u.is_active=1
+            AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [
+          _hash(employeeSessionToken),
+          deviceId,
+          DateTime.now().toUtc().toIso8601String(),
+        ]);
+        if (employeeSessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized, {
+            'error': 'A valid host employee session is required',
+          });
+          return;
+        }
+
+        final body = await _readLargeJsonBody(request);
+        final envelope = SyncTransactionEnvelope.decode(jsonEncode(body));
+        if (envelope.originDeviceId != deviceId) {
+          await _reply(request, HttpStatus.forbidden, {
+            'error': 'Envelope origin does not match the authenticated device',
+          });
+          return;
+        }
+        final actorUsername =
+            employeeSessions.single['username']?.toString() ?? '';
+        if (envelope.actorId == null ||
+            envelope.actorId!.toLowerCase() != actorUsername.toLowerCase()) {
+          await _reply(request, HttpStatus.forbidden, {
+            'error': 'Envelope actor does not match the authenticated employee',
+          });
+          return;
+        }
+        const supportedTypes = <String>{
+          'document.draft_created',
+          'document.submitted',
+          'document.rejected',
+          'document.approved',
+          'document.delivered',
+          'document.reversal_created',
+          'document.cancelled',
+          'cashbox.movement_recorded',
+          'cashbox.opening_balance_set',
+          'payment.customer_recorded',
+          'payment.supplier_recorded',
+        };
+        if (envelope.schemaVersion != 1 ||
+            !supportedTypes.contains(envelope.transactionType)) {
+          await _reply(request, HttpStatus.unprocessableEntity, {
+            'error': 'Unsupported transaction type or schema version',
+            'transaction_type': envelope.transactionType,
+            'schema_version': envelope.schemaVersion,
+          });
+          return;
+        }
+
+        final payloadHash = _hash(envelope.encode());
+        final receipt = await db.transaction((txn) async {
+          final result = await const SyncTransactionInbox().receive(
+            transaction: txn,
+            envelope: envelope,
+            payloadHash: payloadHash,
+          );
+          await txn.update('sync_devices', {
+            'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+          }, where: 'device_id=?', whereArgs: [deviceId]);
+          return result;
+        });
+        if (receipt['status'] == 'conflict') {
+          await _reply(request, HttpStatus.conflict, {
+            'error': 'Transaction UID was previously received with different content',
+            'transaction_uid': envelope.transactionUid,
+            'applied': false,
+          });
+          return;
+        }
+
+        Map<String, Object?> outcome = Map<String, Object?>.from(receipt);
+        if (envelope.transactionType == 'payment.customer_recorded' ||
+            envelope.transactionType == 'payment.supplier_recorded' ||
+            envelope.transactionType == 'document.draft_created' ||
+            envelope.transactionType == 'document.submitted' ||
+            envelope.transactionType == 'document.rejected' ||
+            envelope.transactionType == 'document.approved' ||
+            envelope.transactionType == 'document.delivered' ||
+            envelope.transactionType == 'document.reversal_created' ||
+            envelope.transactionType == 'document.cancelled' ||
+            envelope.transactionType == 'cashbox.movement_recorded' ||
+            envelope.transactionType == 'cashbox.opening_balance_set') {
+          try {
+            outcome = await db.transaction((txn) =>
+                const SyncTransactionApplier().apply(
+                  transaction: txn,
+                  envelope: envelope,
+                  authenticatedActorId: employeeSessions.single['id'] as int,
+                ));
+          } on Object {
+            // The durable received row remains available for retry. The
+            // business insert and inbox acceptance are one atomic transaction.
+            outcome = const <String, Object?>{
+              'status': 'received',
+              'applied': false,
+              'duplicate': false,
+              'reason': 'Host business application is waiting for valid dependencies',
+            };
+          }
+        }
+
+        await _reply(request, HttpStatus.accepted, {
+          'status': outcome['status'] == 'accepted' ? 'accepted' : 'received',
+          'transaction_uid': envelope.transactionUid,
+          'duplicate': outcome['duplicate'] == true,
+          'applied': outcome['applied'] == true,
+          'central_sequence': outcome['central_sequence'],
+          'reason': outcome['reason'],
+        });
+        return;
+      }
+      if (request.method == 'GET' &&
+          request.uri.path == '/v1/transactions/changes') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization =
+            request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ')
+            ? authorization.substring(7)
+            : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (devices.isEmpty || devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(
+              devices.first['token_hash'] as String, _hash(bearer))) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved device authentication required'});
+          return;
+        }
+        final employeeToken =
+            request.headers.value('x-employee-session') ?? '';
+        final sessions = await db.rawQuery("""
+          SELECT s.token_hash FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?
+            AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [_hash(employeeToken), deviceId,
+          DateTime.now().toUtc().toIso8601String()]);
+        if (sessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
+        final after = int.tryParse(request.uri.queryParameters['after'] ?? '');
+        final requestedLimit =
+            int.tryParse(request.uri.queryParameters['limit'] ?? '') ?? 100;
+        if (after == null || after < 0 ||
+            requestedLimit < 1 || requestedLimit > 200) {
+          await _reply(request, HttpStatus.badRequest,
+            {'error': 'Invalid transaction feed cursor or limit'});
+          return;
+        }
+        await _publishHostLocalPayments(db);
+        final rows = await db.query(
+          'sync_transaction_inbox',
+          columns: ['transaction_uid','central_sequence','payload_hash','payload_json'],
+          where: "status='accepted' AND central_sequence>?",
+          whereArgs: [after],
+          orderBy: 'central_sequence ASC',
+          limit: requestedLimit,
+        );
+        final next = rows.isEmpty
+            ? after
+            : rows.last['central_sequence'] as int;
+        final more = await db.rawQuery(
+          "SELECT 1 FROM sync_transaction_inbox "
+          "WHERE status='accepted' AND central_sequence>? LIMIT 1",
+          [next],
+        );
+        await _reply(request, HttpStatus.ok, {
+          'protocol': 1,
+          'changes': rows.map((row) => <String, Object?>{
+            'transaction_uid': row['transaction_uid'],
+            'central_sequence': row['central_sequence'],
+            'payload_hash': row['payload_hash'],
+            'envelope': jsonDecode(row['payload_json'] as String),
+          }).toList(),
+          'next_sequence': next,
+          'has_more': more.isNotEmpty,
+        });
+        return;
+      }
+      if (request.method == 'POST' &&
+          request.uri.path == '/v1/transactions/ack') {
+        final deviceId = request.headers.value('x-device-id') ?? '';
+        final authorization =
+            request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        final bearer = authorization.startsWith('Bearer ')
+            ? authorization.substring(7)
+            : '';
+        final db = await WmsDatabase.instance.database;
+        final devices = await db.query('sync_devices',
+          where: 'device_id=?', whereArgs: [deviceId], limit: 1);
+        if (devices.isEmpty || devices.first['status'] != 'approved' ||
+            !_constantTimeEquals(
+              devices.first['token_hash'] as String, _hash(bearer))) {
+          await _reply(request, HttpStatus.forbidden,
+            {'error': 'Approved device authentication required'});
+          return;
+        }
+        final employeeToken =
+            request.headers.value('x-employee-session') ?? '';
+        final sessions = await db.rawQuery("""
+          SELECT s.token_hash FROM sync_employee_sessions s
+          JOIN users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?
+            AND u.is_active=1 AND s.password_hash_snapshot=u.password_hash
+          LIMIT 1
+        """, [_hash(employeeToken), deviceId,
+          DateTime.now().toUtc().toIso8601String()]);
+        if (sessions.isEmpty) {
+          await _reply(request, HttpStatus.unauthorized,
+            {'error': 'A valid host employee session is required'});
+          return;
+        }
+        final body = await _readBody(request);
+        final sequence = body['sequence'];
+        if (sequence is! int || sequence < 0) {
+          await _reply(request, HttpStatus.badRequest,
+            {'error': 'Invalid transaction acknowledgement sequence'});
+          return;
+        }
+        final maxRows = await db.rawQuery(
+          "SELECT COALESCE(MAX(central_sequence),0) AS maximum "
+          "FROM sync_transaction_inbox WHERE status='accepted'");
+        final maximum = maxRows.single['maximum'] as int;
+        if (sequence > maximum) {
+          await _reply(request, HttpStatus.conflict,
+            {'error': 'Cannot acknowledge transactions not yet published'});
+          return;
+        }
+        final existing = await db.query('sync_peer_cursors',
+          where: 'peer_device_id=?', whereArgs: [deviceId], limit: 1);
+        final previous = existing.isEmpty
+            ? 0
+            : existing.single['last_acknowledged_central_sequence'] as int;
+        if (sequence < previous) {
+          await _reply(request, HttpStatus.conflict,
+            {'error': 'Transaction acknowledgement cannot move backwards'});
+          return;
+        }
+        await db.insert('sync_peer_cursors', {
+          'peer_device_id': deviceId,
+          'last_pulled_central_sequence': sequence,
+          'last_acknowledged_central_sequence': sequence,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await _reply(request, HttpStatus.ok, {
+          'status': 'acknowledged',
+          'sequence': sequence,
         });
         return;
       }
@@ -2163,6 +2612,339 @@ class DeviceSyncService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Sends pending local transaction envelopes to the host's durable inbox.
+  /// A 202 response means RECEIVED only; outbox rows are deliberately not
+  /// marked accepted because the host business applier is not yet implemented.
+  Future<Map<String, int>> pushPendingTransactionsToHost({
+    int limit = 50,
+  }) async {
+    if (limit < 1 || limit > 100) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 100');
+    }
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final employeeToken =
+        await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        employeeToken == null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+
+    final database = await WmsDatabase.instance.database;
+    final pending = await const SyncTransactionOutbox().pending(
+      database: database,
+      originDeviceId: deviceId,
+      limit: limit,
+    );
+    var accepted = 0;
+    var waiting = 0;
+    var conflicts = 0;
+    for (final envelope in pending) {
+      await database.transaction((txn) =>
+          const SyncTransactionOutbox().markInFlight(
+            transaction: txn,
+            transactionUid: envelope.transactionUid,
+          ));
+      final uri = (await _localHostUri(host)).replace(
+        path: '/v1/transactions/push',
+      );
+      final client =
+          _newPinnedLocalClient(await _requiredClientFingerprint());
+      try {
+        final request = await client.postUrl(uri);
+        request.headers.contentType = ContentType.json;
+        request.headers.set('x-device-id', deviceId);
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $deviceToken',
+        );
+        request.headers.set('x-employee-session', employeeToken);
+        request.write(envelope.encode());
+        final response = await request.close();
+        final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+        if (response.statusCode == HttpStatus.conflict) {
+          await database.transaction((txn) =>
+              const SyncTransactionOutbox().markConflict(
+                transaction: txn,
+                transactionUid: envelope.transactionUid,
+                reason: decoded is Map
+                    ? decoded['error']?.toString() ?? 'Host identity conflict'
+                    : 'Host identity conflict',
+              ));
+          conflicts++;
+          // Preserve per-device local sequence order until the conflict is resolved.
+          break;
+        }
+        if (response.statusCode == HttpStatus.unauthorized) {
+          await _storage.delete(key: 'wms_sync_employee_session_token');
+        }
+        if (response.statusCode != HttpStatus.accepted ||
+            decoded is! Map<String, dynamic> ||
+            decoded['transaction_uid'] != envelope.transactionUid) {
+          final message =
+              decoded is Map ? decoded['error']?.toString() : null;
+          throw StateError(message ?? 'Host did not durably receive transaction');
+        }
+        if (decoded['status'] == 'accepted' &&
+            decoded['applied'] == true &&
+            decoded['central_sequence'] is int) {
+          await database.transaction((txn) =>
+              const SyncTransactionOutbox().markAccepted(
+                transaction: txn,
+                transactionUid: envelope.transactionUid,
+                centralSequence: decoded['central_sequence'] as int,
+              ));
+          accepted++;
+        } else if (decoded['status'] == 'received' &&
+            decoded['applied'] == false) {
+          // Keep in-flight: a 202 receipt is not an application acknowledgement.
+          // Continue so independent later operations can make progress while
+          // this envelope waits for its missing business applier/dependency.
+          waiting++;
+          continue;
+        } else {
+          throw StateError('Host returned an invalid transaction receipt');
+        }
+      } finally {
+        client.close(force: true);
+      }
+    }
+    return {'accepted': accepted, 'waiting': waiting, 'conflicts': conflicts};
+  }
+
+  /// Pulls and applies accepted host payment transactions locally.
+  /// The host cursor is acknowledged only after the local SQLite transaction
+  /// commits, so interrupted pulls are safe to retry idempotently.
+  Future<Map<String, int>> syncAcceptedTransactionsFromHost({
+    int limit = 100,
+  }) async {
+    if (limit < 1 || limit > 200) {
+      throw ArgumentError.value(limit, 'limit', 'Must be between 1 and 200');
+    }
+    final host = await _storage.read(key: 'wms_sync_host');
+    final deviceId = await _storage.read(key: 'wms_sync_device_id');
+    final deviceToken = await _storage.read(key: 'wms_sync_device_token');
+    final employeeToken =
+        await _storage.read(key: 'wms_sync_employee_session_token');
+    if (host == null || deviceId == null || deviceToken == null ||
+        employeeToken == null) {
+      throw StateError('Sign in with an approved host employee account first');
+    }
+
+    final database = await WmsDatabase.instance.database;
+    const cursorKey = 'warehouse-host';
+    final cursorRows = await database.query(
+      'sync_peer_cursors',
+      where: 'peer_device_id=?',
+      whereArgs: [cursorKey],
+      limit: 1,
+    );
+    final after = cursorRows.isEmpty
+        ? 0
+        : cursorRows.single['last_acknowledged_central_sequence'] as int;
+    final uri = (await _localHostUri(host)).replace(
+      path: '/v1/transactions/changes',
+      queryParameters: {
+        'after': after.toString(),
+        'limit': limit.toString(),
+      },
+    );
+    final client =
+        _newPinnedLocalClient(await _requiredClientFingerprint());
+    var appliedCount = 0;
+    var blockedCount = 0;
+    var lastAppliedSequence = after;
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('x-device-id', deviceId);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      request.headers.set('x-employee-session', employeeToken);
+      final response = await request.close();
+      final decoded = jsonDecode(await utf8.decoder.bind(response).join());
+      if (response.statusCode != HttpStatus.ok ||
+          decoded is! Map<String, dynamic> ||
+          decoded['protocol'] != 1 ||
+          decoded['changes'] is! List) {
+        if (response.statusCode == HttpStatus.unauthorized) {
+          await _storage.delete(key: 'wms_sync_employee_session_token');
+        }
+        final message = decoded is Map ? decoded['error']?.toString() : null;
+        throw StateError(message ?? 'Host transaction feed request failed');
+      }
+
+      for (final raw in decoded['changes'] as List) {
+        if (raw is! Map ||
+            raw['envelope'] is! Map ||
+            raw['central_sequence'] is! int ||
+            raw['payload_hash'] is! String) {
+          throw const FormatException('Host transaction feed contains an invalid item');
+        }
+        final envelope = SyncTransactionEnvelope.decode(
+          jsonEncode(raw['envelope']),
+        );
+        if (envelope.transactionType != 'payment.customer_recorded' &&
+            envelope.transactionType != 'payment.supplier_recorded' &&
+            envelope.transactionType != 'document.draft_created' &&
+            envelope.transactionType != 'document.submitted' &&
+            envelope.transactionType != 'document.rejected' &&
+            envelope.transactionType != 'document.approved' &&
+            envelope.transactionType != 'document.delivered' &&
+            envelope.transactionType != 'document.reversal_created' &&
+            envelope.transactionType != 'document.cancelled' &&
+          envelope.transactionType != 'cashbox.movement_recorded' &&
+          envelope.transactionType != 'cashbox.opening_balance_set') {
+          blockedCount++;
+          break;
+        }
+        final sequence = raw['central_sequence'] as int;
+        if (envelope.originDeviceId == deviceId) {
+          await database.transaction((txn) async {
+            final localReceipt = await const SyncTransactionInbox().receive(
+              transaction: txn,
+              envelope: envelope,
+              payloadHash: raw['payload_hash'] as String,
+            );
+            if (localReceipt['status'] == 'conflict') {
+              throw StateError('Origin-device transaction differs from its local outbox copy');
+            }
+            final existingLocal = await txn.query(
+              'sync_transaction_inbox',
+              columns: ['status','central_sequence'],
+              where: 'transaction_uid=?',
+              whereArgs: [envelope.transactionUid],
+              limit: 1,
+            );
+            if (existingLocal.single['status'] == 'accepted' &&
+                existingLocal.single['central_sequence'] != sequence) {
+              throw StateError('Host central sequence conflicts with local transaction receipt');
+            }
+            await txn.update(
+              'sync_transaction_inbox',
+              {
+                'status': 'accepted',
+                'central_sequence': sequence,
+                'result_json': jsonEncode({
+                  'origin': 'same_device_already_committed',
+                }),
+                'processed_at': DateTime.now().toUtc().toIso8601String(),
+              },
+              where: 'transaction_uid=? AND status=?',
+              whereArgs: [envelope.transactionUid, 'received'],
+            );
+            await txn.rawUpdate(
+              "UPDATE sync_protocol_state SET state_value=? "
+              "WHERE state_key='central_sequence' "
+              "AND CAST(state_value AS INTEGER)<?",
+              [sequence.toString(), sequence],
+            );
+          });
+          appliedCount++;
+          lastAppliedSequence = sequence;
+          continue;
+        }
+        final actors = await database.query(
+          'users',
+          columns: ['id'],
+          where: 'username=? AND is_active=1',
+          whereArgs: [envelope.actorId],
+          limit: 1,
+        );
+        if (actors.isEmpty) {
+          blockedCount++;
+          break;
+        }
+        Map<String, Object?> result;
+        try {
+          result = await database.transaction((txn) async {
+            await const SyncTransactionInbox().receive(
+              transaction: txn,
+              envelope: envelope,
+              payloadHash: raw['payload_hash'] as String,
+            );
+            return const SyncTransactionApplier().apply(
+              transaction: txn,
+              envelope: envelope,
+              authenticatedActorId: actors.single['id'] as int,
+              centralSequence: sequence,
+            );
+          });
+        } on Object {
+          // A missing product, unit, party, or referenced document rolls back
+          // the entire local apply. Do not advance or acknowledge this cursor.
+          blockedCount++;
+          break;
+        }
+        if (result['applied'] != true) {
+          blockedCount++;
+          break;
+        }
+        appliedCount++;
+        lastAppliedSequence = sequence;
+      }
+
+      if (lastAppliedSequence > after) {
+        final ackUri = (await _localHostUri(host)).replace(
+          path: '/v1/transactions/ack',
+        );
+        final ackClient =
+            _newPinnedLocalClient(await _requiredClientFingerprint());
+        try {
+          final ack = await ackClient.postUrl(ackUri);
+          ack.headers.contentType = ContentType.json;
+          ack.headers.set('x-device-id', deviceId);
+          ack.headers.set(
+            HttpHeaders.authorizationHeader,
+            'Bearer $deviceToken',
+          );
+          ack.headers.set('x-employee-session', employeeToken);
+          ack.write(jsonEncode({'sequence': lastAppliedSequence}));
+          final ackResponse = await ack.close();
+          final ackBody = jsonDecode(
+            await utf8.decoder.bind(ackResponse).join(),
+          );
+          if (ackResponse.statusCode != HttpStatus.ok ||
+              ackBody is! Map<String, dynamic> ||
+              ackBody['status'] != 'acknowledged' ||
+              ackBody['sequence'] != lastAppliedSequence) {
+            final message =
+                ackBody is Map ? ackBody['error']?.toString() : null;
+            throw StateError(message ?? 'Host transaction acknowledgement failed');
+          }
+        } finally {
+          ackClient.close(force: true);
+        }
+        await database.insert('sync_peer_cursors', {
+          'peer_device_id': cursorKey,
+          'last_pulled_central_sequence': lastAppliedSequence,
+          'last_acknowledged_central_sequence': lastAppliedSequence,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    } finally {
+      client.close(force: true);
+    }
+    return {'applied': appliedCount, 'blocked': blockedCount};
+  }
+
+  /// Runs one safe transaction synchronization pass: push local operations,
+  /// then pull/apply the host's accepted operations. Unsupported document
+  /// envelopes remain queued and do not get falsely acknowledged.
+  Future<Map<String, int>> synchronizeTransactionsNow({
+    int pushLimit = 50,
+    int pullLimit = 100,
+  }) async {
+    final outbound = await pushPendingTransactionsToHost(limit: pushLimit);
+    final inbound = await syncAcceptedTransactionsFromHost(limit: pullLimit);
+    return <String, int>{
+      'outbound_accepted': outbound['accepted'] ?? 0,
+      'outbound_waiting': outbound['waiting'] ?? 0,
+      'outbound_conflicts': outbound['conflicts'] ?? 0,
+      'inbound_applied': inbound['applied'] ?? 0,
+      'inbound_blocked': inbound['blocked'] ?? 0,
+    };
   }
 
   /// Reads the host's append-only business change feed. The caller must

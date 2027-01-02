@@ -5,13 +5,16 @@ on:
   push:
     branches:
       - feature/windows-desktop-foundation
+      - feature/host-authoritative-runtime-v1
       - feature/full-commercial-sync-v1
       - feature/live-catalog-and-movement-sync
+      - feature/android-windows-transaction-sync-v1
     tags:
       - 'v*'
   pull_request:
     branches:
       - feature/windows-desktop-foundation
+      - feature/host-authoritative-runtime-v1
 
 permissions:
   contents: write

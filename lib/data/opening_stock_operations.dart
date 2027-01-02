@@ -1,4 +1,5 @@
 import 'wms_database.dart';
+import 'device_identity.dart';
 
 extension WmsOpeningStockOperations on WmsDatabase {
   Future<List<Map<String,Object?>>> openingStockSessions() async {
@@ -180,6 +181,7 @@ extension WmsOpeningStockOperations on WmsDatabase {
     required int sessionId,
     required int approvedBy,
   }) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db=await database;
     await db.transaction((txn) async {
       final sessions=await txn.query('opening_stock_sessions',where:'id=?',whereArgs:[sessionId],limit:1);
@@ -195,13 +197,18 @@ extension WmsOpeningStockOperations on WmsDatabase {
       final effectiveDate=session['effective_date'] as String;
       final postedAt=DateTime.parse('${effectiveDate}T00:00:00').toIso8601String();
       final now=DateTime.now().toIso8601String();
+      final locations=await txn.query('stock_locations',
+        columns:['id'],where:'code=? AND is_active=1',
+        whereArgs:['COMMERCIAL_MAIN'],limit:1);
+      if(locations.isEmpty) throw StateError('Commercial stock location is not configured');
+      final stockLocationId=locations.first['id'] as int;
       final documentId=await txn.insert('documents',{
         'document_no':'OPEN-STOCK-${DateTime.now().microsecondsSinceEpoch}',
-        'kind':'receipt','document_type':'opening_stock','status':'approved',
+        'kind':'receipt','document_type':'opening_stock','status':'draft',
         'party_type':'warehouse','party_name_snapshot':'Opening inventory',
         'notes':session['notes'] ?? 'Opening inventory',
-        'created_by':session['created_by'],'created_at':postedAt,
-        'submitted_at':postedAt,'approved_by':approvedBy,'approved_at':postedAt,
+        'stock_location_id':stockLocationId,
+        'created_by':session['created_by'] ?? approvedBy,'created_at':postedAt,
       });
       // Use four SQLite batches instead of thousands of awaited round trips.
       final lineBatch=txn.batch();
@@ -220,6 +227,12 @@ extension WmsOpeningStockOperations on WmsDatabase {
       }
       final lineIds=(await lineBatch.commit()).map((id)=>(id as num).toInt()).toList();
 
+      await enqueueDocumentSnapshotForSync(
+        transaction:txn,documentId:documentId,originDeviceId:originDeviceId,
+        transactionType:'document.draft_created',
+        actorUserId:(session['created_by'] as int?) ?? approvedBy,
+      );
+
       final movementBatch=txn.batch();
       for(var i=0;i<lines.length;i++) {
         final line=lines[i];
@@ -227,7 +240,7 @@ extension WmsOpeningStockOperations on WmsDatabase {
           'document_id':documentId,'document_line_id':lineIds[i],
           'product_id':line['product_id'],'direction':'IN',
           'quantity_base':line['base_quantity'],
-          'created_by':approvedBy,'created_at':postedAt,
+          'created_by':approvedBy,'stock_location_id':stockLocationId,'created_at':postedAt,
         });
       }
       final movementIds=(await movementBatch.commit()).map((id)=>(id as num).toInt()).toList();
@@ -237,7 +250,8 @@ extension WmsOpeningStockOperations on WmsDatabase {
         final line=lines[i];
         stockBatch.insert('stock_batches',{
           'product_id':line['product_id'],'receipt_document_id':documentId,
-          'receipt_document_line_id':lineIds[i],'expiry_date':line['expiry_date'],
+          'receipt_document_line_id':lineIds[i],'stock_location_id':stockLocationId,
+          'expiry_date':line['expiry_date'],
           'received_quantity_base':line['base_quantity'],
           'received_quantity':line['entered_quantity'],
           'unit_name_snapshot':line['unit_name_snapshot'],
@@ -260,6 +274,10 @@ extension WmsOpeningStockOperations on WmsDatabase {
       }
       await allocationBatch.commit(noResult:true);
 
+      await txn.update('documents',{
+        'status':'approved','submitted_at':postedAt,
+        'approved_by':approvedBy,'approved_at':postedAt,
+      },where:'id=?',whereArgs:[documentId]);
       await txn.insert('approval_history',{
         'document_id':documentId,'action':'approved','actor_id':approvedBy,
         'actor_name_snapshot':'User #$approvedBy',
@@ -272,6 +290,10 @@ extension WmsOpeningStockOperations on WmsDatabase {
         'details':'Opening inventory document #$documentId',
         'created_at':now,
       });
+      await enqueueDocumentSnapshotForSync(
+        transaction:txn,documentId:documentId,originDeviceId:originDeviceId,
+        transactionType:'document.approved',actorUserId:approvedBy,
+      );
       await txn.update('opening_stock_sessions',{
         'status':'approved','document_id':documentId,
         'approved_by':approvedBy,'approved_at':now,

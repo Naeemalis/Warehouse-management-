@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:sqflite/sqflite.dart';
 import 'data/wms_database.dart';
+import 'data/cashbox_sync_operations.dart';
 import 'daily_financial_report_screen.dart';
 
 /// Cashbox dashboard. Cash movements are append-only and stored in the local SQLite ledger.
@@ -99,7 +99,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
       if(amount==null||amount<0){
         if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('أدخل مبلغاً صحيحاً غير سالب','Enter a valid non-negative amount','Saisissez un montant valide non négatif'))));
       }else{
-        await database.insert('app_settings',{'setting_key':'cashbox_opening_balance_minor','setting_value':((amount*1000).round()).toString()},conflictAlgorithm:ConflictAlgorithm.replace);
+        await db.saveCashboxOpeningBalance(amountMinor:(amount*1000).round());
       }
     }
     controller.dispose();
@@ -126,15 +126,10 @@ class _CashboxScreenState extends State<CashboxScreen> {
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(tr('أدخل مبلغاً صحيحاً وبياناً واضحاً','Enter a valid amount and description','Saisissez un montant valide et une description'))));
       amount.dispose();description.dispose();return;
     }
-    final now=DateTime.now().toIso8601String();
-    final database=await db.database;
-    await database.insert('cashbox_transactions',{
-      'transaction_type':incoming?'other':'operating_expense',
-      'amount_minor':(parsed*1000).round(),
-      'direction':incoming?'IN':'OUT',
-      'description':description.text.trim(),
-      'created_at':now,
-    });
+    await db.recordManualCashboxMovement(
+      incoming:incoming,amountMinor:(parsed*1000).round(),
+      description:description.text.trim(),
+    );
     amount.dispose();description.dispose();
     await refresh();
   }

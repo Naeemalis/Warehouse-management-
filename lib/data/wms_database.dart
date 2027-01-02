@@ -6,6 +6,10 @@ import 'hr_schema.dart';
 import 'accounting_schema.dart';
 import 'stocktake_schema.dart';
 import 'device_sync_schema.dart';
+import 'device_identity.dart';
+import 'document_transaction_snapshot.dart';
+import 'sync_transaction_envelope.dart';
+import 'sync_entity_identity_store.dart';
 import 'transaction_sync_schema.dart';
 import 'product_catalog_sync_schema.dart';
 import 'opening_stock_schema.dart';
@@ -872,6 +876,131 @@ class WmsDatabase {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_movement_allocations_batch ON stock_movement_allocations(batch_id)');
   }
 
+  /// Persists a complete document aggregate in the outbox using the same
+  /// SQLite transaction as the business change.
+  Future<void> _enqueueDocumentSnapshot({
+    required DatabaseExecutor transaction,
+    required int documentId,
+    required String originDeviceId,
+    required String transactionType,
+    required int actorUserId,
+  }) async {
+    final payload = await const DocumentTransactionSnapshotBuilder().build(
+      transaction: transaction,
+      documentId: documentId,
+      originDeviceId: originDeviceId,
+    );
+    final actors = await transaction.query(
+      'users',
+      columns: ['username'],
+      where: 'id=?',
+      whereArgs: [actorUserId],
+      limit: 1,
+    );
+    final actorUsername = actors.isEmpty
+        ? null
+        : actors.single['username']?.toString();
+    await const SyncTransactionOutbox().enqueue(
+      transaction: transaction,
+      originDeviceId: originDeviceId,
+      transactionType: transactionType,
+      schemaVersion: 1,
+      actorId: actorUsername,
+      payload: payload,
+    );
+  }
+
+  /// Public transaction-scoped bridge for feature extensions that post a
+  /// document aggregate outside this library file.
+  Future<void> enqueueDocumentSnapshotForSync({
+    required DatabaseExecutor transaction,
+    required int documentId,
+    required String originDeviceId,
+    required String transactionType,
+    required int actorUserId,
+  }) => _enqueueDocumentSnapshot(
+    transaction: transaction,
+    documentId: documentId,
+    originDeviceId: originDeviceId,
+    transactionType: transactionType,
+    actorUserId: actorUserId,
+  );
+  /// Captures a customer/supplier payment as a portable business operation.
+  /// The outbox insert shares the payment's SQLite transaction, so a committed
+  /// payment cannot be lost from the synchronization queue after a crash.
+  Future<void> _enqueuePartyPaymentSnapshot({
+    required DatabaseExecutor transaction,
+    required int paymentId,
+    required String partyTable,
+    required int partyId,
+    required String originDeviceId,
+    required int actorUserId,
+    required String transactionType,
+  }) async {
+    final partyRows = await transaction.query(
+      partyTable,
+      columns: ['sync_uid'],
+      where: 'id=?',
+      whereArgs: [partyId],
+      limit: 1,
+    );
+    final partyUid = partyRows.isEmpty
+        ? null
+        : partyRows.single['sync_uid']?.toString();
+    if (partyUid == null || partyUid.isEmpty) {
+      throw StateError('Payment party has no stable synchronization identity');
+    }
+
+    final paymentTable = partyTable == 'customers'
+        ? 'customer_payments'
+        : 'supplier_payments';
+    final paymentRows = await transaction.query(
+      paymentTable,
+      where: 'id=?',
+      whereArgs: [paymentId],
+      limit: 1,
+    );
+    if (paymentRows.isEmpty) throw StateError('Payment not found after insert');
+    final payment = paymentRows.single;
+    final actorRows = await transaction.query(
+      'users',
+      columns: ['username'],
+      where: 'id=?',
+      whereArgs: [actorUserId],
+      limit: 1,
+    );
+    final actorUsername = actorRows.isEmpty
+        ? null
+        : actorRows.single['username']?.toString();
+    final paymentUid = await const SyncEntityIdentityStore().ensureLocalIdentity(
+      transaction: transaction,
+      entityType: transactionType.replaceAll('.', '_'),
+      originDeviceId: originDeviceId,
+      localId: paymentId.toString(),
+    );
+
+    await const SyncTransactionOutbox().enqueue(
+      transaction: transaction,
+      originDeviceId: originDeviceId,
+      transactionType: transactionType,
+      schemaVersion: 1,
+      actorId: actorUsername,
+      payload: <String, Object?>{
+        'payment_uid': paymentUid,
+        'party_type': partyTable == 'customers' ? 'customer' : 'supplier',
+        'party_sync_uid': partyUid,
+        'amount_minor': payment['amount_minor'],
+        'payment_date': payment['payment_date'],
+        'due_month': payment['due_month'],
+        'payment_method': payment['payment_method'],
+        'reference_no': payment['reference_no'],
+        'notes': payment['notes'],
+        'created_by_username': actorUsername,
+        'created_at': payment['created_at'],
+      },
+    );
+  }
+
   Future<double> getAvailableStock(int productId) async {
     final db = await database;
     final rows = await db.rawQuery('''SELECT
@@ -971,6 +1100,7 @@ class WmsDatabase {
   }) async {
     if(kind!='return_in' && kind!='return_out') throw ArgumentError('Unsupported return kind');
     if(lines.isEmpty) throw ArgumentError('Return must contain at least one line');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db=await database;
     return db.transaction((txn) async {
       final sourceRows=await txn.query('documents',where:'id=? AND status=?',
@@ -1019,12 +1149,20 @@ class WmsDatabase {
       }
       final docRows=await txn.query('documents',where:'id=?',whereArgs:[docId],limit:1);
       await _validateReturnDocument(txn,docRows.first);
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: docId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.draft_created',
+        actorUserId: createdBy,
+      );
       return docId;
     });
   }
 
   // Only pending documents can be approved. Posting and status transition are atomic.
   Future<void> approveDocument({required int documentId, required int approverId}) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final docs = await txn.query('documents', where: 'id = ?', whereArgs: [documentId], limit: 1);
@@ -1216,10 +1354,18 @@ class WmsDatabase {
           'status':'completed','completed_at':now,
         }, where:'output_document_id=?', whereArgs:[documentId]);
       }
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.approved',
+        actorUserId: approverId,
+      );
     });
   }
 
   Future<void> confirmDelivery({required int documentId, required int userId, required String recipientName, String? signatureNote}) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final rows = await txn.query('documents', where: 'id = ?', whereArgs: [documentId], limit: 1);
@@ -1232,6 +1378,13 @@ class WmsDatabase {
         'delivered_at': DateTime.now().toIso8601String(),
         'recipient_name': recipientName, 'recipient_signature_note': signatureNote,
       }, where: 'id = ?', whereArgs: [documentId]);
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.delivered',
+        actorUserId: userId,
+      );
     });
   }
 }
@@ -1464,6 +1617,7 @@ extension WmsCatalogOperations on WmsDatabase {
     if (documentType != 'standard' && documentType != 'sale') throw ArgumentError('Unsupported document type');
     if (documentType == 'sale' && (kind != 'issue' || partyType != 'customer')) throw ArgumentError('Sales documents must be customer issues');
     if (lines.isEmpty) throw ArgumentError('Document must contain at least one line');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     return db.transaction((txn) async {
       final now = DateTime.now().toIso8601String();
@@ -1543,11 +1697,19 @@ extension WmsCatalogOperations on WmsDatabase {
           if((sumBase-baseQty).abs()>0.000001) throw ArgumentError('Expiry split quantities must equal the received line quantity');
         }
       }
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: docId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.draft_created',
+        actorUserId: createdBy,
+      );
       return docId;
     });
   }
 
   Future<void> submitDocument({required int documentId, required int userId}) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final rows = await txn.query('documents', where: 'id=?', whereArgs: [documentId], limit: 1);
@@ -1568,6 +1730,13 @@ extension WmsCatalogOperations on WmsDatabase {
         'document_id':documentId, 'action':'submitted', 'actor_id':userId,
         'actor_name_snapshot':'User #$userId', 'created_at':now,
       });
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.submitted',
+        actorUserId: userId,
+      );
     });
   }
 
@@ -1579,6 +1748,7 @@ extension WmsCatalogOperations on WmsDatabase {
 
   Future<void> rejectDocument({required int documentId, required int userId, required String reason}) async {
     if (reason.trim().isEmpty) throw ArgumentError('Rejection reason is required');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final rows = await txn.query('documents', where:'id=?', whereArgs:[documentId], limit:1);
@@ -1592,6 +1762,13 @@ extension WmsCatalogOperations on WmsDatabase {
         'document_id':documentId, 'action':'rejected', 'actor_id':userId,
         'actor_name_snapshot':'User #$userId', 'notes':reason.trim(), 'created_at':now,
       });
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.rejected',
+        actorUserId: userId,
+      );
     });
   }
 }
@@ -1727,6 +1904,7 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
     required int userId,
     String? reason,
   }) async {
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db=await database;
     await db.transaction((txn) async {
       final docs=await txn.query('documents',where:'id=?',whereArgs:[documentId],limit:1);
@@ -1832,6 +2010,20 @@ extension WmsDailyReportsAndCancellation on WmsDatabase {
         'actor_id':userId,'details':'Stock reversal document #$reversalId created',
         'created_at':now,
       });
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: reversalId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.reversal_created',
+        actorUserId: userId,
+      );
+      await _enqueueDocumentSnapshot(
+        transaction: txn,
+        documentId: documentId,
+        originDeviceId: originDeviceId,
+        transactionType: 'document.cancelled',
+        actorUserId: userId,
+      );
     });
   }
 }
@@ -1982,6 +2174,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
     String? referenceNo, String? notes, int userId=1,
   }) async {
     if (amountMinor <= 0) throw ArgumentError('Payment must be positive');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final customer = await txn.query('customers', where:'id=?', whereArgs:[customerId], limit:1);
@@ -1998,6 +2191,15 @@ extension WmsFinanceAndHistory on WmsDatabase {
         'actor_id':userId,'details':'Customer payment recorded',
         'created_at':now,
       });
+      await _enqueuePartyPaymentSnapshot(
+        transaction: txn,
+        paymentId: id,
+        partyTable: 'customers',
+        partyId: customerId,
+        originDeviceId: originDeviceId,
+        actorUserId: userId,
+        transactionType: 'payment.customer_recorded',
+      );
     });
   }
 
@@ -2007,6 +2209,7 @@ extension WmsFinanceAndHistory on WmsDatabase {
     String? referenceNo, String? notes, int userId=1,
   }) async {
     if (amountMinor <= 0) throw ArgumentError('Payment must be positive');
+    final originDeviceId = (await DeviceIdentity.loadOrCreate()).deviceId;
     final db = await database;
     await db.transaction((txn) async {
       final supplier = await txn.query('suppliers', where:'id=?', whereArgs:[supplierId], limit:1);
@@ -2023,6 +2226,15 @@ extension WmsFinanceAndHistory on WmsDatabase {
         'actor_id':userId,'details':'Supplier payment recorded',
         'created_at':now,
       });
+      await _enqueuePartyPaymentSnapshot(
+        transaction: txn,
+        paymentId: id,
+        partyTable: 'suppliers',
+        partyId: supplierId,
+        originDeviceId: originDeviceId,
+        actorUserId: userId,
+        transactionType: 'payment.supplier_recorded',
+      );
     });
   }
 
