@@ -239,7 +239,7 @@ class SyncTransactionApplier {
     };
     if (partyType == 'customer') {
       final dueMonth = payload['due_month']?.toString() ?? '';
-      if (!RegExp(r'^\\d{4}-(0[1-9]|1[0-2])$').hasMatch(dueMonth)) {
+      if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(dueMonth)) {
         throw const FormatException('Invalid customer payment due month');
       }
       paymentValues['due_month'] = dueMonth;
