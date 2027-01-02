@@ -370,7 +370,7 @@ void main() {
 
     expect(applied['applied'], true);
     expect(await database.rawQuery('SELECT * FROM supplier_payments'), hasLength(1));
-    expect(await database.rawQuery('SELECT * FROM cashbox_transactions'), isEmpty);
+    expect(await database.rawQuery('SELECT * FROM cashbox_transactions'), hasLength(0));
   });
 
   test('peer application preserves the host-assigned central sequence', () async {
@@ -470,7 +470,7 @@ void main() {
     final identityRows = await database.query('sync_entity_identity');
     expect(identityRows.map((row) => row['sync_uid']).toSet(),
       containsAll([documentUid, lineUid, splitUid]));
-    expect(await database.rawQuery('SELECT * FROM stock_movements'), isEmpty);
+    expect(await database.rawQuery('SELECT * FROM stock_movements'), hasLength(0));
   });
 
   test('replicates document submission and rejection with approval history', () async {
@@ -837,8 +837,8 @@ void main() {
       )),
       throwsStateError,
     );
-    expect(await database.rawQuery('SELECT * FROM documents'), isEmpty);
-    expect(await database.rawQuery('SELECT * FROM document_lines'), isEmpty);
+    expect(await database.rawQuery('SELECT * FROM documents'), hasLength(0));
+    expect(await database.rawQuery('SELECT * FROM document_lines'), hasLength(0));
     final inboxRows = await database.query('sync_transaction_inbox');
     expect(inboxRows.single['status'], 'received');
   });
@@ -864,7 +864,7 @@ void main() {
 
     expect(result['status'], 'received');
     expect(result['applied'], false);
-    expect(await database.rawQuery('SELECT * FROM customer_payments'), isEmpty);
-    expect(await database.rawQuery('SELECT * FROM cashbox_transactions'), isEmpty);
+    expect(await database.rawQuery('SELECT * FROM customer_payments'), hasLength(0));
+    expect(await database.rawQuery('SELECT * FROM cashbox_transactions'), hasLength(0));
   });
 }
