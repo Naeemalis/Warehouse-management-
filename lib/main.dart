@@ -1862,7 +1862,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           } catch(e) { message(e.toString()); }
         },child:Text(t('submit'))),
       ],
-    ))))));
+    })))));
   }
 
 
