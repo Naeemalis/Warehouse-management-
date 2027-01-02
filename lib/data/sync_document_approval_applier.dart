@@ -57,8 +57,10 @@ class SyncDocumentApprovalApplier {
     }
     final movementStockLocationId = kind == 'receipt'
         ? doc['stock_location_id']
-        : (kind == 'adjustment' && adjustmentSourceKind == 'receipt'
-            ? referencedSourceDocument?['stock_location_id']
+        : (kind == 'adjustment' &&
+                adjustmentSourceKind == 'receipt' &&
+                referencedSourceDocument != null
+            ? referencedSourceDocument['stock_location_id']
             : null);
     final approverName = payload['approved_by_username']?.toString() ?? '';
     final approvers = await transaction.query('users', columns: ['id'],
