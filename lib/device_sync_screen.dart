@@ -160,8 +160,8 @@ class _DeviceSyncScreenState extends State<DeviceSyncScreen> {
   Future<void> _syncAllDataNow() async {
     setState(() { busy = true; status = ''; });
     try {
-      final result = await service.checkClientStatus();
-      if (result['status'] != 'approved') {
+      final statusResult = await service.checkClientStatus();
+      if (statusResult['status'] != 'approved') {
         throw StateError(tr(
           'يجب اعتماد الهاتف أولاً من الهاتف الرئيسي.',
           'This phone must first be approved by the main phone.',
