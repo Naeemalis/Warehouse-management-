@@ -49,7 +49,7 @@ class SyncDocumentApprovalApplier {
               : null;
       if (sourceDocs.isEmpty || sourceDocs.single['status'] != 'approved' ||
           (expectedSourceKind != null && sourceDocs.single['kind'] != expectedSourceKind) ||
-          (kind == 'adjustment' && !{'receipt', 'issue'}.contains(sourceDocs.single['kind']))) {
+          (kind == 'adjustment' && !( {'receipt', 'issue'}.contains(sourceDocs.single['kind']) ))) {
         throw StateError('Stock return/reversal source is missing, unapproved, or has the wrong kind');
       }
       referencedSourceDocument = sourceDocs.single;
