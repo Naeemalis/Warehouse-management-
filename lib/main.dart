@@ -1227,9 +1227,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
       productId=initial['id'] as int;
       units=await db.listUnits(productId!);
     }
-    await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>Dialog(
-      insetPadding:const EdgeInsets.all(10),
-      child:SafeArea(child:SizedBox(width:MediaQuery.of(ctx).size.width*.96>920?920:MediaQuery.of(ctx).size.width*.96,height:MediaQuery.of(ctx).size.height*.94,
+    await showDialog<void>(context:context,barrierDismissible:false,builder:(ctx)=>Dialog.fullscreen(
+      child:SafeArea(child:SizedBox.expand(
         child:StatefulBuilder(builder:(ctx,setLocal)=>Padding(padding:const EdgeInsets.all(10),child:Column(children:[
           Row(children:[Expanded(child:Text(sales?tr3('كاشير المبيعات','Sales cashier','Caisse de vente'):tr3('كاشير الصرف','Issue cashier','Caisse de sortie'),style:Theme.of(ctx).textTheme.titleLarge)),
             IconButton(onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close))]),
