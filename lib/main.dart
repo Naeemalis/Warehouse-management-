@@ -1522,7 +1522,8 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
     final expirySplits=<Map<String,Object?>>[];
     final expiryQty=TextEditingController(text:'1');
 
-    await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setLocal)=>AlertDialog(
+    await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setLocal)=>Dialog.fullscreen(child:SafeArea(child:AlertDialog(
+      constraints:const BoxConstraints.expand(),
       title:Text(receiving?t('receive'):t('issue')),
       content:SizedBox(
         width:MediaQuery.of(ctx).size.width*.94,
@@ -1861,7 +1862,7 @@ FilledButton.tonalIcon(onPressed: addProduct, icon: const Icon(Icons.add), label
           } catch(e) { message(e.toString()); }
         },child:Text(t('submit'))),
       ],
-    )));
+    ))))));
   }
 
 
